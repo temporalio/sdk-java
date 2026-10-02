@@ -16,7 +16,6 @@ import javax.annotation.Nullable;
 @Experimental
 public final class ExternalStorage {
   static final int DEFAULT_PAYLOAD_SIZE_THRESHOLD = 256 * 1024;
-  static final int DEFAULT_MAX_CONCURRENT_PAYLOAD_VISITS = 3;
 
   public static Builder newBuilder() {
     return new Builder();
@@ -25,19 +24,19 @@ public final class ExternalStorage {
   private final @Nonnull List<StorageDriver> drivers;
   private final @Nonnull StorageDriverSelector driverSelector;
   private final int payloadSizeThreshold;
-  private final int maxConcurrentPayloadVisits;
+  private final @Nonnull ExternalStorageConcurrency concurrency;
   private final boolean encodeReferences;
 
   private ExternalStorage(
       @Nonnull List<StorageDriver> drivers,
       @Nonnull StorageDriverSelector driverSelector,
       int payloadSizeThreshold,
-      int maxConcurrentPayloadVisits,
+      @Nonnull ExternalStorageConcurrency concurrency,
       boolean encodeReferences) {
     this.drivers = Collections.unmodifiableList(new ArrayList<>(drivers));
     this.driverSelector = driverSelector;
     this.payloadSizeThreshold = payloadSizeThreshold;
-    this.maxConcurrentPayloadVisits = maxConcurrentPayloadVisits;
+    this.concurrency = concurrency;
     this.encodeReferences = encodeReferences;
   }
 
@@ -59,12 +58,10 @@ public final class ExternalStorage {
     return payloadSizeThreshold;
   }
 
-  /**
-   * Maximum number of payload lists visited concurrently while offloading or restoring the payloads
-   * of a single message. Defaults to 3.
-   */
-  public int getMaxConcurrentPayloadVisits() {
-    return maxConcurrentPayloadVisits;
+  /** Concurrency limits for external storage operations. */
+  @Nonnull
+  public ExternalStorageConcurrency getConcurrency() {
+    return concurrency;
   }
 
   /**
@@ -79,7 +76,8 @@ public final class ExternalStorage {
     private List<StorageDriver> drivers = Collections.emptyList();
     private StorageDriverSelector driverSelector;
     private int payloadSizeThreshold = ExternalStorage.DEFAULT_PAYLOAD_SIZE_THRESHOLD;
-    private int maxConcurrentPayloadVisits = ExternalStorage.DEFAULT_MAX_CONCURRENT_PAYLOAD_VISITS;
+    private ExternalStorageConcurrency concurrency =
+        ExternalStorageConcurrency.getDefaultInstance();
     // Off until readers that decode encoded references have had a release to roll out.
     private boolean encodeReferences = false;
 
@@ -111,12 +109,9 @@ public final class ExternalStorage {
       return this;
     }
 
-    /**
-     * Maximum number of payload lists visited concurrently while offloading or restoring the
-     * payloads of a single message. Must be at least 1. Defaults to 3.
-     */
-    public Builder setMaxConcurrentPayloadVisits(int maxConcurrentPayloadVisits) {
-      this.maxConcurrentPayloadVisits = maxConcurrentPayloadVisits;
+    /** Concurrency limits for external storage operations. */
+    public Builder setConcurrency(@Nonnull ExternalStorageConcurrency concurrency) {
+      this.concurrency = Objects.requireNonNull(concurrency, "concurrency");
       return this;
     }
 
@@ -131,8 +126,6 @@ public final class ExternalStorage {
       Preconditions.checkState(!drivers.isEmpty(), "At least one driver must be provided");
       Preconditions.checkState(
           payloadSizeThreshold >= 0, "payloadSizeThreshold must be greater than or equal to zero");
-      Preconditions.checkState(
-          maxConcurrentPayloadVisits >= 1, "maxConcurrentPayloadVisits must be at least 1");
       Set<String> names = new HashSet<>();
       for (StorageDriver driver : drivers) {
         String name = driver.getName();
@@ -148,7 +141,7 @@ public final class ExternalStorage {
         selector = (context, payload) -> driver;
       }
       return new ExternalStorage(
-          drivers, selector, payloadSizeThreshold, maxConcurrentPayloadVisits, encodeReferences);
+          drivers, selector, payloadSizeThreshold, concurrency, encodeReferences);
     }
   }
 }
