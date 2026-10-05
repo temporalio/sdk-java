@@ -36,6 +36,8 @@ to docs, or any other relevant information.
   in cancel handlers).
   Request headers remain available to interceptors. Callbacks and Nexus links are no longer exposed
   to Temporal operation handlers.
+- **Experimental**: Removed `ExternalStorage.Builder.setMaxConcurrentPayloadVisits`. It limited payload visits rather
+  than external storage operations. Use `setConcurrency` instead.
 
 ### Added
 - Experimental Event Groups associate related workflow commands so their history events can be
@@ -66,6 +68,9 @@ to docs, or any other relevant information.
   Uploads skip objects that already exist and never overwrite them, buckets can be chosen per
   payload, and downloads are verified against their SHA-256 hash. The Google client adapter runs
   calls on its own thread pool or on an application-supplied executor.
+- Experimental `ExternalStorage.Builder.setConcurrency` with `maxDriverOperations` (across all drivers on that
+  instance) and `maxOperationsPerMessage` (for one message). Drivers must wrap store and retrieve calls with
+  `context.getLimiter()`.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
