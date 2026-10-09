@@ -34,6 +34,9 @@ to docs, or any other relevant information.
   Ruby v1.13.0, Rust v1.4.0, or later. Older releases can't read encoded references.
 
 ### Fixed
+- Spring Boot now drains root and non-root workers during application context shutdown, including
+  SIGINT and SIGTERM, within `spring.lifecycle.timeout-per-shutdown-phase`. Closing a child context
+  no longer shuts down its parent's non-root workers.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
