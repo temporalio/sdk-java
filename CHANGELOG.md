@@ -68,9 +68,9 @@ to docs, or any other relevant information.
   Uploads skip objects that already exist and never overwrite them, buckets can be chosen per
   payload, and downloads are verified against their SHA-256 hash. The Google client adapter runs
   calls on its own thread pool or on an application-supplied executor.
-- Experimental `ExternalStorage.Builder.setConcurrency` with `maxDriverOperations` (across all drivers on that
-  instance) and `maxOperationsPerMessage` (for one message). Drivers must wrap store and retrieve calls with
-  `context.getLimiter()`.
+- Experimental `ExternalStorage.Builder.setConcurrency` with `maxDriverOperations` (for one client or
+  worker) and `maxOperationsPerMessage` (for one message). Each client and each worker gets its own
+  `maxDriverOperations` limit. Drivers must wrap store and retrieve calls with `context.getLimiter()`.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
