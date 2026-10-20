@@ -2,12 +2,14 @@ package io.temporal.spring.boot.autoconfigure.template;
 
 import io.opentracing.Tracer;
 import io.temporal.client.ActivityClientOptions;
+import io.temporal.client.NexusClientOptions;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowClientPlugin;
 import io.temporal.client.schedules.ScheduleClientOptions;
 import io.temporal.client.schedules.ScheduleClientPlugin;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.interceptors.ActivityClientInterceptor;
+import io.temporal.common.interceptors.NexusClientInterceptor;
 import io.temporal.common.interceptors.ScheduleClientInterceptor;
 import io.temporal.common.interceptors.WorkerInterceptor;
 import io.temporal.common.interceptors.WorkflowClientInterceptor;
@@ -51,7 +53,10 @@ public class NonRootNamespaceTemplate extends NamespaceTemplate {
       @Nullable List<WorkerPlugin> workerPlugins,
       @Nullable List<ActivityClientInterceptor> activityClientInterceptors,
       @Nullable
-          List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers) {
+          List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers,
+      @Nullable List<NexusClientInterceptor> nexusClientInterceptors,
+      @Nullable
+          List<TemporalOptionsCustomizer<NexusClientOptions.Builder>> nexusClientCustomizers) {
     super(
         namespaceProperties,
         workflowServiceStubs,
@@ -70,7 +75,9 @@ public class NonRootNamespaceTemplate extends NamespaceTemplate {
         scheduleClientPlugins,
         workerPlugins,
         activityClientInterceptors,
-        activityCustomizers);
+        activityCustomizers,
+        nexusClientInterceptors,
+        nexusClientCustomizers);
     this.beanFactory = beanFactory;
   }
 

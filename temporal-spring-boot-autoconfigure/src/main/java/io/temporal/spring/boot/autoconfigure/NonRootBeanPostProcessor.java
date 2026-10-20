@@ -5,6 +5,8 @@ import com.uber.m3.tally.Scope;
 import io.opentracing.Tracer;
 import io.temporal.client.ActivityClient;
 import io.temporal.client.ActivityClientOptions;
+import io.temporal.client.NexusClient;
+import io.temporal.client.NexusClientOptions;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowClientPlugin;
@@ -138,6 +140,8 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
         findBeanByNameSpaceForTemporalCustomizer(beanPrefix, ScheduleClientOptions.Builder.class);
     List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityClientCustomizers =
         findBeanByNameSpaceForTemporalCustomizer(beanPrefix, ActivityClientOptions.Builder.class);
+    List<TemporalOptionsCustomizer<NexusClientOptions.Builder>> nexusClientCustomizers =
+        findBeanByNameSpaceForTemporalCustomizer(beanPrefix, NexusClientOptions.Builder.class);
     List<TemporalOptionsCustomizer<WorkflowImplementationOptions.Builder>>
         workflowImplementationCustomizers =
             findBeanByNameSpaceForTemporalCustomizer(
@@ -175,12 +179,15 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
             scheduleClientPlugins,
             workerPlugins,
             null,
-            activityClientCustomizers);
+            activityClientCustomizers,
+            null,
+            nexusClientCustomizers);
 
     ClientTemplate clientTemplate = namespaceTemplate.getClientTemplate();
     WorkflowClient workflowClient = clientTemplate.getWorkflowClient();
     ScheduleClient scheduleClient = clientTemplate.getScheduleClient();
     ActivityClient activityClient = clientTemplate.getActivityClient();
+    NexusClient nexusClient = clientTemplate.getNexusClient();
     WorkersTemplate workersTemplate = namespaceTemplate.getWorkersTemplate();
     WorkerFactory workerFactory = workersTemplate.getWorkerFactory();
 
@@ -201,6 +208,7 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
         beanPrefix + ScheduleClient.class.getSimpleName(), scheduleClient);
     beanFactory.registerSingleton(
         beanPrefix + ActivityClient.class.getSimpleName(), activityClient);
+    beanFactory.registerSingleton(beanPrefix + NexusClient.class.getSimpleName(), nexusClient);
     beanFactory.registerSingleton(beanPrefix + WorkerFactory.class.getSimpleName(), workerFactory);
   }
 
