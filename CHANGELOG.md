@@ -51,6 +51,8 @@ to docs, or any other relevant information.
   API key and mTLS material from AWS Secrets Manager secret IDs.
 - `temporal-aws-lambda` now loads Temporal client credentials from AWS Secrets Manager when secret IDs are configured
   with `TEMPORAL_EXT_AWS_SECRETS_MANAGER_*` environment variables or in the TOML config.
+- Spring Boot now auto-configures `ActivityClient` for root and non-root namespaces, with namespace-specific
+  data converters, options customization, and root activity client interceptor registration.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
