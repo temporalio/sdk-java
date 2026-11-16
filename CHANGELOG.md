@@ -69,8 +69,10 @@ to docs, or any other relevant information.
   payload, and downloads are verified against their SHA-256 hash. The Google client adapter runs
   calls on its own thread pool or on an application-supplied executor.
 - Experimental `ExternalStorage.Builder.setConcurrency` with `maxDriverOperations` (for one client or
-  worker) and `maxOperationsPerMessage` (for one message). Each client and each worker gets its own
-  `maxDriverOperations` limit. Drivers must wrap store and retrieve calls with `context.getLimiter()`.
+  worker, default 64) and `maxOperationsPerMessage` (for one message, default 8). Each client and each
+  worker gets its own `maxDriverOperations` limit. Drivers apply the limits by wrapping each store and
+  retrieve operation with `context.getLimiter()`. The S3 driver does this. Operations of a driver that
+  does not are not limited, and the SDK logs a warning.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
