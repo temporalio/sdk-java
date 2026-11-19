@@ -42,6 +42,7 @@ import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.ReferenceFailingCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.MetricsType;
@@ -67,12 +68,14 @@ public class ActivityWorkerExternalStorageCauseTest {
   private final ExternalStorageRunner storage =
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-          "default");
+          "default",
+          PayloadCache.disabled());
   private final ReferenceFailingCodec codec = new ReferenceFailingCodec();
   private final ExternalStorageRunner encodingStorage =
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-          "default");
+          "default",
+          PayloadCache.disabled());
   private final DataConverter codecConverter =
       new CodecDataConverter(
           DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));

@@ -68,6 +68,7 @@ import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import java.util.Collections;
 import org.junit.Test;
 
@@ -96,7 +97,8 @@ public class WorkflowRunStorageTest {
   private final ExternalStorageRunner writer =
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-          NAMESPACE);
+          NAMESPACE,
+          PayloadCache.disabled());
   private final SingleWorkerOptions options = options(true);
 
   @Test
@@ -623,7 +625,9 @@ public class WorkflowRunStorageTest {
                 .setDataConverter(DefaultDataConverter.STANDARD_INSTANCE)
                 .setExternalStorageRunner(
                     ExternalStorageRunner.create(
-                        ExternalStorage.newBuilder().setDriver(driver).build(), NAMESPACE))
+                        ExternalStorage.newBuilder().setDriver(driver).build(),
+                        NAMESPACE,
+                        PayloadCache.disabled()))
                 .build());
     PollWorkflowTaskQueueResponse.Builder task =
         task(
@@ -734,7 +738,9 @@ public class WorkflowRunStorageTest {
                 DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec)))
         .setExternalStorageRunner(
             ExternalStorageRunner.create(
-                (encodeReferences ? storage : plainReferences(storage)).build(), NAMESPACE))
+                (encodeReferences ? storage : plainReferences(storage)).build(),
+                NAMESPACE,
+                PayloadCache.disabled()))
         .build();
   }
 

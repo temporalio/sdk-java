@@ -45,6 +45,9 @@ to docs, or any other relevant information.
   in the envelope. If the envelope has a valid message type that the worker does not know, the task
   fails with a retryable internal handler error. Any other invalid envelope fails the task with a
   bad-request handler error.
+- **Experimental**: Opt-in payload caching for External Storage is now available. To enable it,
+  call `setPayloadCache` on your client options with a cache (e.g. `InMemoryPayloadCache`) or
+  `PayloadCache.disabled()` to disable caching.
 
 ### Changed
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone

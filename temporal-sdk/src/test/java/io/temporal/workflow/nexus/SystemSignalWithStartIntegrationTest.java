@@ -27,6 +27,7 @@ import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
 import io.temporal.testing.CloudTestExclusionNote;
@@ -241,7 +242,7 @@ public class SystemSignalWithStartIntegrationTest {
               destinationStorage(request.getWorkflowId()).getName(), reference.getDriverName());
         }
         request =
-            ExternalStorageRunner.create(storage, request.getNamespace())
+            ExternalStorageRunner.create(storage, request.getNamespace(), PayloadCache.disabled())
                 .retrieve(request, CancellationToken.none());
         embedded = embeddedPayloads(request);
       }
