@@ -16,7 +16,9 @@ import io.temporal.common.interceptors.ActivityClientInterceptorBase;
 import io.temporal.opentracing.OpenTracingActivityClientInterceptor;
 import io.temporal.spring.boot.TemporalOptionsCustomizer;
 import io.temporal.spring.boot.autoconfigure.template.ClientTemplate;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +26,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 
 class ActivityClientAutoConfigurationTest {
@@ -103,6 +106,21 @@ class ActivityClientAutoConfigurationTest {
             });
   }
 
+  @Test
+  void appliesCustomizersThatImplementOrderedInAscendingOrder() {
+    List<Integer> invocationOrder = new ArrayList<>();
+    contextRunner
+        .withBean(
+            "later", OrderedCustomizer.class, () -> new OrderedCustomizer(20, invocationOrder))
+        .withBean(
+            "earlier", OrderedCustomizer.class, () -> new OrderedCustomizer(10, invocationOrder))
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed().hasSingleBean(ActivityClient.class);
+              assertThat(invocationOrder).containsExactly(10, 20);
+            });
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void registersTracingBeforeExplicitInterceptors(boolean testServer) {
@@ -158,6 +176,28 @@ class ActivityClientAutoConfigurationTest {
               verify(context.getBean(ActivityClientInterceptor.class))
                   .activityClientCallsInterceptor(any());
             });
+  }
+
+  private static final class OrderedCustomizer
+      implements TemporalOptionsCustomizer<ActivityClientOptions.Builder>, Ordered {
+    private final int order;
+    private final List<Integer> invocationOrder;
+
+    OrderedCustomizer(int order, List<Integer> invocationOrder) {
+      this.order = order;
+      this.invocationOrder = invocationOrder;
+    }
+
+    @Override
+    public int getOrder() {
+      return order;
+    }
+
+    @Override
+    public ActivityClientOptions.Builder customize(ActivityClientOptions.Builder builder) {
+      invocationOrder.add(order);
+      return builder;
+    }
   }
 
   static class ActivityClientConsumer {

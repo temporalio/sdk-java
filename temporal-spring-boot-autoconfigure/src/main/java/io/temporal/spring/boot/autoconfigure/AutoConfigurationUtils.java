@@ -98,9 +98,8 @@ class AutoConfigurationUtils {
   }
 
   /**
-   * Create a comparator that can extract @Order and @Priority from beans in the given bean factory.
-   * This is needed because the default OrderComparator doesn't know about the bean factory and
-   * therefore can't look up annotations on beans.
+   * Compare customizer entries by their beans' order. Look up annotation metadata in the bean
+   * factory so that {@code @Order} on a factory method is honored.
    */
   private static Comparator<Object> beanFactoryAwareOrderComparator(
       ListableBeanFactory beanFactory) {
@@ -111,13 +110,13 @@ class AutoConfigurationUtils {
           }
           Map.Entry<String, TemporalOptionsCustomizer<?>> entry =
               (Map.Entry<String, TemporalOptionsCustomizer<?>>) o;
-          // Check if the bean itself has a Priority annotation
+          // Check if the bean itself has a Priority annotation.
           Integer priority = AnnotationAwareOrderComparator.INSTANCE.getPriority(entry.getValue());
           if (priority != null) {
             return (Ordered) () -> priority;
           }
 
-          // Check if the bean factory method or the bean has an Order annotations
+          // Check if the bean factory method or the bean has an Order annotation.
           String beanName = entry.getKey();
           if (beanName != null) {
             Order order = beanFactory.findAnnotationOnBean(beanName, Order.class);
@@ -126,8 +125,8 @@ class AutoConfigurationUtils {
             }
           }
 
-          // Nothing present
-          return null;
+          // Fall back to the bean itself so the comparator can check for Ordered.
+          return entry.getValue();
         });
   }
 
