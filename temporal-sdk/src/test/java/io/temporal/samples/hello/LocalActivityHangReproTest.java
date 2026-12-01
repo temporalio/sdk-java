@@ -1,5 +1,6 @@
 package io.temporal.samples.hello;
 
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import io.temporal.activity.ActivityInterface;
@@ -12,6 +13,7 @@ import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryRequest;
 import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryResponse;
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowFailedException;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.client.WorkflowTargetOptions;
@@ -188,11 +190,19 @@ public class LocalActivityHangReproTest {
   }
 
   // -------------------------------------------------------------------------
-  // Test 1: proves the hang
+  // Test 1: pool exhaustion must produce a recoverable outcome, not a hang
   // -------------------------------------------------------------------------
 
+  /**
+   * Regression for https://github.com/temporalio/sdk-java/issues/2823 — previously the victim
+   * workflow hung permanently: its local activity could never obtain an execution thread, its
+   * workflow task never failed, and only a scheduleToClose timeout or manual reset could recover
+   * it. With timed-out permit abandonment enabled by default and bounded offer rejection failing
+   * dispatches as scheduleToStart timeouts, the victim must now terminate with a timeout failure
+   * that Temporal can observe and retry — never an unrecoverable stall.
+   */
   @Test
-  public void testPoolExhaustionCausesVictimWorkflowToHang() throws InterruptedException {
+  public void testPoolExhaustionRecoversVictimWorkflow() throws InterruptedException {
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
     String taskQueue = testWorkflowRule.getTaskQueue();
 
@@ -239,80 +249,26 @@ public class LocalActivityHangReproTest {
     WorkflowClient.start(victim::run, "victim-payment");
     log.info("Started victim workflow: {}", victimId);
 
-    log.info("Waiting 10s — victim should be STUCK...");
-    Thread.sleep(10_000);
-
-    log.info("=== RELEVANT THREAD DUMP ===");
-
-    Thread.getAllStackTraces()
-        .forEach(
-            (thread, stack) -> {
-              String threadName = thread.getName();
-
-              if (threadName.contains("Local Activity")
-                  || threadName.contains("LocalActivitySlotSupplierQueue")
-                  || threadName.contains("Workflow")) {
-                log.info("Thread: {} | State: {}", threadName, thread.getState());
-
-                for (StackTraceElement element : stack) {
-                  log.info("    at {}", element);
-                }
-              }
-            });
-
-    log.info("=== END RELEVANT THREAD DUMP ===");
-
-    log.info("=== PHASE 3: Inspect victim event history ===");
+    log.info("=== PHASE 3: victim must recover — fail with a timeout, not hang ===");
     printWorkflowHistory(client, victimId);
 
     WorkflowStub victimStub =
-        // client.newUntypedWorkflowStub(victimId, Optional.empty(), Optional.empty());
         client.newUntypedWorkflowStub(
             WorkflowTargetOptions.newBuilder().setWorkflowId(victimId).build());
 
     try {
-      String result = victimStub.getResult(500, TimeUnit.MILLISECONDS, String.class);
-      log.info("Victim COMPLETED: {} — increase FILLER_WORKFLOW_COUNT", result);
-      fail("Expected victim to be stuck but it completed.");
-
+      String result = victimStub.getResult(60, TimeUnit.SECONDS, String.class);
+      fail("Victim workflow unexpectedly completed: " + result);
     } catch (java.util.concurrent.TimeoutException e) {
-      log.warn("=== PRODUCTION HANG REPRODUCED ===");
-      log.warn("Victim '{}' still RUNNING after 10+ seconds", victimId);
-      log.warn(
+      fail(
+          "Victim workflow still hanging after 60s — the pool exhaustion starvation of issue #2823"
+              + " is not fixed");
+    } catch (WorkflowFailedException e) {
+      assertTrue(
+          "victim must fail with a timeout failure, got: " + e.getCause(), hasTimeoutFailure(e));
+      log.info("=== RECOVERY VERIFIED — victim failed with a Local Activity timeout ===");
+      log.info(
           "Pool size: {} — leaked threads: {}", LOCAL_ACTIVITY_POOL_SIZE, hangingSockets.size());
-
-      log.info("=== PHASE 4: Query __stack_trace on hung victim workflow ===");
-      try {
-        String stackTrace = victimStub.query("__stack_trace", String.class);
-        log.info("=== __stack_trace result ===");
-        for (String line : stackTrace.split("\n")) {
-          log.info("  {}", line);
-        }
-        log.info("=== END __stack_trace ===");
-
-        boolean blockedOnFeatureGet =
-            stackTrace.contains("Feature.get")
-                || stackTrace.contains("CompletablePromiseImpl.get")
-                || stackTrace.contains("BLOCKED");
-        boolean inLocalActivity =
-            stackTrace.contains("LocalActivityInvocationHandler")
-                || stackTrace.contains("triggerSettleAppFeesWorkflow");
-
-        log.info("--- Stack Trace Analysis ---");
-        log.info("  Contains BLOCKED/Feature.get           : {}", blockedOnFeatureGet);
-        log.info("  Contains LocalActivityInvocationHandler: {}", inLocalActivity);
-
-        if (blockedOnFeatureGet && inLocalActivity) {
-          log.warn("  *** MATCHES PRODUCTION STACK TRACE ***");
-          log.warn("  *** Workflow BLOCKED on Feature.get — local activity never started ***");
-        }
-      } catch (Exception qe) {
-        log.error("Failed to query __stack_trace: {}", qe.getMessage(), qe);
-      }
-
-    } catch (Exception e) {
-      log.info("Victim FAILED: {} — increase FILLER_WORKFLOW_COUNT", e.getClass().getSimpleName());
-      fail("Expected victim stuck but failed with ActivityFailure.");
     }
   }
 
@@ -540,5 +496,15 @@ public class LocalActivityHangReproTest {
       default:
         return "";
     }
+  }
+
+  private static boolean hasTimeoutFailure(Throwable e) {
+    while (e != null) {
+      if (e instanceof TimeoutFailure) {
+        return true;
+      }
+      e = e.getCause();
+    }
+    return false;
   }
 }

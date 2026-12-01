@@ -238,12 +238,15 @@ public class LocalActivityZombieRecoveryTest {
       assertTrue("expected timeout but got: " + e, hasTimeoutFailure(e));
     }
 
-    // Normal slot + one abandoned thread are both consumed: the next activity must wait.
+    // Normal slot + one abandoned thread are both consumed: the next activity reserves a freed
+    // permit but cannot obtain an execution thread, so it fails with a scheduleToStart timeout
+    // instead of waiting for a zombie to return.
     WorkflowStub queued = startWorkflow(client, taskQueue, "z3", "quick2");
     try {
-      queued.getResult(5, TimeUnit.SECONDS, String.class);
-      fail("queued activity executed beyond the abandoned-execution bound");
-    } catch (TimeoutException expected) {
+      queued.getResult(30, TimeUnit.SECONDS, String.class);
+      fail("queued activity should have failed with a scheduleToStart timeout");
+    } catch (WorkflowFailedException e) {
+      assertTrue("expected timeout but got: " + e, hasTimeoutFailure(e));
     }
   }
 
@@ -331,12 +334,14 @@ public class LocalActivityZombieRecoveryTest {
   }
 
   /**
-   * Abandonment with a zero abandoned-execution allowance behaves like abandonment being disabled:
-   * the timed-out attempt keeps its permit while its user code is blocked, so a second Local
-   * Activity waits for the permit in slot reservation until the blocked thread returns.
+   * With zero abandoned-execution headroom the timed-out attempt still abandons its permit so
+   * capacity flows, but its abandoned thread keeps the only executor worker busy. A subsequent
+   * Local Activity reserves the freed permit, cannot obtain an execution thread within the bounded
+   * offer, and fails with a terminal scheduleToStart timeout instead of waiting for the blocked
+   * thread.
    */
   @Test(timeout = 60_000)
-  public void abandonedPermitWithZeroAllowanceWaitsForPhysicalThread() throws Exception {
+  public void abandonedPermitWithZeroHeadroomFailsAttemptWithScheduleToStart() throws Exception {
     WorkflowClient client = ruleZeroAbandon.getWorkflowClient();
     String taskQueue = ruleZeroAbandon.getTaskQueue();
 
@@ -348,29 +353,36 @@ public class LocalActivityZombieRecoveryTest {
     } catch (WorkflowFailedException e) {
       assertTrue("expected timeout but got: " + e, hasTimeoutFailure(e));
     }
-    // With a zero allowance the abandonment is refused: the blocked attempt keeps its permit.
-    Thread.sleep(2_000);
-    assertEquals(
-        "no permit may be released while the allowance is exhausted",
-        0,
-        slotSupplier.releasedCount.get());
+    // The timed-out attempt abandoned its permit even though its thread is still blocked.
+    awaitReleasedCount(1, 15);
 
+    // The recovery activity reserves the freed permit but cannot get an execution thread: the
+    // abandoned attempt still occupies the only worker. Its dispatch fails fast with a terminal
+    // scheduleToStart timeout rather than hanging.
     WorkflowStub recovery = startWorkflow(client, taskQueue, "zero-second", "done");
     try {
-      recovery.getResult(5, TimeUnit.SECONDS, String.class);
-      fail("replacement must wait for the permit still held by the blocked attempt");
-    } catch (TimeoutException e) {
-      // The reservation cannot complete while the blocked attempt holds the only permit.
+      recovery.getResult(30, TimeUnit.SECONDS, String.class);
+      fail("recovery activity should have failed with a scheduleToStart timeout");
+    } catch (WorkflowFailedException e) {
+      assertTrue("expected timeout but got: " + e, hasTimeoutFailure(e));
     }
     firstBlockReturn.countDown();
-    assertEquals("done", recovery.getResult(30, TimeUnit.SECONDS, String.class));
     assertEquals(slotSupplier.reservedCount.get(), slotSupplier.releasedCount.get());
+  }
+
+  private void awaitReleasedCount(int expected, int timeoutSeconds) throws InterruptedException {
+    long deadline = System.currentTimeMillis() + timeoutSeconds * 1000L;
+    while (slotSupplier.releasedCount.get() < expected && System.currentTimeMillis() < deadline) {
+      Thread.sleep(50);
+    }
+    assertEquals(expected, slotSupplier.releasedCount.get());
   }
 
   /**
    * Two consecutive attempts time out while blocked: each abandonment releases only that attempt's
    * permit, and late returns from attempts A and B must not release attempt C's permit. With both
-   * executor threads occupied by zombies, C cannot dispatch until a zombie returns.
+   * executor threads occupied by zombies, attempt C's dispatch is rejected and the execution fails
+   * with a terminal scheduleToStart timeout instead of waiting for a zombie to return.
    */
   @Test(timeout = 60_000)
   public void consecutiveRetryAbandonmentsDoNotReleaseNewerPermit() throws Exception {
@@ -384,33 +396,33 @@ public class LocalActivityZombieRecoveryTest {
         "attempts A and B must each hold and abandon their own permit",
         2,
         retryBlockInvocations.get());
-    // A's abandonment consumed the only allowance unit, so B's startToClose timeout refuses
-    // further abandonment: B keeps its permit until its user code returns.
+    // Both attempts abandon their own permits: each is released exactly once.
     long deadline = System.currentTimeMillis() + 15_000;
-    while (slotSupplier.releasedCount.get() < 1 && System.currentTimeMillis() < deadline) {
+    while (slotSupplier.releasedCount.get() < 2 && System.currentTimeMillis() < deadline) {
       Thread.sleep(50);
     }
     assertEquals(
-        "only attempt A's permit may be released while the allowance is exhausted",
-        1,
+        "attempts A and B must each abandon and release their own permit",
+        2,
         slotSupplier.releasedCount.get());
 
-    // Attempt C cannot dispatch: attempt B still holds the only permit.
+    // Attempt C reserves a freed permit but no executor thread is available: both workers are
+    // abandoned zombies. The bounded offer exhausts and the execution fails as a terminal
+    // scheduleToStart timeout; C never enters user code.
+    try {
+      workflow.getResult(30, TimeUnit.SECONDS, String.class);
+      fail("workflow should have failed with a scheduleToStart timeout");
+    } catch (WorkflowFailedException e) {
+      assertTrue("expected timeout but got: " + e, hasTimeoutFailure(e));
+    }
     assertFalse(
-        "attempt C must wait while attempt B holds the permit",
+        "attempt C must never enter user code while all threads are abandoned",
         thirdBlockStarted.await(3, TimeUnit.SECONDS));
-
-    // Late returns from stale attempts A and B must not release attempt C's permit. B's return
-    // releases its own permit, which lets C's reservation complete.
-    firstBlockReturn.countDown();
-    secondBlockReturn.countDown();
-    assertTrue(thirdBlockStarted.await(20, TimeUnit.SECONDS));
-    assertEquals("retrythree", workflow.getResult(30, TimeUnit.SECONDS, String.class));
+    assertEquals(2, retryBlockInvocations.get());
     assertEquals(
         "every reserved permit must be released exactly once",
         slotSupplier.reservedCount.get(),
         slotSupplier.releasedCount.get());
-    assertEquals(3, retryBlockInvocations.get());
   }
 
   /**

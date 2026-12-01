@@ -1,5 +1,7 @@
 package io.temporal.internal.worker;
 
+import io.temporal.api.enums.v1.RetryState;
+import io.temporal.api.enums.v1.TimeoutType;
 import io.temporal.worker.tuning.LocalActivitySlotInfo;
 import io.temporal.worker.tuning.SlotPermit;
 import io.temporal.worker.tuning.SlotReleaseReason;
@@ -137,9 +139,27 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
         }
         if (request != null) {
           LocalActivityExecutionContext executionContext = request.task.getExecutionContext();
-          executionContext.callback(
-              LocalActivityResult.processingFailed(
-                  executionContext.getActivityId(), request.task.getAttemptTask().getAttempt(), e));
+          if (e instanceof RejectedExecutionException) {
+            // The attempt never entered user code because the executor could not accept it within
+            // the bounded offer window — all workers, including abandoned ones, are busy. Complete
+            // the execution with a scheduleToStart timeout, a terminal result the workflow observes
+            // as a normal Local Activity failure, instead of processingFailed whose workflow task
+            // failure semantics would keep retrying invisibly.
+            executionContext.callback(
+                LocalActivityResult.failed(
+                    executionContext.getActivityId(),
+                    request.task.getAttemptTask().getAttempt(),
+                    RetryState.RETRY_STATE_TIMEOUT,
+                    LocalActivityWorker.newTimeoutFailure(
+                        TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START, null),
+                    null));
+          } else {
+            executionContext.callback(
+                LocalActivityResult.processingFailed(
+                    executionContext.getActivityId(),
+                    request.task.getAttemptTask().getAttempt(),
+                    e));
+          }
         }
         if (e.getCause() instanceof InterruptedException) {
           // It's possible the interrupt happens inside the callback, so check that as well.

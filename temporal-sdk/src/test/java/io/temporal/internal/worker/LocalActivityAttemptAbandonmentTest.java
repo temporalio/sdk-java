@@ -258,12 +258,13 @@ public class LocalActivityAttemptAbandonmentTest {
   }
 
   /**
-   * When the abandoned-running allowance is exhausted (maxAbandoned=0 here), the timed-out attempt
-   * keeps its permit: the retry waits in slot reservation until the attempt's user code returns,
-   * exactly like the abandonment-disabled behaviour.
+   * With zero abandoned-execution headroom (maxAbandoned=0), the timed-out attempt still releases
+   * its permit so capacity flows, but the abandoned thread keeps the only executor worker busy. The
+   * retry's bounded offer exhausts and the execution fails with a terminal scheduleToStart timeout
+   * instead of hanging.
    */
   @Test(timeout = 60_000)
-  public void exhaustedAllowanceKeepsPermitAndRetryWaits() throws Exception {
+  public void exhaustedExecutorHeadroomFailsAttemptWithScheduleToStart() throws Exception {
     RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
     handler.blockFirstInvocation.set(true);
     LocalActivityWorker worker = newWorker(handler, new PrefixedMdc(null), 0);
@@ -278,22 +279,23 @@ public class LocalActivityAttemptAbandonmentTest {
 
       assertTrue(handler.userCodeEntered.await(10, TimeUnit.SECONDS));
 
-      // startToClose fires and the retry gets scheduled, but abandonment is refused: the
-      // permit stays with the blocked attempt and nothing is released.
-      Thread.sleep(2_000);
-      assertEquals(0, worker.getAbandonedRunningExecutions());
-      assertEquals(
-          "permit must stay with the attempt while the allowance is exhausted",
-          0,
-          slotSupplier.releasedCount.get());
-      assertEquals("retry must still be waiting for a permit", 1, handler.invocations.get());
+      // startToClose fires: the permit is released unconditionally and the running attempt is
+      // counted as an abandoned execution.
+      await(() -> slotSupplier.releasedCount.get() == 1, 15);
+      assertEquals(1, worker.getAbandonedRunningExecutions());
 
-      // The blocked attempt returns, releases its own permit, and the waiting retry proceeds.
-      handler.userCodeRelease.countDown();
-      await(() -> handler.invocations.get() == 2, 15);
-      await(() -> !results.isEmpty(), 10);
+      // The retry reserves the freed permit but cannot get an execution thread: the abandoned
+      // attempt still occupies the only worker (maxAbandoned=0 means no extra headroom). The
+      // bounded offer exhausts and the execution fails as a scheduleToStart timeout.
+      await(() -> !results.isEmpty(), 30);
+      assertNotNull(results.get(0).getExecutionFailed());
+      assertTrue(results.get(0).getExecutionFailed().isTimeout());
+      assertEquals("the retry never enters user code", 1, handler.invocations.get());
+      assertEquals(
+          "the released permit is returned exactly once, not claimed by the rejected retry",
+          2,
+          slotSupplier.releasedCount.get());
       assertEquals(2, slotSupplier.reservedCount.get());
-      assertEquals(2, slotSupplier.releasedCount.get());
     } finally {
       handler.userCodeRelease.countDown();
       worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
@@ -302,9 +304,9 @@ public class LocalActivityAttemptAbandonmentTest {
 
   /**
    * When the attempt executor is saturated the rejection must not block the
-   * LocalActivitySlotSupplierQueue thread: the rejected attempt fails through {@code
-   * processingFailed}, its permit is released exactly once, and the queue keeps processing the next
-   * requests.
+   * LocalActivitySlotSupplierQueue thread: the rejected attempt fails as a scheduleToStart timeout
+   * that the workflow observes, its permit is released exactly once, and the queue keeps processing
+   * the next requests.
    */
   @Test(timeout = 60_000)
   public void saturatedExecutorRejectsWithoutBlockingQueueThread() throws Exception {
@@ -340,11 +342,12 @@ public class LocalActivityAttemptAbandonmentTest {
       // Occupy the only worker thread.
       assertTrue(handler.userCodeEntered.await(10, TimeUnit.SECONDS));
 
-      // Second execution reserves a permit and is then rejected: it must fail fast through
-      // processingFailed and release its permit exactly once.
+      // Second execution reserves a permit and is then rejected: it must fail as a terminal
+      // scheduleToStart timeout and release its permit exactly once.
       assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results2::add, null));
       await(() -> !results2.isEmpty(), 10);
-      assertNotNull(results2.get(0).getProcessingError());
+      assertNotNull(results2.get(0).getExecutionFailed());
+      assertTrue(results2.get(0).getExecutionFailed().isTimeout());
       await(() -> twoSlots.releasedCount.get() == 1, 10);
       assertEquals(2, twoSlots.reservedCount.get());
       assertEquals(1, handler.invocations.get());
@@ -353,7 +356,8 @@ public class LocalActivityAttemptAbandonmentTest {
       // path while the worker is still busy.
       assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results3::add, null));
       await(() -> !results3.isEmpty(), 10);
-      assertNotNull("result3 was " + results3, results3.get(0).getProcessingError());
+      assertNotNull(results3.get(0).getExecutionFailed());
+      assertTrue(results3.get(0).getExecutionFailed().isTimeout());
       await(() -> twoSlots.releasedCount.get() == 2, 10);
       assertEquals(3, twoSlots.reservedCount.get());
       assertEquals(1, handler.invocations.get());

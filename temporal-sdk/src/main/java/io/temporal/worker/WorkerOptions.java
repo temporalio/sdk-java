@@ -90,7 +90,7 @@ public final class WorkerOptions {
     private boolean activityTaskPollersConfigured;
     private boolean nexusTaskPollersConfigured;
     private Duration defaultLocalActivityScheduleToStartTimeout;
-    private boolean localActivityAbandonTimedOutExecutions;
+    private boolean localActivityAbandonTimedOutExecutions = true;
     private int localActivityMaxAbandonedExecutions;
 
     private Builder() {}
@@ -421,12 +421,16 @@ public final class WorkerOptions {
      * the worker, allowing other Local Activities to use that capacity. The timed-out user code
      * continues executing on an abandoned thread that no longer counts towards the Local Activity
      * concurrency limit; a retry of the Local Activity may run concurrently with the abandoned
-     * attempt. Abandoned execution is bounded by {@link
-     * #setLocalActivityMaxAbandonedExecutions(int)}.
+     * attempt.
      *
      * <p>This does not interrupt, cancel or terminate user code. Abandoned threads may outlive
-     * worker shutdown and, if user code never returns, can accumulate across worker restarts.
-     * Disabled by default.
+     * worker shutdown and, if user code never returns, can accumulate across worker restarts. The
+     * number of additional executor threads available to such abandoned executions is bounded by
+     * {@link #setLocalActivityMaxAbandonedExecutions(int)}; attempts that cannot obtain an
+     * execution thread fail instead of waiting for capacity indefinitely.
+     *
+     * <p>Enabled by default: without abandonment a timed-out attempt that never returns would keep
+     * its permit forever and permanently starve the Local Activity executor.
      *
      * <p>Experimental. This API may change in a future release.
      */
@@ -437,9 +441,10 @@ public final class WorkerOptions {
     }
 
     /**
-     * Maximum number of additional executor threads allowed for abandoned Local Activity executions
-     * whose timed-out user code keeps running. When the bound is reached, the worker behaves as if
-     * abandonment is disabled until an abandoned thread returns.
+     * Number of additional executor threads, beyond the Local Activity slot limit, that the Local
+     * Activity executor may run so abandoned executions and new attempts can make progress while
+     * timed-out user code keeps running. When the threads are exhausted, new attempts cannot obtain
+     * an execution thread and fail instead of waiting for capacity indefinitely.
      *
      * <p>This bound applies to platform-thread Local Activity executors only. When the worker uses
      * virtual threads, the executor is unbounded and abandoned executions are virtual threads.

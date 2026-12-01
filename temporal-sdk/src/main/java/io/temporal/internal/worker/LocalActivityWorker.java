@@ -681,17 +681,12 @@ final class LocalActivityWorker implements Startable, Shutdownable {
         return;
       }
       boolean started = holder.isStarted();
-      if (started && !tryReserveAbandonedRunning()) {
-        return;
-      }
       SlotPermit releasedPermit = executionContext.takePermit(holder);
       if (releasedPermit == null) {
-        if (started) {
-          abandonedRunningExecutions.decrementAndGet();
-        }
         return;
       }
       if (started) {
+        abandonedRunningExecutions.incrementAndGet();
         holder.markAbandoned();
         slotSupplier.releaseSlot(SlotReleaseReason.abandoned(), releasedPermit);
         log.warn(
@@ -708,23 +703,11 @@ final class LocalActivityWorker implements Startable, Shutdownable {
   }
 
   /**
-   * Atomically reserves one unit of the abandoned-running allowance. Returns false when the
-   * configured {@link SingleWorkerOptions#getLocalActivityMaxAbandonedExecutions()} bound is
-   * already reached.
+   * Number of abandoned attempts whose user code is still running. Physical growth of abandoned
+   * threads is bounded by the executor's maximum (slot capacity plus {@link
+   * SingleWorkerOptions#getLocalActivityMaxAbandonedExecutions()} headroom); this counter is
+   * informational. Visible for tests.
    */
-  private boolean tryReserveAbandonedRunning() {
-    int maxAbandoned = options.getLocalActivityMaxAbandonedExecutions();
-    int current;
-    do {
-      current = abandonedRunningExecutions.get();
-      if (current >= maxAbandoned) {
-        return false;
-      }
-    } while (!abandonedRunningExecutions.compareAndSet(current, current + 1));
-    return true;
-  }
-
-  /** Number of abandoned attempts whose user code is still running. Visible for tests. */
   int getAbandonedRunningExecutions() {
     return abandonedRunningExecutions.get();
   }
@@ -985,7 +968,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
     return taskCounter;
   }
 
-  private static Failure newTimeoutFailure(TimeoutType timeoutType, @Nullable Failure cause) {
+  static Failure newTimeoutFailure(TimeoutType timeoutType, @Nullable Failure cause) {
     TimeoutFailureInfo.Builder info = TimeoutFailureInfo.newBuilder().setTimeoutType(timeoutType);
     Failure.Builder result = Failure.newBuilder().setTimeoutFailureInfo(info);
     if (cause != null) {
