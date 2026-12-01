@@ -2,6 +2,7 @@
 package io.temporal.workflow;
 
 /** Result of signaling a workflow and starting it if needed. */
+@io.temporal.common.Experimental
 @io.temporal.common.converter.TransferTypeConvertible(
     SignalWithStartWorkflowResponse.Converter.class)
 @SuppressWarnings({"unchecked", "rawtypes"})

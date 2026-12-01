@@ -2,6 +2,7 @@
 package io.temporal.workflow;
 
 /** Request fields for signaling a workflow, starting it first if needed. */
+@io.temporal.common.Experimental
 @io.temporal.common.converter.TransferTypeConvertible(
     SignalWithStartWorkflowRequest.Converter.class)
 @SuppressWarnings({"unchecked", "rawtypes"})

@@ -2,7 +2,9 @@
 package io.temporal.workflow;
 
 /** Generated typed system Nexus hooks, separate from ordinary Nexus interception. */
+@io.temporal.common.Experimental
 public interface SystemNexusWorkflowOutboundInterceptor {
+  @io.temporal.common.Experimental
   io.temporal.common.interceptors.WorkflowOutboundCallsInterceptor.ExecuteNexusOperationOutput<
           io.temporal.workflow.SignalWithStartWorkflowResponse>
       executeSignalWithStartWorkflow(
@@ -12,9 +14,11 @@ public interface SystemNexusWorkflowOutboundInterceptor {
               input);
 
   /** Forwards each typed hook to the next interceptor without entering ordinary Nexus hooks. */
+  @io.temporal.common.Experimental
   abstract class Base implements SystemNexusWorkflowOutboundInterceptor {
     protected abstract SystemNexusWorkflowOutboundInterceptor nextSystemNexusInterceptor();
 
+    @io.temporal.common.Experimental
     @Override
     public io.temporal.common.interceptors.WorkflowOutboundCallsInterceptor
                 .ExecuteNexusOperationOutput<
@@ -29,6 +33,7 @@ public interface SystemNexusWorkflowOutboundInterceptor {
   }
 
   /** Executes typed hooks through the terminal transport, never through the interceptor chain. */
+  @io.temporal.common.Experimental
   @SuppressWarnings({"unchecked", "rawtypes"})
   abstract class Terminal implements SystemNexusWorkflowOutboundInterceptor {
     protected abstract <R>
@@ -47,6 +52,7 @@ public interface SystemNexusWorkflowOutboundInterceptor {
             java.util.Map<String, io.temporal.api.common.v1.Payload> headers,
             io.temporal.payload.context.SerializationContext context);
 
+    @io.temporal.common.Experimental
     @Override
     public io.temporal.common.interceptors.WorkflowOutboundCallsInterceptor
                 .ExecuteNexusOperationOutput<

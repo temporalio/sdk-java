@@ -2,6 +2,7 @@
 package io.temporal.workflow;
 
 /** Static metadata for a workflow execution. */
+@io.temporal.common.Experimental
 @io.temporal.common.converter.TransferTypeConvertible(UserMetadata.Converter.class)
 @SuppressWarnings({"unchecked", "rawtypes"})
 public final class UserMetadata {

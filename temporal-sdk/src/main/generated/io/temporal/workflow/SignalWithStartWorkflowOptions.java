@@ -2,6 +2,7 @@
 package io.temporal.workflow;
 
 /** Options for the {@code signalWithStartWorkflow} operation. */
+@io.temporal.common.Experimental
 @SuppressWarnings({"unchecked", "rawtypes"})
 public final class SignalWithStartWorkflowOptions {
   private final String workflowId;
