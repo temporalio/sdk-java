@@ -12,10 +12,11 @@ import javax.annotation.Nonnull;
  * Beans of this class can be added to Spring context to get a fine control over *Options objects
  * that are created by Temporal Spring Boot Autoconfigure module.
  *
- * <p>Multiple beans of each generic type can be added to Spring context. They are applied in
- * ascending order. The order value is taken from {@code @Priority} on the bean, {@link
- * org.springframework.core.annotation.Order @Order} on the bean or its factory method, or {@link
- * org.springframework.core.Ordered#getOrder() Ordered#getOrder()}, in that order of precedence.
+ * <p>Multiple beans of each generic type can be added to Spring context. They are applied in the
+ * same order Spring uses for an injected list of beans, including support for {@link
+ * org.springframework.core.PriorityOrdered PriorityOrdered}, {@link
+ * org.springframework.core.Ordered Ordered}, and {@link
+ * org.springframework.core.annotation.Order @Order} on a bean class or factory method.
  *
  * @param <T> Temporal Options Builder to customize. Respected types: {@link
  *     WorkflowServiceStubsOptions.Builder}, {@link WorkflowClientOptions.Builder}, {@link

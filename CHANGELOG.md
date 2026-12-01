@@ -75,8 +75,8 @@ to docs, or any other relevant information.
   but change for calls after a workflow reset point (#3238).
 - Client request metrics (`temporal_long_request_latency` etc.) now always carry the `update_name` tag (default
   `none`), fixing Prometheus tag-key conflicts when Workflow Updates are used (#3210).
-- Spring Boot now honors `Ordered#getOrder()` when applying `TemporalOptionsCustomizer` beans
-  without an ordering annotation (#3244).
+- Spring Boot now applies `TemporalOptionsCustomizer` beans in the same order as an injected
+  list of beans, honoring `Ordered`, `PriorityOrdered`, and ordering annotations (#3244).
 
 ## [1.41.1] - 2026-11-16
 

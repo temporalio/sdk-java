@@ -8,17 +8,19 @@ import io.temporal.common.interceptors.WorkflowClientInterceptor;
 import io.temporal.spring.boot.TemporalOptionsCustomizer;
 import io.temporal.spring.boot.autoconfigure.properties.NonRootNamespaceProperties;
 import io.temporal.spring.boot.autoconfigure.properties.TemporalProperties;
+import java.lang.reflect.Method;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.Nullable;
-import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
-import org.springframework.core.OrderComparator;
+import org.springframework.beans.factory.config.BeanDefinition;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
-import org.springframework.core.annotation.Order;
 
 class AutoConfigurationUtils {
 
@@ -97,41 +99,44 @@ class AutoConfigurationUtils {
     return workerInterceptor;
   }
 
-  /**
-   * Compare customizer entries by their beans' order. Look up annotation metadata in the bean
-   * factory so that {@code @Order} on a factory method is honored.
-   */
-  private static Comparator<Object> beanFactoryAwareOrderComparator(
-      ListableBeanFactory beanFactory) {
-    return OrderComparator.INSTANCE.withSourceProvider(
-        o -> {
-          if (!(o instanceof Map.Entry)) {
-            throw new IllegalStateException("Unexpected object type: " + o);
-          }
-          Map.Entry<String, TemporalOptionsCustomizer<?>> entry =
-              (Map.Entry<String, TemporalOptionsCustomizer<?>>) o;
-          // Check if the bean itself has a Priority annotation.
-          Integer priority = AnnotationAwareOrderComparator.INSTANCE.getPriority(entry.getValue());
-          if (priority != null) {
-            return (Ordered) () -> priority;
-          }
+  // Provide the same order metadata Spring supplies when injecting a List of beans.
+  @Nullable
+  private static Object[] beanOrderSources(
+      ConfigurableListableBeanFactory beanFactory, String beanName, Object bean) {
+    BeanDefinition definition;
+    try {
+      definition = beanFactory.getMergedBeanDefinition(beanName);
+    } catch (NoSuchBeanDefinitionException e) {
+      // Manually registered singletons may not have a bean definition.
+      return null;
+    }
 
-          // Check if the bean factory method or the bean has an Order annotation.
-          String beanName = entry.getKey();
-          if (beanName != null) {
-            Order order = beanFactory.findAnnotationOnBean(beanName, Order.class);
-            if (order != null) {
-              return (Ordered) order::value;
-            }
-          }
-
-          // Fall back to the bean itself so the comparator can check for Ordered.
-          return entry.getValue();
-        });
+    List<Object> sources = new ArrayList<>(3);
+    // AbstractBeanDefinition.ORDER_ATTRIBUTE is only available starting in Spring Framework 6.2.
+    Object order = definition.getAttribute("order");
+    if (order != null) {
+      if (!(order instanceof Integer)) {
+        throw new IllegalStateException(
+            "The 'order' attribute on bean '" + beanName + "' must be an Integer.");
+      }
+      sources.add((Ordered) () -> (Integer) order);
+    }
+    if (definition instanceof RootBeanDefinition) {
+      RootBeanDefinition rootDefinition = (RootBeanDefinition) definition;
+      Method factoryMethod = rootDefinition.getResolvedFactoryMethod();
+      if (factoryMethod != null) {
+        sources.add(factoryMethod);
+      }
+      Class<?> targetType = rootDefinition.getTargetType();
+      if (targetType != null && targetType != bean.getClass()) {
+        sources.add(targetType);
+      }
+    }
+    return sources.toArray();
   }
 
   static <T> List<TemporalOptionsCustomizer<T>> chooseTemporalCustomizerBeans(
-      ListableBeanFactory beanFactory,
+      ConfigurableListableBeanFactory beanFactory,
       Map<String, TemporalOptionsCustomizer<T>> customizerMap,
       Class<T> genericOptionsBuilderClass,
       TemporalProperties properties) {
@@ -154,10 +159,21 @@ class AutoConfigurationUtils {
       customizerStream =
           customizerStream.filter(entry -> !nonRootBeanNames.contains(entry.getKey()));
     }
-    return customizerStream
-        .sorted(beanFactoryAwareOrderComparator(beanFactory))
-        .map(Entry::getValue)
-        .collect(Collectors.toList());
+
+    // Keep the filtered bean names for metadata lookup, but compare the beans themselves so that
+    // Spring can distinguish PriorityOrdered from Ordered.
+    Map<Object, String> beanNames = new IdentityHashMap<>();
+    List<TemporalOptionsCustomizer<T>> customizers = new ArrayList<>();
+    customizerStream.forEach(
+        entry -> {
+          TemporalOptionsCustomizer<T> customizer = entry.getValue();
+          beanNames.put(customizer, entry.getKey());
+          customizers.add(customizer);
+        });
+    customizers.sort(
+        AnnotationAwareOrderComparator.INSTANCE.withSourceProvider(
+            bean -> beanOrderSources(beanFactory, beanNames.get(bean), bean)));
+    return customizers;
   }
 
   static String temporalCustomizerBeanName(String beanPrefix, Class<?> optionsBuilderClass) {
