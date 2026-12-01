@@ -1,6 +1,7 @@
 package io.temporal.spring.boot.autoconfigure;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 import io.temporal.client.NexusClient;
 import io.temporal.client.NexusClientOptions;
@@ -19,6 +20,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -56,6 +58,36 @@ public class NexusClientAutoConfigurationTest {
                   client.getWorkflowServiceStubs().getRawChannel());
               assertNotNull(client.getHandle("operation-id", null, String.class));
               assertNotNull(client.newUntypedNexusServiceClient("endpoint", "service"));
+            });
+  }
+
+  @Test
+  void backsOffForApplicationProvidedNexusClient() {
+    NexusClient userClient = mock(NexusClient.class);
+    contextRunner
+        .withBean("userNexusClient", NexusClient.class, () -> userClient)
+        .run(
+            context -> {
+              assertNull(context.getStartupFailure());
+              assertFalse(context.containsBean("temporalNexusClient"));
+              assertSame(userClient, context.getBean(NexusClient.class));
+            });
+  }
+
+  @Test
+  void stillCreatesNonRootClientWithApplicationProvidedNexusClient() {
+    NexusClient userClient = mock(NexusClient.class);
+    contextRunner
+        .withBean("userNexusClient", NexusClient.class, () -> userClient)
+        .withPropertyValues(
+            "spring.temporal.namespaces[0].namespace=applications",
+            "spring.temporal.namespaces[0].alias=apps")
+        .run(
+            context -> {
+              assertNull(context.getStartupFailure());
+              assertFalse(context.containsBean("temporalNexusClient"));
+              assertSame(userClient, context.getBean("userNexusClient", NexusClient.class));
+              assertNotSame(userClient, context.getBean("appsNexusClient", NexusClient.class));
             });
   }
 

@@ -66,9 +66,14 @@ Standalone activities are not supported by the test server.
 
 # NexusClient
 
-Inject `NexusClient` for the root namespace, or use `@Qualifier("<alias>NexusClient")`
-for a non-root namespace (namespace replaces alias when omitted). Each client is a singleton
-using its namespace's connection and data converter.
+Spring Boot auto-configures a primary `NexusClient` bean named `temporalNexusClient` for the root
+namespace unless the application provides its own `NexusClient` bean. Each configured non-root
+namespace gets a bean named `<alias-or-namespace>NexusClient`: use the alias if configured, otherwise
+use the namespace name. For example, a namespace named `applications` with the alias `apps` uses
+`@Qualifier("appsNexusClient")`; without the alias, use `@Qualifier("applicationsNexusClient")`.
+Each auto-configured client is a singleton that uses its namespace's connection and data converter.
+If you provide your own client alongside non-root clients, use a qualifier or mark your client
+`@Primary` to disambiguate injection.
 
 ```java
     @Bean
@@ -77,9 +82,13 @@ using its namespace's connection and data converter.
     }
 ```
 
-For non-root customization, name the bean `<alias>NexusClientCustomizer`.
+For non-root customization, name the bean `<alias-or-namespace>NexusClientCustomizer` using the
+same prefix as the client bean.
 `NexusClientInterceptor` beans apply to the root client only; configure non-root interceptors
 through the namespace's options customizer.
+
+The Temporal test server does not support standalone Nexus operations (SANO). Use a Temporal
+Service that supports SANO to test operation execution.
 
 # Running Multiple Name Space (experimental)
 

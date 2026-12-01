@@ -224,6 +224,7 @@ public class RootNamespaceAutoConfiguration {
 
   @Primary
   @Bean(name = "temporalNexusClient")
+  @ConditionalOnMissingBean(NexusClient.class)
   public NexusClient nexusClient(ClientTemplate clientTemplate) {
     return clientTemplate.getNexusClient();
   }
