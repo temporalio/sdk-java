@@ -407,7 +407,8 @@ public interface WorkflowStub {
    * chance to perform cleanup.
    *
    * @param reason optional reason for the termination request
-   * @param details additional details about the termination reason
+   * @param details additional details about the termination request. {@code getResult} exposes them
+   *     on {@link TerminatedFailure#getDetails()}
    * @throws WorkflowNotFoundException if the workflow execution doesn't exist or is already
    *     completed
    * @throws WorkflowServiceException for all other failures including networking and service

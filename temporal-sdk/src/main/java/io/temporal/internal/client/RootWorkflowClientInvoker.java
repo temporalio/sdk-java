@@ -12,6 +12,7 @@ import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.temporal.api.common.v1.*;
 import io.temporal.api.common.v1.Payloads;
+import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.enums.v1.QueryRejectCondition;
 import io.temporal.api.enums.v1.UpdateWorkflowExecutionLifecycleStage;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -515,15 +516,19 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
   private <R> R convertClosedWorkflowResult(
       GetResultInput<R> input, GetWorkflowExecutionHistoryResponse closed) {
     WorkflowExecution execution = input.getWorkflowExecution();
-    DataConverter dataConverter =
-        outcomeConverter(
-            closed.hasPropagatedNexusSerializationContext()
-                ? closed.getPropagatedNexusSerializationContext()
-                : null,
-            execution,
-            workflowConverter(execution));
     // The long poll helpers return a response whose single event is the close event.
     HistoryEvent closeEvent = closed.getHistory().getEvents(0);
+    // terminate() encodes details with the workflow serialization context, even when a Nexus
+    // handler started the workflow and the server propagated a different context for the result.
+    DataConverter dataConverter =
+        closeEvent.getEventType() == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_TERMINATED
+            ? workflowConverter(execution)
+            : outcomeConverter(
+                closed.hasPropagatedNexusSerializationContext()
+                    ? closed.getPropagatedNexusSerializationContext()
+                    : null,
+                execution,
+                workflowConverter(execution));
     Optional<Payloads> resultValue =
         WorkflowExecutionUtils.getResultFromCloseEvent(
             execution, input.getWorkflowType(), closeEvent, dataConverter);
