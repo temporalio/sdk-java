@@ -41,6 +41,7 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -204,6 +205,7 @@ public class RootNamespaceAutoConfiguration {
 
   @Primary
   @Bean(name = "temporalActivityClient")
+  @ConditionalOnMissingBean(ActivityClient.class)
   public ActivityClient activityClient(ClientTemplate clientTemplate) {
     return clientTemplate.getActivityClient();
   }

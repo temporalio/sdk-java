@@ -4,10 +4,12 @@ For documentation on the Temporal Spring Boot Integration, please visit [https:/
 
 # Standalone Activity Client
 
-Spring Boot auto-configures a primary `ActivityClient` bean named `temporalActivityClient` for the root namespace.
+Spring Boot auto-configures a primary `ActivityClient` bean named `temporalActivityClient` for the root namespace
+unless the application provides its own `ActivityClient` bean.
 Each non-root namespace has a bean named `<alias-or-namespace>ActivityClient`, using its alias when configured,
 otherwise its namespace. Each client uses its namespace's data converter and the same service stubs and connection
-as its `ScheduleClient`.
+as its `ScheduleClient`. If you provide your own client alongside configured non-root clients, use a qualifier
+or mark your client `@Primary` to disambiguate injection.
 
 For example, configure a connection and an additional namespace:
 

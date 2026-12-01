@@ -52,6 +52,37 @@ class ActivityClientAutoConfigurationTest {
         });
   }
 
+  @Test
+  void backsOffForApplicationProvidedActivityClient() {
+    ActivityClient userClient = mock(ActivityClient.class);
+    contextRunner
+        .withBean("userActivityClient", ActivityClient.class, () -> userClient)
+        .withUserConfiguration(ActivityClientConsumer.class)
+        .run(
+            context -> {
+              assertThat(context)
+                  .hasNotFailed()
+                  .hasSingleBean(ActivityClient.class)
+                  .doesNotHaveBean("temporalActivityClient");
+              assertThat(context.getBean(ActivityClientConsumer.class).client).isSameAs(userClient);
+            });
+  }
+
+  @Test
+  void stillCreatesNonRootClientWithApplicationProvidedActivityClient() {
+    contextRunner
+        .withBean("userActivityClient", ActivityClient.class, () -> mock(ActivityClient.class))
+        .withPropertyValues(
+            "spring.temporal.namespaces[0].namespace=namespace1",
+            "spring.temporal.namespaces[0].alias=ns1")
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed();
+              assertThat(context.getBeansOfType(ActivityClient.class))
+                  .containsOnlyKeys("userActivityClient", "ns1ActivityClient");
+            });
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void appliesRootOptionsAndOrderedCustomizers(boolean testServer) {
@@ -127,6 +158,14 @@ class ActivityClientAutoConfigurationTest {
               verify(context.getBean(ActivityClientInterceptor.class))
                   .activityClientCallsInterceptor(any());
             });
+  }
+
+  static class ActivityClientConsumer {
+    private final ActivityClient client;
+
+    ActivityClientConsumer(ActivityClient client) {
+      this.client = client;
+    }
   }
 
   static class CapturedOptions {
