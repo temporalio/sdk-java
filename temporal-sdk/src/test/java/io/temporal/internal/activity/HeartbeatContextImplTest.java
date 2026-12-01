@@ -61,6 +61,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.annotation.Nonnull;
 import org.junit.After;
 import org.junit.Before;
@@ -716,7 +717,29 @@ public class HeartbeatContextImplTest {
   }
 
   @Test
-  public void theHeartbeatIntervalBoundsTheStoreButNotTheReferenceCodec() {
+  public void aStoreThatOutlastsTheHeartbeatIntervalIsDropped() {
+    ScheduledExecutorService driverThread = Executors.newSingleThreadScheduledExecutor();
+    try {
+      DelayedDriver driver =
+          new DelayedDriver(
+              TestStorageDriver.create(), driverThread, OFFLOAD_INTERVAL.toMillis() * 2);
+      HeartbeatContextImpl ctx =
+          createHeartbeatContextWithStorage(driver, 0, false, GlobalDataConverter.get());
+
+      ctx.heartbeat("details");
+
+      verify(blockingStub, never())
+          .recordActivityTaskHeartbeat(any(RecordActivityTaskHeartbeatRequest.class));
+      assertTrue(
+          "the store should be cancelled once the interval passes",
+          driver.lastToken.isCancellationRequested());
+    } finally {
+      driverThread.shutdownNow();
+    }
+  }
+
+  @Test
+  public void theReferenceCodecIsNotTimedAgainstTheHeartbeatInterval() {
     when(blockingStub.recordActivityTaskHeartbeat(any(RecordActivityTaskHeartbeatRequest.class)))
         .thenReturn(RecordActivityTaskHeartbeatResponse.getDefaultInstance());
     ScheduledExecutorService driverThread = Executors.newSingleThreadScheduledExecutor();
@@ -727,6 +750,7 @@ public class HeartbeatContextImplTest {
           new DelayedDriver(
               TestStorageDriver.create(), driverThread, OFFLOAD_INTERVAL.toMillis() / 2);
       EnvelopeCodec envelope = new EnvelopeCodec();
+      AtomicReference<Thread> referenceEncodeThread = new AtomicReference<>();
       PayloadCodec slowOnReferences =
           new PayloadCodec() {
             @Override
@@ -735,6 +759,7 @@ public class HeartbeatContextImplTest {
               int before = envelope.referenceEncodes.get();
               List<Payload> encoded = envelope.encode(payloads);
               if (envelope.referenceEncodes.get() > before) {
+                referenceEncodeThread.set(Thread.currentThread());
                 sleepUninterruptibly(OFFLOAD_INTERVAL.toMillis());
               }
               return encoded;
@@ -767,6 +792,11 @@ public class HeartbeatContextImplTest {
               .getPayloads(0)
               .containsMetadata("__temporal_external_storage_reference"));
       assertEquals(1, envelope.referenceEncodes.get());
+      // The first heartbeat is sent synchronously, so the calling thread is the heartbeat's.
+      assertSame(
+          "the reference codec should run on the heartbeat's thread, not the driver's",
+          Thread.currentThread(),
+          referenceEncodeThread.get());
     } finally {
       driverThread.shutdownNow();
     }
@@ -816,6 +846,7 @@ public class HeartbeatContextImplTest {
     private final StorageDriver delegate;
     private final ScheduledExecutorService completer;
     private final long delayMillis;
+    volatile CancellationToken<?> lastToken;
 
     DelayedDriver(StorageDriver delegate, ScheduledExecutorService completer, long delayMillis) {
       this.delegate = delegate;
@@ -836,6 +867,7 @@ public class HeartbeatContextImplTest {
     @Override
     public CompletableFuture<List<StorageDriverClaim>> store(
         StorageDriverStoreContext context, List<Payload> payloads) {
+      lastToken = context.getCancellationToken();
       CompletableFuture<List<StorageDriverClaim>> claims = new CompletableFuture<>();
       completer.schedule(
           () -> delegate.store(context, payloads).whenComplete(complete(claims)),
