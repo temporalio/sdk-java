@@ -432,18 +432,17 @@ class HeartbeatContextImpl implements HeartbeatContext {
         throw new HeartbeatAbandonedException();
       }
       CompletableFuture<Void> store =
-          externalStorage.storeAsync(
-              builder,
-              activityStorageTarget(),
-              null,
-              HeaderUtils.resolveHeaderCodec(heartbeatDataConverter),
-              offloadCancel.token());
+          externalStorage.storeAsync(builder, activityStorageTarget(), null, offloadCancel.token());
       CompletableFuture.anyOf(store, abandon).get(heartbeatIntervalMillis, TimeUnit.MILLISECONDS);
       if (!store.isDone()) {
         offloadCancel.cancel();
         throw new HeartbeatAbandonedException();
       }
       store.get();
+      // The interval bounds the storage calls, which can be cancelled. The details already went
+      // through this codec untimed on this thread, and so do their references.
+      externalStorage.encodeReferences(
+          builder, HeaderUtils.resolveHeaderCodec(heartbeatDataConverter));
     } catch (TimeoutException e) {
       offloadCancel.cancel();
       throw new CancellationException(

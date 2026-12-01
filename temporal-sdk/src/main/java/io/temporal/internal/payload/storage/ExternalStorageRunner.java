@@ -72,25 +72,22 @@ public final class ExternalStorageRunner {
       @Nullable MessageVisitor<StorageDriverTargetInfo> targetVisitor,
       @Nullable PayloadCodec codec,
       CancellationToken<CancellationException> cancellationToken) {
-    getOrThrowIfCancelled(
-        storeAsync(builder, target, targetVisitor, codec, cancellationToken), cancellationToken);
+    store(builder, target, targetVisitor, cancellationToken);
+    encodeReferences(builder, codec);
   }
 
   /**
-   * Same as {@link #store(Message.Builder, StorageDriverTargetInfo, MessageVisitor, PayloadCodec,
-   * CancellationToken)}, without waiting.
+   * Encodes the plain references in {@code builder} with {@code codec}, if reference encoding is
+   * on. Call it once the store has completed. The codec runs on the calling thread, so that a slow
+   * codec never holds a driver's thread, and like any codec call it is not bounded by the store's
+   * cancellation.
+   *
+   * @param codec the codec that encoded the payloads of {@code builder}, or null if there is none
    */
-  public CompletableFuture<Void> storeAsync(
-      Message.Builder builder,
-      @Nullable StorageDriverTargetInfo target,
-      @Nullable MessageVisitor<StorageDriverTargetInfo> targetVisitor,
-      @Nullable PayloadCodec codec,
-      CancellationToken<CancellationException> cancellationToken) {
-    CompletableFuture<Void> stored =
-        storeAsync(builder, target, targetVisitor, cancellationToken, null);
-    return encodeReferences
-        ? stored.thenCompose(v -> ExternalStorageReferenceCodec.encode(builder, codec))
-        : stored;
+  public void encodeReferences(Message.Builder builder, @Nullable PayloadCodec codec) {
+    if (encodeReferences) {
+      join(ExternalStorageReferenceCodec.encode(builder, codec));
+    }
   }
 
   /**
@@ -201,8 +198,12 @@ public final class ExternalStorageRunner {
                 })
             .setSkipSearchAttributes(true)
             .build();
+    join(PayloadVisitors.visit(message.toBuilder(), options));
+  }
+
+  private static void join(CompletableFuture<?> future) {
     try {
-      PayloadVisitors.visit(message.toBuilder(), options).join();
+      future.join();
     } catch (CompletionException e) {
       Throwable cause = e.getCause() != null ? e.getCause() : e;
       Throwables.throwIfUnchecked(cause);
