@@ -46,9 +46,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -782,18 +784,25 @@ public final class Worker {
         hb.setTotalStickyCacheMiss(cache.getCacheMisses());
         hb.setCurrentStickyCacheSize(cache.getCurrentCacheSize());
 
-        // A plugin can be registered on both the client and the worker factory, so report each
-        // name once.
-        plugins.stream()
-            .map(WorkerPlugin::getName)
-            .distinct()
-            .forEach(name -> hb.addPlugins(PluginInfo.newBuilder().setName(name).build()));
-
+        hb.addAllPlugins(heartbeatPluginInfos());
         hb.addAllDrivers(storageDrivers);
 
         return hb.build();
       }
     };
+  }
+
+  private List<PluginInfo> heartbeatPluginInfos() {
+    List<PluginInfo> infos = new ArrayList<>();
+    Set<String> names = new HashSet<>();
+    // Report each name once. Plugins propagated from the client come before factory plugins.
+    for (WorkerPlugin plugin : plugins) {
+      String name = plugin.getName();
+      if (names.add(name)) {
+        infos.add(PluginInfo.newBuilder().setName(name).setVersion(plugin.getVersion()).build());
+      }
+    }
+    return infos;
   }
 
   // Several drivers can share an implementation, so each type is reported once.

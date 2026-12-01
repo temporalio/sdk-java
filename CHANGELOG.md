@@ -47,6 +47,9 @@ to docs, or any other relevant information.
   supported.
 - **Experimental**: Worker heartbeats now report the types of the external storage drivers configured
   on the worker's client, listing each type once.
+- **Experimental**: Worker heartbeats now report optional plugin versions. Set a version with
+  `SimplePlugin.Builder.setVersion` or override `WorkerPlugin.getVersion`. When multiple plugins
+  share a name, the first registration is reported (client plugins before worker factory plugins).
 - Added the experimental `temporal-aws-secrets-manager` module, a `temporal-envconfig` extension that loads the client
   API key and mTLS material from AWS Secrets Manager secret IDs.
 - `temporal-aws-lambda` now loads Temporal client credentials from AWS Secrets Manager when secret IDs are configured
