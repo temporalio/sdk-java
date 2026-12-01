@@ -61,6 +61,7 @@ import javax.annotation.Nonnull;
  *
  * <pre>{@code
  * SimplePlugin myPlugin = SimplePlugin.newBuilder("my-plugin")
+ *     .setVersion("1.2.3")
  *     .addWorkerInterceptors(new TracingInterceptor())
  *     .addClientInterceptors(new LoggingInterceptor())
  *     .customizeDataConverter(existing -> new CodecDataConverter(existing, myCodec))
@@ -114,6 +115,7 @@ public abstract class SimplePlugin
         WorkerPlugin {
 
   private final String name;
+  private final String version;
   private final List<BiConsumer<String, Worker>> workerInitializers;
   private final List<BiConsumer<String, Worker>> workerStartCallbacks;
   private final List<BiConsumer<String, Worker>> workerShutdownCallbacks;
@@ -138,6 +140,7 @@ public abstract class SimplePlugin
    */
   protected SimplePlugin(@Nonnull String name) {
     this.name = Objects.requireNonNull(name, "Plugin name cannot be null");
+    this.version = "";
     this.workerInitializers = Collections.emptyList();
     this.workerStartCallbacks = Collections.emptyList();
     this.workerShutdownCallbacks = Collections.emptyList();
@@ -163,6 +166,7 @@ public abstract class SimplePlugin
   protected SimplePlugin(@Nonnull Builder builder) {
     Objects.requireNonNull(builder, "Builder cannot be null");
     this.name = builder.name;
+    this.version = builder.version;
     this.workerInitializers = new ArrayList<>(builder.workerInitializers);
     this.workerStartCallbacks = new ArrayList<>(builder.workerStartCallbacks);
     this.workerShutdownCallbacks = new ArrayList<>(builder.workerShutdownCallbacks);
@@ -193,6 +197,12 @@ public abstract class SimplePlugin
   @Nonnull
   public String getName() {
     return name;
+  }
+
+  @Override
+  @Nonnull
+  public String getVersion() {
+    return version;
   }
 
   @Override
@@ -334,6 +344,7 @@ public abstract class SimplePlugin
   public static final class Builder {
 
     private final String name;
+    private String version = "";
     private final List<BiConsumer<String, Worker>> workerInitializers = new ArrayList<>();
     private final List<BiConsumer<String, Worker>> workerStartCallbacks = new ArrayList<>();
     private final List<BiConsumer<String, Worker>> workerShutdownCallbacks = new ArrayList<>();
@@ -351,6 +362,17 @@ public abstract class SimplePlugin
 
     private Builder(@Nonnull String name) {
       this.name = Objects.requireNonNull(name, "Plugin name cannot be null");
+    }
+
+    /**
+     * Sets the plugin version reported in worker heartbeats. The default is an empty string.
+     *
+     * @param version the plugin version, or an empty string to omit it.
+     * @return this builder for chaining.
+     */
+    public Builder setVersion(@Nonnull String version) {
+      this.version = Objects.requireNonNull(version, "Plugin version cannot be null");
+      return this;
     }
 
     /**
