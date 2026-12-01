@@ -48,8 +48,7 @@ public class ClientTemplate {
       @Nullable List<WorkflowClientPlugin> workflowClientPlugins,
       @Nullable List<ScheduleClientPlugin> scheduleClientPlugins,
       @Nullable List<ActivityClientInterceptor> activityClientInterceptors,
-      @Nullable
-          List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers,
+      @Nullable List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers,
       @Nullable List<NexusClientInterceptor> nexusClientInterceptors,
       @Nullable
           List<TemporalOptionsCustomizer<NexusClientOptions.Builder>> nexusClientCustomizers) {

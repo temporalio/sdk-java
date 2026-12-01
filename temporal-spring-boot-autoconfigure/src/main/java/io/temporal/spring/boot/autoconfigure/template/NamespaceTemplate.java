@@ -77,8 +77,7 @@ public class NamespaceTemplate {
       @Nullable List<ScheduleClientPlugin> scheduleClientPlugins,
       @Nullable List<WorkerPlugin> workerPlugins,
       @Nullable List<ActivityClientInterceptor> activityClientInterceptors,
-      @Nullable
-          List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers,
+      @Nullable List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers,
       @Nullable List<NexusClientInterceptor> nexusClientInterceptors,
       @Nullable
           List<TemporalOptionsCustomizer<NexusClientOptions.Builder>> nexusClientCustomizers) {
