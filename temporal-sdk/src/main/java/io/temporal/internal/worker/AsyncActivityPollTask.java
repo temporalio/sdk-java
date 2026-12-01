@@ -6,13 +6,13 @@ import com.google.protobuf.DoubleValue;
 import com.uber.m3.tally.Scope;
 import io.grpc.Context;
 import io.temporal.api.common.v1.WorkerVersionCapabilities;
+import io.temporal.api.taskqueue.v1.PollerPoolInfo;
 import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.taskqueue.v1.TaskQueueMetadata;
 import io.temporal.api.workflowservice.v1.GetSystemInfoResponse;
 import io.temporal.api.workflowservice.v1.PollActivityTaskQueueRequest;
 import io.temporal.api.workflowservice.v1.PollActivityTaskQueueResponse;
 import io.temporal.internal.common.GrpcUtils;
-import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.MetricsType;
@@ -20,8 +20,9 @@ import io.temporal.worker.PollerTypeMetricsTag;
 import io.temporal.worker.tuning.ActivitySlotInfo;
 import io.temporal.worker.tuning.SlotPermit;
 import io.temporal.worker.tuning.SlotReleaseReason;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 import org.slf4j.Logger;
@@ -34,8 +35,8 @@ public class AsyncActivityPollTask implements AsyncPoller.PollTaskAsync<Activity
   private final WorkflowServiceStubs service;
   private final Scope metricsScope;
   private final PollActivityTaskQueueRequest pollRequest;
-  private final AtomicInteger pollGauge = new AtomicInteger();
   private final Context.CancellableContext grpcContext = Context.ROOT.withCancellation();
+  private final PollerTracker pollerTracker;
 
   @SuppressWarnings("deprecation")
   public AsyncActivityPollTask(
@@ -43,20 +44,28 @@ public class AsyncActivityPollTask implements AsyncPoller.PollTaskAsync<Activity
       @Nonnull String namespace,
       @Nonnull String taskQueue,
       @Nonnull String identity,
+      @Nonnull String workerInstanceKey,
       @Nonnull WorkerVersioningOptions versioningOptions,
       double activitiesPerSecond,
       @Nonnull TrackingSlotSupplier<ActivitySlotInfo> slotSupplier,
       @Nonnull Scope metricsScope,
-      @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities) {
+      @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
+      @Nonnull PollerTracker pollerTracker,
+      String workerControlTaskQueue) {
     this.service = service;
     this.slotSupplier = slotSupplier;
     this.metricsScope = metricsScope;
+    this.pollerTracker = Objects.requireNonNull(pollerTracker);
 
     PollActivityTaskQueueRequest.Builder pollRequest =
         PollActivityTaskQueueRequest.newBuilder()
             .setNamespace(namespace)
             .setIdentity(identity)
             .setTaskQueue(TaskQueue.newBuilder().setName(taskQueue));
+    pollRequest.setWorkerInstanceKey(workerInstanceKey);
+    if (workerControlTaskQueue != null) {
+      pollRequest.setWorkerControlTaskQueue(workerControlTaskQueue);
+    }
     if (activitiesPerSecond > 0) {
       pollRequest.setTaskQueueMetadata(
           TaskQueueMetadata.newBuilder()
@@ -78,15 +87,41 @@ public class AsyncActivityPollTask implements AsyncPoller.PollTaskAsync<Activity
     this.pollRequest = pollRequest.build();
   }
 
+  /**
+   * Supplies the poller pool's current scaling target. Installed by AsyncPoller, which owns the
+   * scale report handle; null until then, and for a pool that is not autoscaling.
+   */
+  private volatile IntSupplier pollerTargetSupplier;
+
+  @Override
+  public void setPollerTargetSupplier(IntSupplier pollerTargetSupplier) {
+    this.pollerTargetSupplier = pollerTargetSupplier;
+    // Also hand it to the tracker, which is what the heartbeat builder can reach.
+    pollerTracker.setPollerTargetSupplier(pollerTargetSupplier);
+  }
+
+  /** The poll request with the pool's target poller count attached. */
+  private PollActivityTaskQueueRequest pollRequestWithScalingInfo() {
+    IntSupplier supplier = pollerTargetSupplier;
+    if (supplier == null) {
+      return pollRequest;
+    }
+    return pollRequest.toBuilder()
+        .setPollerPoolInfo(
+            PollerPoolInfo.newBuilder().setTargetPollers(supplier.getAsInt()).build())
+        .build();
+  }
+
   @Override
   public CompletableFuture<ActivityTask> poll(SlotPermit permit) {
+    PollActivityTaskQueueRequest request = pollRequestWithScalingInfo();
     if (log.isTraceEnabled()) {
-      log.trace("poll request begin: " + pollRequest);
+      log.trace("poll request begin: " + request);
     }
 
     MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.ACTIVITY_TASK)
         .gauge(MetricsType.NUM_POLLERS)
-        .update(pollGauge.incrementAndGet());
+        .update(pollerTracker.pollStarted());
 
     CompletableFuture<PollActivityTaskQueueResponse> response = null;
     try {
@@ -97,11 +132,11 @@ public class AsyncActivityPollTask implements AsyncPoller.PollTaskAsync<Activity
                       service
                           .futureStub()
                           .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
-                          .pollActivityTaskQueue(pollRequest)));
+                          .pollActivityTaskQueue(request)));
     } catch (Exception e) {
       MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.ACTIVITY_TASK)
           .gauge(MetricsType.NUM_POLLERS)
-          .update(pollGauge.decrementAndGet());
+          .update(pollerTracker.pollCompleted());
       throw new RuntimeException(e);
     }
 
@@ -112,21 +147,18 @@ public class AsyncActivityPollTask implements AsyncPoller.PollTaskAsync<Activity
                 metricsScope.counter(MetricsType.ACTIVITY_POLL_NO_TASK_COUNTER).inc(1);
                 return null;
               }
-              metricsScope
-                  .timer(MetricsType.ACTIVITY_SCHEDULE_TO_START_LATENCY)
-                  .record(
-                      ProtobufTimeUtils.toM3Duration(
-                          r.getStartedTime(), r.getCurrentAttemptScheduledTime()));
+              pollerTracker.pollSucceeded();
               return new ActivityTask(
                   r,
                   permit,
                   () -> slotSupplier.releaseSlot(SlotReleaseReason.taskComplete(), permit));
             })
         .whenComplete(
-            (r, e) ->
-                MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.ACTIVITY_TASK)
-                    .gauge(MetricsType.NUM_POLLERS)
-                    .update(pollGauge.decrementAndGet()));
+            (r, e) -> {
+              MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.ACTIVITY_TASK)
+                  .gauge(MetricsType.NUM_POLLERS)
+                  .update(pollerTracker.pollCompleted());
+            });
   }
 
   @Override

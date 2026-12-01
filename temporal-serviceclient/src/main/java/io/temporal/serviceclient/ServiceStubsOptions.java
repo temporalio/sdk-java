@@ -114,6 +114,9 @@ public class ServiceStubsOptions {
 
   protected final Scope metricsScope;
 
+  /** Outbound transport-level gRPC compression. */
+  protected final GrpcCompression grpcCompression;
+
   ServiceStubsOptions(ServiceStubsOptions that) {
     this.channel = that.channel;
     this.target = that.target;
@@ -135,6 +138,7 @@ public class ServiceStubsOptions {
     this.grpcMetadataProviders = that.grpcMetadataProviders;
     this.grpcClientInterceptors = that.grpcClientInterceptors;
     this.metricsScope = that.metricsScope;
+    this.grpcCompression = that.grpcCompression;
   }
 
   ServiceStubsOptions(
@@ -157,7 +161,8 @@ public class ServiceStubsOptions {
       Metadata headers,
       Collection<GrpcMetadataProvider> grpcMetadataProviders,
       Collection<ClientInterceptor> grpcClientInterceptors,
-      Scope metricsScope) {
+      Scope metricsScope,
+      GrpcCompression grpcCompression) {
     this.channel = channel;
     this.target = target;
     this.channelInitializer = channelInitializer;
@@ -178,6 +183,7 @@ public class ServiceStubsOptions {
     this.grpcMetadataProviders = grpcMetadataProviders;
     this.grpcClientInterceptors = grpcClientInterceptors;
     this.metricsScope = metricsScope;
+    this.grpcCompression = grpcCompression;
   }
 
   /**
@@ -342,6 +348,15 @@ public class ServiceStubsOptions {
     return metricsScope;
   }
 
+  /**
+   * @return outbound transport-level gRPC compression used for requests.
+   * @see Builder#setGrpcCompression(GrpcCompression)
+   */
+  @Nonnull
+  public GrpcCompression getGrpcCompression() {
+    return grpcCompression;
+  }
+
   @Override
   public boolean equals(Object o) {
     if (this == o) return true;
@@ -366,7 +381,8 @@ public class ServiceStubsOptions {
         && Objects.equals(headers, that.headers)
         && Objects.equals(grpcMetadataProviders, that.grpcMetadataProviders)
         && Objects.equals(grpcClientInterceptors, that.grpcClientInterceptors)
-        && Objects.equals(metricsScope, that.metricsScope);
+        && Objects.equals(metricsScope, that.metricsScope)
+        && grpcCompression == that.grpcCompression;
   }
 
   @Override
@@ -391,13 +407,22 @@ public class ServiceStubsOptions {
         headers,
         grpcMetadataProviders,
         grpcClientInterceptors,
-        metricsScope);
+        metricsScope,
+        grpcCompression);
   }
 
   @Override
   public String toString() {
-    return "ServiceStubsOptions{"
-        + "channel="
+    return "ServiceStubsOptions{" + toStringFields() + '}';
+  }
+
+  /**
+   * Renders the fields declared on this class as a comma separated list, without the enclosing type
+   * name or braces. Subclasses use this to include inherited fields in their own {@link
+   * #toString()} instead of dropping them.
+   */
+  String toStringFields() {
+    return "channel="
         + channel
         + ", target='"
         + target
@@ -406,6 +431,8 @@ public class ServiceStubsOptions {
         + channelInitializer
         + ", enableHttps="
         + enableHttps
+        + ", apiKeyProvided="
+        + apiKeyProvided
         + ", sslContext="
         + sslContext
         + ", healthCheckAttemptTimeout="
@@ -428,15 +455,18 @@ public class ServiceStubsOptions {
         + connectionBackoffResetFrequency
         + ", grpcReconnectFrequency="
         + grpcReconnectFrequency
-        + ", headers="
-        + headers
+        // Only the header names are rendered. Values are omitted because they routinely carry
+        // credentials, for example an Authorization header set through setHeaders.
+        + ", headerNames="
+        + (headers == null ? null : headers.keys())
         + ", grpcMetadataProviders="
         + grpcMetadataProviders
         + ", grpcClientInterceptors="
         + grpcClientInterceptors
         + ", metricsScope="
         + metricsScope
-        + '}';
+        + ", grpcCompression="
+        + grpcCompression;
   }
 
   public static class Builder<T extends Builder<T>> {
@@ -460,6 +490,7 @@ public class ServiceStubsOptions {
     private Collection<ClientInterceptor> grpcClientInterceptors;
     private Scope metricsScope;
     private boolean apiKeyProvided;
+    private GrpcCompression grpcCompression = GrpcCompression.GZIP;
 
     protected Builder() {}
 
@@ -491,6 +522,7 @@ public class ServiceStubsOptions {
               ? new ArrayList<>(options.grpcClientInterceptors)
               : null;
       this.metricsScope = options.metricsScope;
+      this.grpcCompression = options.grpcCompression;
     }
 
     /**
@@ -721,6 +753,22 @@ public class ServiceStubsOptions {
     }
 
     /**
+     * Sets outbound transport-level gRPC compression. Defaults to {@link GrpcCompression#GZIP}. If
+     * a specific server RPC does not support gzip, the SDK may retry that RPC without compression
+     * and continue using gzip for other RPCs. Set to {@link GrpcCompression#NONE} to opt out of
+     * compressing requests.
+     *
+     * <p>The SDK uses the default gRPC response decompression registry for all compression options,
+     * so disabling request compression does not disable accepting compressed responses.
+     *
+     * @return {@code this}
+     */
+    public T setGrpcCompression(GrpcCompression grpcCompression) {
+      this.grpcCompression = Objects.requireNonNull(grpcCompression);
+      return self();
+    }
+
+    /**
      * Set the time to wait between service responses on each health check.
      *
      * @return {@code this}
@@ -853,7 +901,8 @@ public class ServiceStubsOptions {
           this.headers,
           this.grpcMetadataProviders,
           this.grpcClientInterceptors,
-          this.metricsScope);
+          this.metricsScope,
+          this.grpcCompression);
     }
 
     public ServiceStubsOptions validateAndBuildWithDefaults() {
@@ -916,7 +965,8 @@ public class ServiceStubsOptions {
           headers,
           grpcMetadataProviders,
           grpcClientInterceptors,
-          metricsScope);
+          metricsScope,
+          this.grpcCompression);
     }
   }
 }

@@ -24,6 +24,7 @@ public class WorkerFactoryOptions {
 
   private static final int DEFAULT_WORKFLOW_CACHE_SIZE = 600;
   private static final int DEFAULT_MAX_WORKFLOW_THREAD_COUNT = 600;
+  private static final Duration DEFAULT_SHUTDOWN_CHECK_INTERVAL = Duration.ofMillis(250);
 
   private static final WorkerFactoryOptions DEFAULT_INSTANCE;
 
@@ -41,6 +42,8 @@ public class WorkerFactoryOptions {
     private boolean enableLoggingInReplay;
     private boolean usingVirtualWorkflowThreads;
     private ExecutorService overrideLocalActivityTaskExecutor;
+    private Duration shutdownCheckInterval;
+    private String loggerTagPrefix;
 
     private Builder() {}
 
@@ -57,6 +60,8 @@ public class WorkerFactoryOptions {
       this.enableLoggingInReplay = options.enableLoggingInReplay;
       this.usingVirtualWorkflowThreads = options.usingVirtualWorkflowThreads;
       this.overrideLocalActivityTaskExecutor = options.overrideLocalActivityTaskExecutor;
+      this.shutdownCheckInterval = options.shutdownCheckInterval;
+      this.loggerTagPrefix = options.loggerTagPrefix;
     }
 
     /**
@@ -107,9 +112,9 @@ public class WorkerFactoryOptions {
      * Sets the worker plugins to use with workers created by this factory. Plugins can modify
      * worker configuration and wrap worker lifecycle.
      *
-     * <p>Note: Plugins that implement both {@link io.temporal.client.ClientPlugin} and {@link
-     * WorkerPlugin} are automatically propagated from the client. Use this method for worker-only
-     * plugins that don't need client-side configuration.
+     * <p>Note: Plugins that implement both {@link io.temporal.client.WorkflowClientPlugin} and
+     * {@link WorkerPlugin} are automatically propagated from the client. Use this method for
+     * worker-only plugins that don't need client-side configuration.
      *
      * @param plugins the worker plugins to use
      * @return this builder for chaining
@@ -133,7 +138,6 @@ public class WorkerFactoryOptions {
      *
      * <p>Default is false
      */
-    @Experimental
     public Builder setUsingVirtualWorkflowThreads(boolean usingVirtualWorkflowThreads) {
       this.usingVirtualWorkflowThreads = usingVirtualWorkflowThreads;
       return this;
@@ -155,6 +159,34 @@ public class WorkerFactoryOptions {
       return this;
     }
 
+    /**
+     * Sets the interval between polls when checking for executor termination during shutdown. Lower
+     * values speed up shutdown at the cost of more frequent polling.
+     *
+     * <p>Default is 250ms, which is suitable for production. For test environments, consider
+     * setting a much lower value (e.g., 1ms) to minimize teardown overhead.
+     *
+     * @param shutdownCheckInterval the interval between shutdown polls. Must be positive.
+     * @return this builder for chaining
+     */
+    @Experimental
+    public Builder setShutdownCheckInterval(Duration shutdownCheckInterval) {
+      this.shutdownCheckInterval = shutdownCheckInterval;
+      return this;
+    }
+
+    /**
+     * Sets a prefix for SDK-defined structured logging tags set by the workers created by this
+     * factory. Defaults to empty (no prefix).
+     *
+     * <p>This setting does not affect telemetry tags.
+     */
+    @Experimental
+    public Builder setLoggerTagPrefix(String loggerTagPrefix) {
+      this.loggerTagPrefix = loggerTagPrefix;
+      return this;
+    }
+
     public WorkerFactoryOptions build() {
       return new WorkerFactoryOptions(
           workflowCacheSize,
@@ -165,6 +197,8 @@ public class WorkerFactoryOptions {
           enableLoggingInReplay,
           usingVirtualWorkflowThreads,
           overrideLocalActivityTaskExecutor,
+          shutdownCheckInterval,
+          loggerTagPrefix,
           false);
     }
 
@@ -189,6 +223,8 @@ public class WorkerFactoryOptions {
           enableLoggingInReplay,
           usingVirtualWorkflowThreads,
           overrideLocalActivityTaskExecutor,
+          shutdownCheckInterval,
+          loggerTagPrefix,
           true);
     }
   }
@@ -201,6 +237,8 @@ public class WorkerFactoryOptions {
   private final boolean enableLoggingInReplay;
   private final boolean usingVirtualWorkflowThreads;
   private final ExecutorService overrideLocalActivityTaskExecutor;
+  private final Duration shutdownCheckInterval;
+  private final String loggerTagPrefix;
 
   private WorkerFactoryOptions(
       int workflowCacheSize,
@@ -211,6 +249,8 @@ public class WorkerFactoryOptions {
       boolean enableLoggingInReplay,
       boolean usingVirtualWorkflowThreads,
       ExecutorService overrideLocalActivityTaskExecutor,
+      Duration shutdownCheckInterval,
+      String loggerTagPrefix,
       boolean validate) {
     if (validate) {
       Preconditions.checkState(workflowCacheSize >= 0, "negative workflowCacheSize");
@@ -233,6 +273,16 @@ public class WorkerFactoryOptions {
       if (plugins == null) {
         plugins = new WorkerPlugin[0];
       }
+      if (shutdownCheckInterval != null) {
+        Preconditions.checkState(
+            !shutdownCheckInterval.isNegative() && !shutdownCheckInterval.isZero(),
+            "shutdownCheckInterval must be positive");
+      } else {
+        shutdownCheckInterval = DEFAULT_SHUTDOWN_CHECK_INTERVAL;
+      }
+      if (loggerTagPrefix == null) {
+        loggerTagPrefix = "";
+      }
     }
     this.workflowCacheSize = workflowCacheSize;
     this.maxWorkflowThreadCount = maxWorkflowThreadCount;
@@ -243,6 +293,8 @@ public class WorkerFactoryOptions {
     this.enableLoggingInReplay = enableLoggingInReplay;
     this.usingVirtualWorkflowThreads = usingVirtualWorkflowThreads;
     this.overrideLocalActivityTaskExecutor = overrideLocalActivityTaskExecutor;
+    this.shutdownCheckInterval = shutdownCheckInterval;
+    this.loggerTagPrefix = loggerTagPrefix;
   }
 
   public int getWorkflowCacheSize() {
@@ -276,7 +328,6 @@ public class WorkerFactoryOptions {
     return enableLoggingInReplay;
   }
 
-  @Experimental
   public boolean isUsingVirtualWorkflowThreads() {
     return usingVirtualWorkflowThreads;
   }
@@ -289,6 +340,21 @@ public class WorkerFactoryOptions {
    */
   ExecutorService getOverrideLocalActivityTaskExecutor() {
     return overrideLocalActivityTaskExecutor;
+  }
+
+  /**
+   * Returns the interval between polls when checking for executor termination during shutdown.
+   *
+   * @return the configured shutdown check interval
+   */
+  @Experimental
+  public Duration getShutdownCheckInterval() {
+    return shutdownCheckInterval;
+  }
+
+  @Experimental
+  public String getLoggerTagPrefix() {
+    return loggerTagPrefix;
   }
 
   /**

@@ -17,10 +17,13 @@ import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.internal.history.VersionMarkerUtils;
 import io.temporal.worker.NonDeterministicException;
+import io.temporal.worker.VersionPreference;
 import io.temporal.workflow.Functions;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.AfterClass;
 import org.junit.Test;
@@ -39,6 +42,250 @@ public class VersionStateMachineTest {
 
   private WorkflowStateMachines newStateMachines(TestEntityManagerListenerBase listener) {
     return new WorkflowStateMachines(listener, stateMachineList::add);
+  }
+
+  @Test
+  public void testPreferredVersionIsRecorded() {
+    final int preferredVersion = 7;
+    class TestListener extends TestEntityManagerListenerBase {
+      @Override
+      public void buildWorkflow(AsyncWorkflowBuilder<Void> builder) {
+        builder
+            .<Integer, RuntimeException>add2(
+                (v, c) ->
+                    stateMachines.getVersion(
+                        "id1",
+                        DEFAULT_VERSION,
+                        12,
+                        (min, max) -> VersionPreference.of(preferredVersion),
+                        Collections.emptyList(),
+                        c))
+            .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(v.getT1())));
+      }
+    }
+
+    TestHistoryBuilder h =
+        new TestHistoryBuilder()
+            .add(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+            .addWorkflowTask();
+
+    stateMachines = newStateMachines(new TestListener());
+    List<Command> commands = h.handleWorkflowTaskTakeCommands(stateMachines, 1);
+
+    assertEquals(preferredVersion, getVersionFromMarker(commands.get(0)));
+    assertEquals(
+        preferredVersion,
+        (int)
+            converter.fromPayloads(
+                0,
+                Optional.of(
+                    commands.get(1).getCompleteWorkflowExecutionCommandAttributes().getResult()),
+                Integer.class,
+                Integer.class));
+  }
+
+  @Test
+  public void testPreferredVersionEmptyFallsBackToMaxSupported() {
+    final int maxSupported = 12;
+    class TestListener extends TestEntityManagerListenerBase {
+      @Override
+      public void buildWorkflow(AsyncWorkflowBuilder<Void> builder) {
+        builder
+            .<Integer, RuntimeException>add2(
+                (v, c) ->
+                    stateMachines.getVersion(
+                        "id1",
+                        DEFAULT_VERSION,
+                        maxSupported,
+                        (min, max) -> null,
+                        Collections.emptyList(),
+                        c))
+            .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(v.getT1())));
+      }
+    }
+
+    TestHistoryBuilder h =
+        new TestHistoryBuilder()
+            .add(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+            .addWorkflowTask();
+
+    stateMachines = newStateMachines(new TestListener());
+    List<Command> commands = h.handleWorkflowTaskTakeCommands(stateMachines, 1);
+
+    assertEquals(maxSupported, getVersionFromMarker(commands.get(0)));
+  }
+
+  @Test
+  public void testPreferredVersionCalledOnceForChangeId() {
+    AtomicInteger providerCalls = new AtomicInteger();
+    class TestListener extends TestEntityManagerListenerBase {
+      @Override
+      public void buildWorkflow(AsyncWorkflowBuilder<Void> builder) {
+        builder
+            .<Integer, RuntimeException>add2(
+                (v, c) ->
+                    stateMachines.getVersion(
+                        "id1",
+                        DEFAULT_VERSION,
+                        12,
+                        (min, max) -> {
+                          providerCalls.incrementAndGet();
+                          return VersionPreference.of(3);
+                        },
+                        Collections.emptyList(),
+                        c))
+            .<Integer, RuntimeException>add2(
+                (v, c) ->
+                    stateMachines.getVersion(
+                        "id1",
+                        DEFAULT_VERSION,
+                        12,
+                        (min, max) -> {
+                          providerCalls.incrementAndGet();
+                          return VersionPreference.of(4);
+                        },
+                        Collections.emptyList(),
+                        c))
+            .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(v.getT1())));
+      }
+    }
+
+    TestHistoryBuilder h =
+        new TestHistoryBuilder()
+            .add(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+            .addWorkflowTask();
+
+    stateMachines = newStateMachines(new TestListener());
+    List<Command> commands = h.handleWorkflowTaskTakeCommands(stateMachines, 1);
+
+    assertEquals(1, providerCalls.get());
+    assertEquals(3, getVersionFromMarker(commands.get(0)));
+  }
+
+  @Test
+  public void testPreferredVersionOutOfRangeThrows() {
+    class TestListener extends TestEntityManagerListenerBase {
+      @Override
+      public void buildWorkflow(AsyncWorkflowBuilder<Void> builder) {
+        builder.<Integer, RuntimeException>add2(
+            (v, c) ->
+                stateMachines.getVersion(
+                    "id1",
+                    DEFAULT_VERSION,
+                    1,
+                    (min, max) -> VersionPreference.of(2),
+                    Collections.emptyList(),
+                    c));
+      }
+    }
+
+    TestHistoryBuilder h =
+        new TestHistoryBuilder()
+            .add(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+            .addWorkflowTask();
+
+    stateMachines = newStateMachines(new TestListener());
+    RuntimeException exception =
+        assertThrows(
+            RuntimeException.class, () -> h.handleWorkflowTaskTakeCommands(stateMachines, 1));
+
+    assertEquals(
+        "Version 2 of changeId id1 is not supported. Supported v is between -1 and 1.",
+        rootCause(exception).getMessage());
+  }
+
+  private Throwable rootCause(Throwable throwable) {
+    Throwable result = throwable;
+    while (result.getCause() != null) {
+      result = result.getCause();
+    }
+    return result;
+  }
+
+  @Test
+  public void testPreferredVersionCanClampToSupportedRange() {
+    class TestListener extends TestEntityManagerListenerBase {
+      @Override
+      public void buildWorkflow(AsyncWorkflowBuilder<Void> builder) {
+        builder
+            .<Integer, RuntimeException>add2(
+                (v, c) ->
+                    stateMachines.getVersion(
+                        "id1",
+                        DEFAULT_VERSION,
+                        1,
+                        (min, max) -> VersionPreference.of(2).clampToSupportedRange(),
+                        Collections.emptyList(),
+                        c))
+            .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(v.getT1())));
+      }
+    }
+
+    TestHistoryBuilder h =
+        new TestHistoryBuilder()
+            .add(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+            .addWorkflowTask();
+
+    stateMachines = newStateMachines(new TestListener());
+    List<Command> commands = h.handleWorkflowTaskTakeCommands(stateMachines, 1);
+
+    assertEquals(1, getVersionFromMarker(commands.get(0)));
+  }
+
+  @Test
+  public void testPreferredVersionProviderNotCalledDuringReplay() {
+    AtomicInteger providerCalls = new AtomicInteger();
+    class TestListener extends TestEntityManagerListenerBase {
+      @Override
+      public void buildWorkflow(AsyncWorkflowBuilder<Void> builder) {
+        builder
+            .<Integer, RuntimeException>add2(
+                (v, c) ->
+                    stateMachines.getVersion(
+                        "id1",
+                        DEFAULT_VERSION,
+                        12,
+                        (min, max) -> {
+                          providerCalls.incrementAndGet();
+                          return VersionPreference.of(4);
+                        },
+                        Collections.emptyList(),
+                        c))
+            .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(v.getT1())));
+      }
+    }
+
+    TestHistoryBuilder h =
+        historyWithVersionMarker("id1", 3).add(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED);
+
+    stateMachines = newStateMachines(new TestListener());
+    h.handleWorkflowTaskTakeCommands(stateMachines);
+
+    assertEquals(0, providerCalls.get());
+  }
+
+  private int getVersionFromMarker(Command command) {
+    return converter.fromPayloads(
+        0,
+        Optional.ofNullable(
+            command
+                .getRecordMarkerCommandAttributes()
+                .getDetailsOrThrow(VersionMarkerUtils.MARKER_VERSION_KEY)),
+        Integer.class,
+        Integer.class);
+  }
+
+  private TestHistoryBuilder historyWithVersionMarker(String changeId, int version) {
+    MarkerRecordedEventAttributes.Builder markerBuilder =
+        MarkerRecordedEventAttributes.newBuilder()
+            .setMarkerName(VersionMarkerUtils.MARKER_NAME)
+            .putDetails(
+                VersionMarkerUtils.MARKER_CHANGE_ID_KEY, converter.toPayloads(changeId).get())
+            .putDetails(VersionMarkerUtils.MARKER_VERSION_KEY, converter.toPayloads(version).get());
+    return new TestHistoryBuilder()
+        .add(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+        .addWorkflowTask()
+        .add(EventType.EVENT_TYPE_MARKER_RECORDED, markerBuilder.build());
   }
 
   @AfterClass
@@ -365,6 +612,7 @@ public class VersionStateMachineTest {
                           .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                           .build(),
                       null,
+                      Collections.emptyList(),
                       c);
                 })
             .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(v)));
@@ -478,6 +726,7 @@ public class VersionStateMachineTest {
                           .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                           .build(),
                       null,
+                      Collections.emptyList(),
                       c);
                 })
             .<HistoryEvent>add1(
@@ -487,6 +736,7 @@ public class VersionStateMachineTest {
                             .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                             .build(),
                         null,
+                        Collections.emptyList(),
                         c))
             .<Integer, RuntimeException>add2(
                 (v, c) -> stateMachines.getVersion("id1", maxSupported - 3, maxSupported + 10, c))
@@ -619,6 +869,7 @@ public class VersionStateMachineTest {
                           .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                           .build(),
                       null,
+                      Collections.emptyList(),
                       c);
                 })
             .<HistoryEvent>add1(
@@ -628,6 +879,7 @@ public class VersionStateMachineTest {
                             .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                             .build(),
                         null,
+                        Collections.emptyList(),
                         c))
             .<Integer, RuntimeException>add2(
                 (v, c) -> stateMachines.getVersion("id1", maxSupported - 3, maxSupported + 10, c))
@@ -729,6 +981,7 @@ public class VersionStateMachineTest {
                             .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                             .build(),
                         null,
+                        Collections.emptyList(),
                         c))
             .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(v)));
       }
@@ -828,6 +1081,7 @@ public class VersionStateMachineTest {
                             .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                             .build(),
                         null,
+                        Collections.emptyList(),
                         c))
             .<HistoryEvent>add1(
                 (v, c) ->
@@ -836,6 +1090,7 @@ public class VersionStateMachineTest {
                             .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                             .build(),
                         null,
+                        Collections.emptyList(),
                         c))
             /*.<Integer>add(
             (v, c) -> stateMachines.getVersion("id1", maxSupported - 3, maxSupported + 10, c))*/
@@ -939,6 +1194,7 @@ public class VersionStateMachineTest {
                       .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                       .build(),
                   null,
+                  Collections.emptyList(),
                   c);
               stateMachines.completeWorkflow(converter.toPayloads(v));
             });
@@ -999,6 +1255,7 @@ public class VersionStateMachineTest {
                             .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                             .build(),
                         null,
+                        Collections.emptyList(),
                         c))
             .add(
                 (v) -> {
@@ -1071,6 +1328,7 @@ public class VersionStateMachineTest {
                           .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                           .build(),
                       null,
+                      Collections.emptyList(),
                       c);
                 })
             .<Integer, RuntimeException>add2(
@@ -1173,6 +1431,7 @@ public class VersionStateMachineTest {
                                     Duration.newBuilder().setSeconds(100).build())
                                 .build(),
                             null,
+                            Collections.emptyList(),
                             ignore -> {})))
             .add((v) -> cancelTimerProc.get().apply())
             .<Integer, RuntimeException>add2(
@@ -1186,6 +1445,7 @@ public class VersionStateMachineTest {
                           .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                           .build(),
                       null,
+                      Collections.emptyList(),
                       c);
                 })
             .add((v) -> stateMachines.completeWorkflow(converter.toPayloads(null)));
@@ -1259,6 +1519,7 @@ public class VersionStateMachineTest {
                           .setStartToFireTimeout(Duration.newBuilder().setSeconds(100).build())
                           .build(),
                       null,
+                      Collections.emptyList(),
                       c);
                 })
             .<Integer, RuntimeException>add2(

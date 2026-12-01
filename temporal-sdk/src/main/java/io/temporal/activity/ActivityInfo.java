@@ -4,9 +4,11 @@ import io.temporal.api.common.v1.Payloads;
 import io.temporal.common.Experimental;
 import io.temporal.common.Priority;
 import io.temporal.common.RetryOptions;
+import io.temporal.payload.context.NexusSerializationContext;
 import java.time.Duration;
 import java.util.Optional;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 /**
  * Information about the Activity Task that the current Activity Execution is handling. Use {@link
@@ -21,14 +23,34 @@ public interface ActivityInfo {
   byte[] getTaskToken();
 
   /**
-   * @return WorkflowId of the Workflow Execution that scheduled the Activity Execution.
+   * @return WorkflowId of the Workflow Execution that scheduled the Activity Execution, or {@code
+   *     null} for standalone activities not scheduled by a workflow.
    */
+  @Nullable
   String getWorkflowId();
 
   /**
-   * @return RunId of the Workflow Execution that scheduled the Activity Execution.
+   * @return RunId of the Workflow Execution that scheduled the Activity Execution, or {@code null}
+   *     for standalone activities not scheduled by a workflow.
+   * @deprecated use {@link #getWorkflowRunId()}
    */
+  @Deprecated
+  @Nullable
   String getRunId();
+
+  /**
+   * @return RunId of the Workflow Execution that scheduled the Activity Execution, or {@code null}
+   *     for standalone activities not scheduled by a workflow.
+   */
+  @Nullable
+  String getWorkflowRunId();
+
+  /**
+   * @return the run ID of this standalone Activity Execution, or {@code null} for activities
+   *     scheduled by a workflow.
+   */
+  @Nullable
+  String getActivityRunId();
 
   /**
    * ID of the Activity Execution. This ID can be used to complete the Activity Execution
@@ -82,8 +104,10 @@ public interface ActivityInfo {
   Optional<Payloads> getHeartbeatDetails();
 
   /**
-   * @return the Workflow Type of the Workflow Execution that executed the Activity.
+   * @return the Workflow Type of the Workflow Execution that executed the Activity, or {@code null}
+   *     for standalone activities not scheduled by a workflow.
    */
+  @Nullable
   String getWorkflowType();
 
   /**
@@ -92,10 +116,12 @@ public interface ActivityInfo {
    * same namespace, hence no need for different {@code getWorkflowNamespace()} and {@link
    * #getActivityNamespace()} methods.
    *
-   * @return the Namespace of Workflow Execution that scheduled the Activity.
+   * @return the Namespace of Workflow Execution that scheduled the Activity, or null for standalone
+   *     activities.
    * @deprecated use {@link #getNamespace()}
    */
   @Deprecated
+  @Nullable
   String getWorkflowNamespace();
 
   /**
@@ -110,7 +136,18 @@ public interface ActivityInfo {
   @Deprecated
   String getActivityNamespace();
 
+  /**
+   * @return the Namespace of this Activity Execution.
+   */
   String getNamespace();
+
+  /**
+   * @return {@code true} if this activity was scheduled by a workflow execution; {@code false} for
+   *     standalone activities.
+   */
+  default boolean isInWorkflow() {
+    return getWorkflowId() != null;
+  }
 
   String getActivityTaskQueue();
 
@@ -126,10 +163,9 @@ public interface ActivityInfo {
   /**
    * Return the priority of the activity task.
    *
-   * @apiNote If unset or on an older server version, this method will return {@link
-   *     Priority#getDefaultInstance()}.
+   * <p>Note: If unset or on an older server version, this method will return {@link
+   * Priority#getDefaultInstance()}.
    */
-  @Experimental
   @Nonnull
   Priority getPriority();
 
@@ -137,4 +173,19 @@ public interface ActivityInfo {
    * @return Retry options for the Activity Execution.
    */
   RetryOptions getRetryOptions();
+
+  /**
+   * Returns the context of the Nexus operation handler that started this standalone activity, or
+   * {@code null} if it wasn't started by one.
+   *
+   * <p>To complete the activity asynchronously, store this context together with the {@link
+   * #getTaskToken() task token} and pass it to {@link
+   * io.temporal.client.ActivityCompletionClient#withContext(NexusSerializationContext)}, so the
+   * result is encoded with the context the Nexus caller decodes it with.
+   */
+  @Experimental
+  @Nullable
+  default NexusSerializationContext getNexusSerializationContext() {
+    return null;
+  }
 }

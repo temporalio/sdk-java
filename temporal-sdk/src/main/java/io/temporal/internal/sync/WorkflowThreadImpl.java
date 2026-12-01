@@ -7,6 +7,7 @@ import io.temporal.internal.common.NonIdempotentHandle;
 import io.temporal.internal.common.SdkFlag;
 import io.temporal.internal.context.ContextThreadLocal;
 import io.temporal.internal.logging.LoggerTag;
+import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.replay.ReplayWorkflowContext;
 import io.temporal.internal.worker.WorkflowExecutorCache;
 import io.temporal.workflow.Functions;
@@ -41,6 +42,7 @@ class WorkflowThreadImpl implements WorkflowThread {
     private String originalName;
     private String name;
     private final CancellationScopeImpl cancellationScope;
+    private final EventGroupScope eventGroupScope;
     private final List<ContextPropagator> contextPropagators;
     private final Map<String, Object> propagatedContexts;
 
@@ -50,6 +52,7 @@ class WorkflowThreadImpl implements WorkflowThread {
         String name,
         boolean detached,
         CancellationScopeImpl parent,
+        EventGroupScope eventGroupScope,
         Runnable runnable,
         List<ContextPropagator> contextPropagators,
         Map<String, Object> propagatedContexts) {
@@ -61,6 +64,7 @@ class WorkflowThreadImpl implements WorkflowThread {
       this.cancellationScope =
           new CancellationScopeImpl(
               detached, deterministicCancellationScopeOrder, runnable, parent);
+      this.eventGroupScope = eventGroupScope;
       Preconditions.checkState(
           context.getStatus() == Status.CREATED, "threadContext not in CREATED state");
       this.contextPropagators = contextPropagators;
@@ -76,11 +80,12 @@ class WorkflowThreadImpl implements WorkflowThread {
       threadContext.initializeCurrentThread(thread);
       DeterministicRunnerImpl.setCurrentThreadInternal(WorkflowThreadImpl.this);
 
-      MDC.put(LoggerTag.WORKFLOW_ID, replayWorkflowContext.getWorkflowId());
-      MDC.put(LoggerTag.WORKFLOW_TYPE, replayWorkflowContext.getWorkflowType().getName());
-      MDC.put(LoggerTag.RUN_ID, replayWorkflowContext.getRunId());
-      MDC.put(LoggerTag.TASK_QUEUE, replayWorkflowContext.getTaskQueue());
-      MDC.put(LoggerTag.NAMESPACE, replayWorkflowContext.getNamespace());
+      PrefixedMdc mdc = replayWorkflowContext.getLoggerMdc();
+      mdc.put(LoggerTag.WORKFLOW_ID, replayWorkflowContext.getWorkflowId());
+      mdc.put(LoggerTag.WORKFLOW_TYPE, replayWorkflowContext.getWorkflowType().getName());
+      mdc.put(LoggerTag.RUN_ID, replayWorkflowContext.getRunId());
+      mdc.put(LoggerTag.TASK_QUEUE, replayWorkflowContext.getTaskQueue());
+      mdc.put(LoggerTag.NAMESPACE, replayWorkflowContext.getNamespace());
 
       // Repopulate the context(s)
       ContextThreadLocal.setContextPropagators(this.contextPropagators);
@@ -89,7 +94,7 @@ class WorkflowThreadImpl implements WorkflowThread {
         // initialYield blocks thread until the first runUntilBlocked is called.
         // Otherwise, r starts executing without control of the sync.
         threadContext.initialYield();
-        cancellationScope.run();
+        eventGroupScope.run(cancellationScope::run);
       } catch (DestroyWorkflowThreadError e) {
         if (!threadContext.isDestroyRequested()) {
           threadContext.setUnhandledException(e);
@@ -155,6 +160,7 @@ class WorkflowThreadImpl implements WorkflowThread {
       int priority,
       boolean detached,
       CancellationScopeImpl parentCancellationScope,
+      EventGroupScope eventGroupScope,
       Runnable runnable,
       WorkflowExecutorCache cache,
       List<ContextPropagator> contextPropagators,
@@ -172,6 +178,7 @@ class WorkflowThreadImpl implements WorkflowThread {
             Preconditions.checkNotNull(name, "Thread name shouldn't be null"),
             detached,
             parentCancellationScope,
+            eventGroupScope,
             runnable,
             contextPropagators,
             propagatedContexts);

@@ -9,6 +9,8 @@ import io.temporal.client.WorkflowFailedException;
 import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.failure.NexusOperationFailure;
+import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestNexusServices;
@@ -19,7 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
+@CloudTestExclusionNote("Cloud CI does not provision the Nexus endpoint required by this test.")
+@Category(RequiresCloudProvisioning.class)
 public class OperationFailureConversionTest {
 
   @Rule
@@ -41,8 +46,9 @@ public class OperationFailureConversionTest {
     NexusOperationFailure nexusFailure = (NexusOperationFailure) exception.getCause();
     Assert.assertTrue(nexusFailure.getCause() instanceof HandlerException);
     HandlerException handlerException = (HandlerException) nexusFailure.getCause();
-    Assert.assertTrue(handlerException.getMessage().contains("failed to call operation"));
     Assert.assertEquals(HandlerException.ErrorType.INTERNAL, handlerException.getErrorType());
+    Assert.assertTrue(
+        handlerException.getCause().getMessage().contains("failed to call operation"));
   }
 
   @Test
@@ -56,8 +62,8 @@ public class OperationFailureConversionTest {
     NexusOperationFailure nexusFailure = (NexusOperationFailure) exception.getCause();
     Assert.assertTrue(nexusFailure.getCause() instanceof HandlerException);
     HandlerException handlerFailure = (HandlerException) nexusFailure.getCause();
-    Assert.assertTrue(handlerFailure.getMessage().contains("exceeded invocation count"));
     Assert.assertEquals(HandlerException.ErrorType.INTERNAL, handlerFailure.getErrorType());
+    Assert.assertTrue(handlerFailure.getCause().getMessage().contains("exceeded invocation count"));
   }
 
   @Test

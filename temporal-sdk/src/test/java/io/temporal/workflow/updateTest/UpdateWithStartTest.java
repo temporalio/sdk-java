@@ -107,7 +107,7 @@ public class UpdateWithStartTest {
     return new Results(theWorkflowResult, theUpdateResult);
   }
 
-  @Test
+  @Test(timeout = 30_000)
   public void startWorkflowAndUpdate() throws ExecutionException, InterruptedException {
     // no arg
     Results results =
@@ -646,6 +646,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @SuppressWarnings("deprecation") // Tests validation of deprecated TERMINATE_IF_RUNNING policy
   public void failServerSideWhenStartIsInvalid() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 

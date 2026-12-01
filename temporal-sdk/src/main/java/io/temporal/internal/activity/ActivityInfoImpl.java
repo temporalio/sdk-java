@@ -9,12 +9,15 @@ import io.temporal.common.RetryOptions;
 import io.temporal.internal.common.ProtoConverters;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.common.RetryOptionsUtils;
+import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.workflow.Functions;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 final class ActivityInfoImpl implements ActivityInfoInternal {
   private final String namespace;
@@ -22,18 +25,21 @@ final class ActivityInfoImpl implements ActivityInfoInternal {
   private final PollActivityTaskQueueResponseOrBuilder response;
   private final boolean local;
   private final Functions.Proc completionHandle;
+  private final ActivityInput input;
 
   ActivityInfoImpl(
       PollActivityTaskQueueResponseOrBuilder response,
       @Nonnull String namespace,
       @Nonnull String activityTaskQueue,
       boolean local,
-      Functions.Proc completionHandle) {
+      Functions.Proc completionHandle,
+      @Nullable LocalActivityArguments snapshot) {
     this.response = Objects.requireNonNull(response);
     this.namespace = Objects.requireNonNull(namespace);
     this.activityTaskQueue = Objects.requireNonNull(activityTaskQueue);
     this.local = local;
     this.completionHandle = completionHandle;
+    this.input = new ActivityInput(response, snapshot);
   }
 
   @Override
@@ -43,12 +49,32 @@ final class ActivityInfoImpl implements ActivityInfoInternal {
 
   @Override
   public String getWorkflowId() {
-    return response.getWorkflowExecution().getWorkflowId();
+    if (!response.hasWorkflowExecution()) {
+      return null;
+    }
+    String wid = response.getWorkflowExecution().getWorkflowId();
+    return wid.isEmpty() ? null : wid;
   }
 
   @Override
+  @Deprecated
   public String getRunId() {
-    return response.getWorkflowExecution().getRunId();
+    return getWorkflowRunId();
+  }
+
+  @Override
+  public String getWorkflowRunId() {
+    if (!response.hasWorkflowExecution()) {
+      return null;
+    }
+    String rid = response.getWorkflowExecution().getRunId();
+    return rid.isEmpty() ? null : rid;
+  }
+
+  @Override
+  public String getActivityRunId() {
+    String rid = response.getActivityRunId();
+    return rid.isEmpty() ? null : rid;
   }
 
   @Override
@@ -73,6 +99,13 @@ final class ActivityInfoImpl implements ActivityInfoInternal {
 
   @Override
   public long getCurrentAttemptScheduledTimestamp() {
+    // getCurrentAttemptScheduledTime may be absent for standalone activities; fall back to
+    // scheduled time in that case.
+    if (!response.hasCurrentAttemptScheduledTime()
+        || (response.getCurrentAttemptScheduledTime().getSeconds() == 0
+            && response.getCurrentAttemptScheduledTime().getNanos() == 0)) {
+      return getScheduledTimestamp();
+    }
     return Timestamps.toMillis(response.getCurrentAttemptScheduledTime());
   }
 
@@ -103,13 +136,21 @@ final class ActivityInfoImpl implements ActivityInfoInternal {
 
   @Override
   public String getWorkflowType() {
-    return response.getWorkflowType().getName();
+    if (!response.hasWorkflowType()) {
+      return null;
+    }
+    String wt = response.getWorkflowType().getName();
+    return wt.isEmpty() ? null : wt;
   }
 
   @Override
   @Deprecated
   public String getWorkflowNamespace() {
-    return getNamespace();
+    if (!response.hasWorkflowExecution()) {
+      return null;
+    } else {
+      return getNamespace();
+    }
   }
 
   @Override
@@ -155,11 +196,8 @@ final class ActivityInfoImpl implements ActivityInfoInternal {
   }
 
   @Override
-  public Optional<Payloads> getInput() {
-    if (response.hasInput()) {
-      return Optional.of(response.getInput());
-    }
-    return Optional.empty();
+  public ActivityInput getInput() {
+    return input;
   }
 
   @Override
@@ -170,9 +208,18 @@ final class ActivityInfoImpl implements ActivityInfoInternal {
     return Optional.empty();
   }
 
+  @Nullable
+  @Override
+  public NexusSerializationContext getNexusSerializationContext() {
+    return response.hasPropagatedNexusSerializationContext()
+        ? PropagatedNexusSerializationContext.fromProto(
+            response.getPropagatedNexusSerializationContext())
+        : null;
+  }
+
   @Override
   public String toString() {
-    return "WorkflowInfo{"
+    return "ActivityInfo{"
         + "workflowId="
         + getWorkflowId()
         + ", runId="

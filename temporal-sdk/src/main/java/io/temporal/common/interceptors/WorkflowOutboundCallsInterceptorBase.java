@@ -3,10 +3,13 @@ package io.temporal.common.interceptors;
 import com.uber.m3.tally.Scope;
 import io.temporal.common.SearchAttributeUpdate;
 import io.temporal.workflow.Functions.Func;
+import io.temporal.workflow.GetVersionOptions;
 import io.temporal.workflow.MutableSideEffectOptions;
 import io.temporal.workflow.Promise;
 import io.temporal.workflow.SideEffectOptions;
 import io.temporal.workflow.TimerOptions;
+import io.temporal.workflow.UpsertMemoOptions;
+import io.temporal.workflow.UpsertSearchAttributesOptions;
 import java.lang.reflect.Type;
 import java.time.Duration;
 import java.util.Map;
@@ -66,8 +69,19 @@ public class WorkflowOutboundCallsInterceptorBase implements WorkflowOutboundCal
   }
 
   @Override
+  public void sleep(Duration duration, TimerOptions options) {
+    next.sleep(duration, options);
+  }
+
+  @Override
   public boolean await(Duration timeout, String reason, Supplier<Boolean> unblockCondition) {
     return next.await(timeout, reason, unblockCondition);
+  }
+
+  @Override
+  public boolean await(
+      Duration timeout, TimerOptions options, String reason, Supplier<Boolean> unblockCondition) {
+    return next.await(timeout, options, reason, unblockCondition);
   }
 
   @Override
@@ -116,6 +130,12 @@ public class WorkflowOutboundCallsInterceptorBase implements WorkflowOutboundCal
   @Override
   public int getVersion(String changeId, int minSupported, int maxSupported) {
     return next.getVersion(changeId, minSupported, maxSupported);
+  }
+
+  @Override
+  public int getVersion(
+      String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
+    return next.getVersion(changeId, minSupported, maxSupported, options);
   }
 
   @Override
@@ -169,8 +189,19 @@ public class WorkflowOutboundCallsInterceptorBase implements WorkflowOutboundCal
   }
 
   @Override
+  public void upsertTypedSearchAttributes(
+      UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
+    next.upsertTypedSearchAttributes(options, searchAttributeUpdates);
+  }
+
+  @Override
   public void upsertMemo(Map<String, Object> memo) {
     next.upsertMemo(memo);
+  }
+
+  @Override
+  public void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
+    next.upsertMemo(memo, options);
   }
 
   @Override

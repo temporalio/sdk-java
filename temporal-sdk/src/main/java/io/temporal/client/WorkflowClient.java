@@ -158,9 +158,8 @@ public interface WorkflowClient {
    * @param workflowId Workflow id.
    * @param runId Run id of the workflow execution.
    * @return Stub that implements workflowInterface and can be used to signal, update, or query it.
-   * @deprecated Use {@link #newWorkflowStub(Class, WorkflowTargetOptions)} instead.
-   * @apiNote This method is deprecated because the returned stub does not properly account for the
-   *     runId.
+   * @deprecated Use {@link #newWorkflowStub(Class, WorkflowTargetOptions)} instead. This method is
+   *     deprecated because the returned stub does not properly account for the runId.
    */
   @Deprecated
   <T> T newWorkflowStub(Class<T> workflowInterface, String workflowId, Optional<String> runId);
@@ -205,9 +204,8 @@ public interface WorkflowClient {
    *     workflowId is assumed.
    * @param workflowType type of the workflow. Optional as it is used for error reporting only.
    * @return Stub that can be used to start workflow and later to signal or query it.
-   * @deprecated Use {@link #newUntypedWorkflowStub(WorkflowTargetOptions, Optional)} instead.
-   * @apiNote This method is deprecated because the returned stub does not properly account for the
-   *     runId.
+   * @deprecated Use {@link #newUntypedWorkflowStub(WorkflowTargetOptions, Optional)} instead. This
+   *     method is deprecated because the returned stub does not properly account for the runId.
    */
   @Deprecated
   WorkflowStub newUntypedWorkflowStub(
@@ -220,9 +218,8 @@ public interface WorkflowClient {
    * @param execution workflow id and optional run id for execution
    * @param workflowType type of the workflow. Optional as it is used for error reporting only.
    * @return Stub that can be used to start workflow and later to signal or query it.
-   * @deprecated Use {@link #newUntypedWorkflowStub(WorkflowTargetOptions, Optional)} instead.
-   * @apiNote This method is deprecated because the returned stub does not properly account for the
-   *     runId.
+   * @deprecated Use {@link #newUntypedWorkflowStub(WorkflowTargetOptions, Optional)} instead. This
+   *     method is deprecated because the returned stub does not properly account for the runId.
    */
   WorkflowStub newUntypedWorkflowStub(WorkflowExecution execution, Optional<String> workflowType);
 
@@ -751,7 +748,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a zero argument update workflow request asynchronously.
+   * Start a zero argument update workflow request.
    *
    * @param updateMethod method reference annotated with @UpdateMethod of a proxy created through
    *     {@link WorkflowClient#newWorkflowStub(Class, WorkflowOptions)}.
@@ -764,7 +761,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a one argument update workflow request asynchronously.
+   * Start a one argument update workflow request.
    *
    * @param updateMethod method reference annotated with @UpdateMethod of a proxy created through
    *     {@link WorkflowClient#newWorkflowStub(Class, WorkflowOptions)}.
@@ -778,7 +775,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a two argument update workflow request asynchronously.
+   * Start a two argument update workflow request.
    *
    * @param updateMethod method reference annotated with @UpdateMethod of a proxy created through
    *     {@link WorkflowClient#newWorkflowStub(Class, WorkflowOptions)}.
@@ -796,7 +793,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a three argument update workflow request asynchronously.
+   * Start a three argument update workflow request.
    *
    * @param updateMethod method reference annotated with @UpdateMethod of a proxy created through
    *     {@link WorkflowClient#newWorkflowStub(Class, WorkflowOptions)}.
@@ -816,7 +813,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a four argument update workflow request asynchronously.
+   * Start a four argument update workflow request.
    *
    * @param updateMethod method reference annotated with @UpdateMethod of a proxy created through
    *     {@link WorkflowClient#newWorkflowStub(Class, WorkflowOptions)}.
@@ -838,7 +835,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a five argument update workflow request asynchronously.
+   * Start a five argument update workflow request.
    *
    * @param updateMethod method reference annotated with @UpdateMethod of a proxy created through
    *     {@link WorkflowClient#newWorkflowStub(Class, WorkflowOptions)}.
@@ -863,7 +860,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a six argument update workflow request asynchronously.
+   * Start a six argument update workflow request.
    *
    * @param updateMethod method reference annotated with @UpdateMethod of a proxy created through
    *     {@link WorkflowClient#newWorkflowStub(Class, WorkflowOptions)}.
@@ -890,8 +887,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a zero argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a zero argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -906,8 +902,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a one argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a one argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -925,8 +920,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a two argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a two argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -946,8 +940,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a three argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a three argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -969,8 +962,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a four argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a four argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -994,8 +986,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a five argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a five argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1021,8 +1012,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a six argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a six argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1050,8 +1040,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a zero argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a zero argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1067,8 +1056,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a one argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a one argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1086,8 +1074,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a two argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a two argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1107,8 +1094,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a three argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a three argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1130,8 +1116,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a four argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a four argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1155,8 +1140,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a five argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a five argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.
@@ -1182,8 +1166,7 @@ public interface WorkflowClient {
   }
 
   /**
-   * Start a six argument update workflow request asynchronously, along with a workflow start
-   * request.
+   * Start a six argument update workflow request, along with a workflow start request.
    *
    * @param updateMethod The only supported value is method reference to a proxy created through
    *     {@link #newWorkflowStub(Class, WorkflowOptions)}.

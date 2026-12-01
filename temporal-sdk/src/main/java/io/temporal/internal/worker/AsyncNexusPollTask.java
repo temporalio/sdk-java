@@ -6,6 +6,8 @@ import com.google.protobuf.Timestamp;
 import com.uber.m3.tally.Scope;
 import io.grpc.Context;
 import io.temporal.api.common.v1.WorkerVersionCapabilities;
+import io.temporal.api.enums.v1.TaskQueueKind;
+import io.temporal.api.taskqueue.v1.PollerPoolInfo;
 import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.workflowservice.v1.GetSystemInfoResponse;
 import io.temporal.api.workflowservice.v1.PollNexusTaskQueueRequest;
@@ -20,7 +22,7 @@ import io.temporal.worker.tuning.SlotPermit;
 import io.temporal.worker.tuning.SlotReleaseReason;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 import org.slf4j.Logger;
@@ -33,8 +35,8 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
   private final WorkflowServiceStubs service;
   private final Scope metricsScope;
   private final PollNexusTaskQueueRequest pollRequest;
-  private final AtomicInteger pollGauge = new AtomicInteger();
   private final Context.CancellableContext grpcContext = Context.ROOT.withCancellation();
+  private final PollerTracker pollerTracker;
 
   @SuppressWarnings("deprecation")
   public AsyncNexusPollTask(
@@ -42,44 +44,108 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
       @Nonnull String namespace,
       @Nonnull String taskQueue,
       @Nonnull String identity,
+      @Nonnull String workerInstanceKey,
       @Nonnull WorkerVersioningOptions versioningOptions,
       @Nonnull Scope metricsScope,
       @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
-      TrackingSlotSupplier<?> slotSupplier) {
+      TrackingSlotSupplier<?> slotSupplier,
+      @Nonnull PollerTracker pollerTracker) {
+    this(
+        service,
+        namespace,
+        taskQueue,
+        identity,
+        workerInstanceKey,
+        versioningOptions,
+        metricsScope,
+        serverCapabilities,
+        slotSupplier,
+        pollerTracker,
+        false);
+  }
+
+  @SuppressWarnings("deprecation")
+  public AsyncNexusPollTask(
+      @Nonnull WorkflowServiceStubs service,
+      @Nonnull String namespace,
+      @Nonnull String taskQueue,
+      @Nonnull String identity,
+      @Nonnull String workerInstanceKey,
+      @Nonnull WorkerVersioningOptions versioningOptions,
+      @Nonnull Scope metricsScope,
+      @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
+      TrackingSlotSupplier<?> slotSupplier,
+      @Nonnull PollerTracker pollerTracker,
+      boolean workerCommandsTaskQueue) {
     this.service = Objects.requireNonNull(service);
     this.metricsScope = Objects.requireNonNull(metricsScope);
     this.slotSupplier = slotSupplier;
+    this.pollerTracker = Objects.requireNonNull(pollerTracker);
 
     PollNexusTaskQueueRequest.Builder pollRequest =
         PollNexusTaskQueueRequest.newBuilder()
             .setNamespace(namespace)
             .setIdentity(identity)
-            .setTaskQueue(TaskQueue.newBuilder().setName(taskQueue));
+            .setTaskQueue(
+                TaskQueue.newBuilder()
+                    .setName(taskQueue)
+                    .setKind(
+                        workerCommandsTaskQueue
+                            ? TaskQueueKind.TASK_QUEUE_KIND_WORKER_COMMANDS
+                            : TaskQueueKind.TASK_QUEUE_KIND_NORMAL));
 
-    if (versioningOptions.getWorkerDeploymentOptions() != null) {
-      pollRequest.setDeploymentOptions(
-          WorkerVersioningProtoUtils.deploymentOptionsToProto(
-              versioningOptions.getWorkerDeploymentOptions()));
-    } else if (serverCapabilities.get().getBuildIdBasedVersioning()) {
-      pollRequest.setWorkerVersionCapabilities(
-          WorkerVersionCapabilities.newBuilder()
-              .setBuildId(versioningOptions.getBuildId())
-              .setUseVersioning(versioningOptions.isUsingVersioning())
-              .build());
+    pollRequest.setWorkerInstanceKey(workerInstanceKey);
+
+    if (!workerCommandsTaskQueue) {
+      if (versioningOptions.getWorkerDeploymentOptions() != null) {
+        pollRequest.setDeploymentOptions(
+            WorkerVersioningProtoUtils.deploymentOptionsToProto(
+                versioningOptions.getWorkerDeploymentOptions()));
+      } else if (serverCapabilities.get().getBuildIdBasedVersioning()) {
+        pollRequest.setWorkerVersionCapabilities(
+            WorkerVersionCapabilities.newBuilder()
+                .setBuildId(versioningOptions.getBuildId())
+                .setUseVersioning(versioningOptions.isUsingVersioning())
+                .build());
+      }
     }
     this.pollRequest = pollRequest.build();
+  }
+
+  private volatile IntSupplier pollerTargetSupplier;
+
+  @Override
+  public void setPollerTargetSupplier(IntSupplier pollerTargetSupplier) {
+    this.pollerTargetSupplier = pollerTargetSupplier;
+    pollerTracker.setPollerTargetSupplier(pollerTargetSupplier);
+  }
+
+  /**
+   * The poll request with the pool's current scaling target attached. Rebuilt per poll because the
+   * target moves.
+   */
+  private PollNexusTaskQueueRequest pollRequestWithScalingInfo() {
+    IntSupplier supplier = pollerTargetSupplier;
+    if (supplier == null) {
+      return pollRequest;
+    }
+    return pollRequest.toBuilder()
+        .setPollerPoolInfo(
+            PollerPoolInfo.newBuilder().setTargetPollers(supplier.getAsInt()).build())
+        .build();
   }
 
   @Override
   @SuppressWarnings("deprecation")
   public CompletableFuture<NexusTask> poll(SlotPermit permit) {
+    PollNexusTaskQueueRequest request = pollRequestWithScalingInfo();
     if (log.isTraceEnabled()) {
-      log.trace("poll request begin: " + pollRequest);
+      log.trace("poll request begin: " + request);
     }
 
     MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.NEXUS_TASK)
         .gauge(MetricsType.NUM_POLLERS)
-        .update(pollGauge.incrementAndGet());
+        .update(pollerTracker.pollStarted());
 
     CompletableFuture<PollNexusTaskQueueResponse> response = null;
     try {
@@ -90,11 +156,11 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
                       service
                           .futureStub()
                           .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
-                          .pollNexusTaskQueue(pollRequest)));
+                          .pollNexusTaskQueue(request)));
     } catch (Exception e) {
       MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.NEXUS_TASK)
           .gauge(MetricsType.NUM_POLLERS)
-          .update(pollGauge.decrementAndGet());
+          .update(pollerTracker.pollCompleted());
       throw new RuntimeException(e);
     }
 
@@ -105,6 +171,7 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
                 metricsScope.counter(MetricsType.NEXUS_POLL_NO_TASK_COUNTER).inc(1);
                 return null;
               }
+              pollerTracker.pollSucceeded();
               Timestamp startedTime = ProtobufTimeUtils.getCurrentProtoTime();
               metricsScope
                   .timer(MetricsType.NEXUS_SCHEDULE_TO_START_LATENCY)
@@ -117,10 +184,11 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
                   () -> slotSupplier.releaseSlot(SlotReleaseReason.taskComplete(), permit));
             })
         .whenComplete(
-            (r, e) ->
-                MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.NEXUS_TASK)
-                    .gauge(MetricsType.NUM_POLLERS)
-                    .update(pollGauge.decrementAndGet()));
+            (r, e) -> {
+              MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.NEXUS_TASK)
+                  .gauge(MetricsType.NUM_POLLERS)
+                  .update(pollerTracker.pollCompleted());
+            });
   }
 
   @Override

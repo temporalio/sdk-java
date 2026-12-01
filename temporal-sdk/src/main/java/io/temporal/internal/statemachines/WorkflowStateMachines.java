@@ -18,8 +18,10 @@ import io.temporal.api.failure.v1.CanceledFailureInfo;
 import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.*;
 import io.temporal.api.protocol.v1.Message;
+import io.temporal.api.sdk.v1.EventGroupMarker;
 import io.temporal.api.sdk.v1.UserMetadata;
 import io.temporal.api.workflowservice.v1.GetSystemInfoResponse;
+import io.temporal.common.SuggestContinueAsNewReason;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.internal.common.*;
 import io.temporal.internal.history.LocalActivityMarkerUtils;
@@ -29,12 +31,14 @@ import io.temporal.internal.worker.LocalActivityResult;
 import io.temporal.serviceclient.Version;
 import io.temporal.worker.MetricsType;
 import io.temporal.worker.NonDeterministicException;
+import io.temporal.worker.VersionPreference;
 import io.temporal.worker.WorkflowImplementationOptions;
 import io.temporal.workflow.ChildWorkflowCancellationType;
 import io.temporal.workflow.Functions;
 import io.temporal.workflow.NexusOperationCancellationType;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.function.BiFunction;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.slf4j.Logger;
@@ -52,7 +56,7 @@ public final class WorkflowStateMachines {
   /** Initial set of SDK flags that will be set on all new workflow executions. */
   @VisibleForTesting
   public static List<SdkFlag> initialFlags =
-      Collections.unmodifiableList(Arrays.asList(SdkFlag.SKIP_YIELD_ON_DEFAULT_VERSION));
+      Collections.singletonList(SdkFlag.SKIP_YIELD_ON_DEFAULT_VERSION);
 
   /**
    * Keep track of the change versions that have been seen by the SDK. This is used to generate the
@@ -87,6 +91,10 @@ public final class WorkflowStateMachines {
   private long historySize;
 
   private boolean isContinueAsNewSuggested;
+
+  private List<SuggestContinueAsNewReason> suggestContinueAsNewReasons = Collections.emptyList();
+
+  private boolean isTargetWorkerDeploymentVersionChanged;
 
   /**
    * EventId of the last event seen by these state machines. Events earlier than this one will be
@@ -155,6 +163,10 @@ public final class WorkflowStateMachines {
 
   /** Key is mutable side effect id */
   private final Map<String, MutableSideEffectStateMachine> mutableSideEffects = new HashMap<>();
+
+  /** Replay invocations created while recovery is enabled, in invocation order. */
+  private final Queue<MutableSideEffectStateMachine.InvocationStateMachine>
+      replayingMutableSideEffects = new ArrayDeque<>();
 
   /** Key is changeId */
   private final Map<String, VersionStateMachine> versions = new HashMap<>();
@@ -276,6 +288,14 @@ public final class WorkflowStateMachines {
     return isContinueAsNewSuggested;
   }
 
+  public List<SuggestContinueAsNewReason> getSuggestContinueAsNewReasons() {
+    return suggestContinueAsNewReasons;
+  }
+
+  public boolean isTargetWorkerDeploymentVersionChanged() {
+    return isTargetWorkerDeploymentVersionChanged;
+  }
+
   public void setReplaying(boolean replaying) {
     this.replaying = replaying;
   }
@@ -354,6 +374,19 @@ public final class WorkflowStateMachines {
       for (Message msg : this.takeLTE(event.getEventId())) {
         handleSingleMessage(msg);
       }
+    }
+
+    if (eventBatch.getWorkflowTaskCompletedEvent().isPresent()) {
+      completeMutableSideEffects();
+    }
+  }
+
+  private void completeMutableSideEffects() {
+    // Only mutable-side-effect invocations participate. A callback can create another invocation;
+    // process it in invocation order, at this task's time, before applying the next task.
+    MutableSideEffectStateMachine.InvocationStateMachine invocation;
+    while ((invocation = replayingMutableSideEffects.poll()) != null) {
+      invocation.notifySkippedReplaying();
     }
   }
 
@@ -932,12 +965,14 @@ public final class WorkflowStateMachines {
   public Functions.Proc newTimer(
       StartTimerCommandAttributes attributes,
       UserMetadata metadata,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc1<HistoryEvent> completionCallback) {
     checkEventLoopExecuting();
     TimerStateMachine timer =
         TimerStateMachine.newInstance(
             attributes,
             metadata,
+            eventGroupMarkers,
             (event) -> {
               completionCallback.apply(event);
               // Needed due to immediate cancellation
@@ -958,6 +993,7 @@ public final class WorkflowStateMachines {
    * @param completionCallback invoked when child reports completion or failure
    * @return cancellation callback that should be invoked to cancel the child
    */
+  @SuppressWarnings("deprecation")
   public Functions.Proc startChildWorkflow(
       StartChildWorkflowExecutionParameters parameters,
       Functions.Proc2<WorkflowExecution, Exception> startedCallback,
@@ -969,6 +1005,7 @@ public final class WorkflowStateMachines {
         ChildWorkflowStateMachine.newInstance(
             attributes,
             parameters.getMetadata(),
+            parameters.getEventGroupMarkers(),
             startedCallback,
             completionCallback,
             commandSink,
@@ -991,6 +1028,7 @@ public final class WorkflowStateMachines {
                 .setNamespace(attributes.getNamespace())
                 .setChildWorkflowOnly(true)
                 .build(),
+            parameters.getEventGroupMarkers(),
             (r, e) -> { // TODO(maxim): Decide what to do if an error is passed to the callback.
               if (cancellationType == ChildWorkflowCancellationType.WAIT_CANCELLATION_REQUESTED) {
                 notifyChildCanceled(completionCallback);
@@ -1013,6 +1051,7 @@ public final class WorkflowStateMachines {
         NexusOperationStateMachine.newInstance(
             parameters.getAttributes().build(),
             parameters.getMetadata(),
+            parameters.getEventGroupMarkers(),
             startedCallback,
             completionCallback,
             commandSink,
@@ -1032,6 +1071,7 @@ public final class WorkflowStateMachines {
             RequestCancelNexusOperationCommandAttributes.newBuilder()
                 .setScheduledEventId(operation.getInitialCommandEventId())
                 .build(),
+            parameters.getEventGroupMarkers(),
             (r, f) -> {
               if (cancellationType == NexusOperationCancellationType.WAIT_REQUESTED) {
                 notifyNexusOperationCanceled(f, operation, startedCallback, completionCallback);
@@ -1082,10 +1122,11 @@ public final class WorkflowStateMachines {
    */
   public Functions.Proc signalExternalWorkflowExecution(
       SignalExternalWorkflowExecutionCommandAttributes attributes,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc2<Void, Failure> completionCallback) {
     checkEventLoopExecuting();
     return SignalExternalStateMachine.newInstance(
-        attributes, completionCallback, commandSink, stateMachineSink);
+        attributes, eventGroupMarkers, completionCallback, commandSink, stateMachineSink);
   }
 
   /**
@@ -1094,10 +1135,11 @@ public final class WorkflowStateMachines {
    */
   public void requestCancelExternalWorkflowExecution(
       RequestCancelExternalWorkflowExecutionCommandAttributes attributes,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc2<Void, RuntimeException> completionCallback) {
     checkEventLoopExecuting();
     CancelExternalStateMachine.newInstance(
-        attributes, completionCallback, commandSink, stateMachineSink);
+        attributes, eventGroupMarkers, completionCallback, commandSink, stateMachineSink);
   }
 
   /**
@@ -1107,21 +1149,25 @@ public final class WorkflowStateMachines {
    */
   public void requestCancelNexusOperation(
       RequestCancelNexusOperationCommandAttributes attributes,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc2<Void, Failure> completionCallback) {
     checkEventLoopExecuting();
     CancelNexusOperationStateMachine.newInstance(
-        attributes, completionCallback, commandSink, stateMachineSink);
+        attributes, eventGroupMarkers, completionCallback, commandSink, stateMachineSink);
   }
 
-  public void upsertSearchAttributes(SearchAttributes attributes) {
+  public void upsertSearchAttributes(
+      SearchAttributes attributes, List<EventGroupMarker> eventGroupMarkers) {
     checkEventLoopExecuting();
-    UpsertSearchAttributesStateMachine.newInstance(attributes, commandSink, stateMachineSink);
+    UpsertSearchAttributesStateMachine.newInstance(
+        attributes, eventGroupMarkers, commandSink, stateMachineSink);
   }
 
-  public void upsertMemo(Memo memo) {
+  public void upsertMemo(Memo memo, List<EventGroupMarker> eventGroupMarkers) {
     checkEventLoopExecuting();
     WorkflowPropertiesModifiedStateMachine.newInstance(
         ModifyWorkflowPropertiesCommandAttributes.newBuilder().setUpsertedMemo(memo).build(),
+        eventGroupMarkers,
         commandSink,
         stateMachineSink);
   }
@@ -1149,9 +1195,9 @@ public final class WorkflowStateMachines {
     postCompletionMetricCounter = MetricsType.WORKFLOW_CANCELED_COUNTER;
   }
 
-  public void continueAsNewWorkflow(ContinueAsNewWorkflowExecutionCommandAttributes attributes) {
+  public void continueAsNewWorkflow(ContinueAsNewWorkflowParameters parameters) {
     checkEventLoopExecuting();
-    ContinueAsNewWorkflowStateMachine.newInstance(attributes, commandSink, stateMachineSink);
+    ContinueAsNewWorkflowStateMachine.newInstance(parameters, commandSink, stateMachineSink);
     postCompletionMetricCounter = MetricsType.WORKFLOW_CONTINUE_AS_NEW_COUNTER;
   }
 
@@ -1182,10 +1228,12 @@ public final class WorkflowStateMachines {
   public void sideEffect(
       Functions.Func<Optional<Payloads>> func,
       UserMetadata userMetadata,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc1<Optional<Payloads>> callback) {
     checkEventLoopExecuting();
     SideEffectStateMachine.newInstance(
         userMetadata,
+        eventGroupMarkers,
         this::isReplaying,
         func,
         (payloads) -> {
@@ -1206,29 +1254,54 @@ public final class WorkflowStateMachines {
   public void mutableSideEffect(
       String id,
       UserMetadata userMetadata,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Func1<Optional<Payloads>, Optional<Payloads>> func,
       Functions.Proc1<Optional<Payloads>> callback) {
     checkEventLoopExecuting();
+    // Opt-in only for this flag's introductory release. Register its use at the API call, rather
+    // than waiting for a skipped invocation to need cleanup.
+    if (initialFlags.contains(SdkFlag.MUTABLE_SIDE_EFFECT_REPLAY_RECOVERY)) {
+      flags.tryUseSdkFlag(SdkFlag.MUTABLE_SIDE_EFFECT_REPLAY_RECOVERY);
+    }
     MutableSideEffectStateMachine stateMachine =
         mutableSideEffects.computeIfAbsent(
             id,
             (idKey) ->
                 MutableSideEffectStateMachine.newInstance(
                     idKey, userMetadata, this::isReplaying, commandSink, stateMachineSink));
-    stateMachine.mutableSideEffect(
-        func,
-        (r) -> {
-          callback.apply(r);
-          // callback unblocked mutableSideEffect call. Give workflow code chance to make progress.
-          eventLoop();
-        },
-        stateMachineSink);
+    MutableSideEffectStateMachine.InvocationStateMachine invocation =
+        stateMachine.mutableSideEffect(
+            func,
+            eventGroupMarkers,
+            (r) -> {
+              callback.apply(r);
+              // callback unblocked mutableSideEffect call. Give workflow code chance to make
+              // progress.
+              eventLoop();
+            },
+            stateMachineSink);
+    // Capture eligibility for this invocation. A flag first recorded in a later task must not
+    // change when an earlier, unflagged invocation receives its cached result.
+    if (isReplaying() && flags.checkSdkFlag(SdkFlag.MUTABLE_SIDE_EFFECT_REPLAY_RECOVERY)) {
+      replayingMutableSideEffects.add(invocation);
+    }
   }
 
   public Integer getVersion(
       String changeId,
       int minSupported,
       int maxSupported,
+      Functions.Proc2<Integer, RuntimeException> callback) {
+    return getVersion(
+        changeId, minSupported, maxSupported, null, Collections.emptyList(), callback);
+  }
+
+  public Integer getVersion(
+      String changeId,
+      int minSupported,
+      int maxSupported,
+      @Nullable BiFunction<Integer, Integer, VersionPreference> preferredVersionProvider,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc2<Integer, RuntimeException> callback) {
     VersionStateMachine stateMachine =
         versions.computeIfAbsent(
@@ -1239,6 +1312,7 @@ public final class WorkflowStateMachines {
     return stateMachine.getVersion(
         minSupported,
         maxSupported,
+        tryUseSdkFlag(SdkFlag.VERSION_WAIT_FOR_MARKER),
         (version) -> {
           if (!workflowImplOptions.isEnableUpsertVersionSearchAttributes()) {
             return null;
@@ -1260,6 +1334,8 @@ public final class WorkflowStateMachines {
           }
           return sa;
         },
+        preferredVersionProvider,
+        eventGroupMarkers,
         (v, e) -> {
           callback.apply(v, e);
           // without this getVersion call will trigger the end of WFT,
@@ -1291,7 +1367,8 @@ public final class WorkflowStateMachines {
 
   public Functions.Proc scheduleLocalActivityTask(
       ExecuteLocalActivityParameters parameters,
-      Functions.Proc2<Optional<Payloads>, LocalActivityCallback.LocalActivityFailedException>
+      Functions.Proc2<
+              LocalActivityCallback.Output, LocalActivityCallback.LocalActivityFailedException>
           callback) {
     checkEventLoopExecuting();
     String activityId = parameters.getActivityId();
@@ -1493,7 +1570,9 @@ public final class WorkflowStateMachines {
         long currentTimeMillis,
         boolean nonProcessedWorkflowTask,
         long historySize,
-        boolean isContinueAsNewSuggested) {
+        boolean isContinueAsNewSuggested,
+        List<SuggestContinueAsNewReason> suggestContinueAsNewReasons,
+        boolean isTargetWorkerDeploymentVersionChanged) {
       setCurrentTimeMillis(currentTimeMillis);
       for (CancellableCommand cancellableCommand : commands) {
         cancellableCommand.handleWorkflowTaskStarted();
@@ -1509,6 +1588,9 @@ public final class WorkflowStateMachines {
       WorkflowStateMachines.this.lastWFTStartedEventId = startedEventId;
       WorkflowStateMachines.this.historySize = historySize;
       WorkflowStateMachines.this.isContinueAsNewSuggested = isContinueAsNewSuggested;
+      WorkflowStateMachines.this.suggestContinueAsNewReasons = suggestContinueAsNewReasons;
+      WorkflowStateMachines.this.isTargetWorkerDeploymentVersionChanged =
+          isTargetWorkerDeploymentVersionChanged;
 
       eventLoop();
     }

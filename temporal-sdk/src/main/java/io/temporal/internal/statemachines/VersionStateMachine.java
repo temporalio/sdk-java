@@ -12,10 +12,14 @@ import io.temporal.api.common.v1.SearchAttributes;
 import io.temporal.api.enums.v1.CommandType;
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.history.v1.HistoryEvent;
+import io.temporal.api.sdk.v1.EventGroupMarker;
 import io.temporal.internal.history.VersionMarkerUtils;
 import io.temporal.worker.NonDeterministicException;
+import io.temporal.worker.VersionPreference;
 import io.temporal.workflow.Functions;
+import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import javax.annotation.Nullable;
 
 final class VersionStateMachine {
@@ -133,18 +137,30 @@ final class VersionStateMachine {
 
     private final int minSupported;
     private final int maxSupported;
+    private final boolean waitForMarkerRecordedReplaying;
     private final Functions.Func1<Integer, SearchAttributes> upsertSearchAttributeCallback;
     private final Functions.Proc2<Integer, RuntimeException> resultCallback;
+
+    @Nullable
+    private final BiFunction<Integer, Integer, VersionPreference> preferredVersionProvider;
+
+    private final List<EventGroupMarker> eventGroupMarkers;
 
     InvocationStateMachine(
         int minSupported,
         int maxSupported,
+        boolean waitForMarkerRecordedReplaying,
         Functions.Func1<Integer, SearchAttributes> upsertSearchAttributeCallback,
+        @Nullable BiFunction<Integer, Integer, VersionPreference> preferredVersionProvider,
+        List<EventGroupMarker> eventGroupMarkers,
         Functions.Proc2<Integer, RuntimeException> callback) {
       super(STATE_MACHINE_DEFINITION, VersionStateMachine.this.commandSink, stateMachineSink);
       this.minSupported = minSupported;
       this.maxSupported = maxSupported;
+      this.waitForMarkerRecordedReplaying = waitForMarkerRecordedReplaying;
       this.upsertSearchAttributeCallback = upsertSearchAttributeCallback;
+      this.preferredVersionProvider = preferredVersionProvider;
+      this.eventGroupMarkers = Objects.requireNonNull(eventGroupMarkers);
       this.resultCallback = Objects.requireNonNull(callback);
     }
 
@@ -207,11 +223,15 @@ final class VersionStateMachine {
         throw new IllegalStateException((preloaded ? "preloaded " : "") + " version not set");
       }
       if (versionToUse < minSupported || versionToUse > maxSupported) {
-        throw new UnsupportedVersion.UnsupportedVersionException(
-            String.format(
-                "Version %d of changeId %s is not supported. Supported v is between %d and %d.",
-                versionToUse, changeId, minSupported, maxSupported));
+        throwUnsupportedVersion(versionToUse);
       }
+    }
+
+    private void throwUnsupportedVersion(int unsupportedVersion) {
+      throw new UnsupportedVersion.UnsupportedVersionException(
+          String.format(
+              "Version %d of changeId %s is not supported. Supported v is between %d and %d.",
+              unsupportedVersion, changeId, minSupported, maxSupported));
     }
 
     void notifyFromVersion(boolean preloaded) {
@@ -224,8 +244,8 @@ final class VersionStateMachine {
     }
 
     void notifyFromVersionExecuting() {
-      // the only case when we don't need to validate before notification because
-      // we just initialized the version with maxVersion
+      // No validation needed before notification here: resolveVersionExecuting() already guarantees
+      // the version it produces is within [minSupported, maxSupported].
       notifyFromVersion(false);
     }
 
@@ -235,19 +255,42 @@ final class VersionStateMachine {
         addCommand(StateMachineCommandUtils.RECORD_MARKER_FAKE_COMMAND);
         return State.SKIPPED;
       } else {
-        version = maxSupported;
+        version = resolveVersionExecuting();
         SearchAttributes sa = upsertSearchAttributeCallback.apply(version);
         writeVersionChangeSA = sa != null;
         RecordMarkerCommandAttributes markerAttributes =
             VersionMarkerUtils.createMarkerAttributes(changeId, version, writeVersionChangeSA);
-        Command markerCommand = StateMachineCommandUtils.createRecordMarker(markerAttributes, null);
+        Command markerCommand =
+            StateMachineCommandUtils.createRecordMarker(markerAttributes, null, eventGroupMarkers);
         addCommand(markerCommand);
         if (writeVersionChangeSA) {
           hasWrittenVersionChangeSA = true;
-          UpsertSearchAttributesStateMachine.newInstance(sa, commandSink, stateMachineSink);
+          UpsertSearchAttributesStateMachine.newInstance(
+              sa, eventGroupMarkers, commandSink, stateMachineSink);
         }
         return State.MARKER_COMMAND_CREATED;
       }
+    }
+
+    private int resolveVersionExecuting() {
+      if (preferredVersionProvider == null) {
+        return maxSupported;
+      }
+      VersionPreference versionPreference =
+          preferredVersionProvider.apply(minSupported, maxSupported);
+      if (versionPreference == null) {
+        return maxSupported;
+      }
+
+      int preferredVersion = versionPreference.getVersion();
+      if (preferredVersion >= minSupported && preferredVersion <= maxSupported) {
+        return preferredVersion;
+      }
+      if (versionPreference.isClampToSupportedRange()) {
+        return Math.min(Math.max(preferredVersion, minSupported), maxSupported);
+      }
+      throwUnsupportedVersion(preferredVersion);
+      throw new IllegalStateException("unreachable");
     }
 
     void notifySkippedExecuting() {
@@ -264,9 +307,14 @@ final class VersionStateMachine {
     }
 
     void notifyMarkerCreatedReplaying() {
+      if (waitForMarkerRecordedReplaying) {
+        // Replay already preloads the version value, so delay the callback until the real marker
+        // event is matched.
+        return;
+      }
       try {
-        // it's a replay and the version to return from the getVersion call should be preloaded from
-        // the history
+        // It's a replay and the version to return from the getVersion call should be preloaded
+        // from the history.
         final boolean usePreloadedVersion = true;
         validateVersionAndThrow(usePreloadedVersion);
         notifyFromVersion(usePreloadedVersion);
@@ -282,7 +330,10 @@ final class VersionStateMachine {
           hasWrittenVersionChangeSA = true;
           if (writeVersionChangeSA) {
             UpsertSearchAttributesStateMachine.newInstance(
-                SearchAttributes.newBuilder().build(), commandSink, stateMachineSink);
+                SearchAttributes.newBuilder().build(),
+                eventGroupMarkers,
+                commandSink,
+                stateMachineSink);
           }
         }
         return State.MARKER_COMMAND_CREATED_REPLAYING;
@@ -295,6 +346,14 @@ final class VersionStateMachine {
       Preconditions.checkState(
           preloadedVersion != null, "preloadedVersion is expected to be initialized");
       flushPreloadedVersionAndUpdateFromEvent(currentEvent);
+      if (waitForMarkerRecordedReplaying) {
+        try {
+          validateVersionAndThrow(false);
+          notifyFromVersion(false);
+        } catch (RuntimeException ex) {
+          notifyFromException(ex);
+        }
+      }
     }
 
     void notifySkippedReplaying() {
@@ -393,11 +452,20 @@ final class VersionStateMachine {
   public Integer getVersion(
       int minSupported,
       int maxSupported,
+      boolean waitForMarkerRecordedReplaying,
       Functions.Func1<Integer, SearchAttributes> upsertSearchAttributeCallback,
+      @Nullable BiFunction<Integer, Integer, VersionPreference> preferredVersionProvider,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc2<Integer, RuntimeException> callback) {
     InvocationStateMachine ism =
         new InvocationStateMachine(
-            minSupported, maxSupported, upsertSearchAttributeCallback, callback);
+            minSupported,
+            maxSupported,
+            waitForMarkerRecordedReplaying,
+            upsertSearchAttributeCallback,
+            preferredVersionProvider,
+            eventGroupMarkers,
+            callback);
     ism.explicitEvent(ExplicitEvent.CHECK_EXECUTION_STATE);
     ism.explicitEvent(ExplicitEvent.SCHEDULE);
     //  If the state is SKIPPED_REPLAYING that means we:

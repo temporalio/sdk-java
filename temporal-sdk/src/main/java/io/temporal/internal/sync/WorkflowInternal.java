@@ -121,6 +121,11 @@ public final class WorkflowInternal {
     return result;
   }
 
+  public static EventGroup newEventGroup(String id, EventGroupOptions options) {
+    String label = options == null ? null : options.getLabel();
+    return new EventGroupImpl(id, label);
+  }
+
   /**
    * Register query or queries implementation object. There is no need to register top level
    * workflow implementation object as it is done implicitly. Only methods annotated with @{@link
@@ -391,15 +396,46 @@ public final class WorkflowInternal {
   @SuppressWarnings("unchecked")
   public static <T> T newChildWorkflowStub(
       Class<T> workflowInterface, ChildWorkflowOptions options) {
+    SyncWorkflowContext context = getRootWorkflowContext();
+    POJOWorkflowInterfaceMetadata workflowMetadata =
+        POJOWorkflowInterfaceMetadata.newInstance(workflowInterface);
+    // The workflow type is absent for interfaces that contain only signal and query methods;
+    // ChildWorkflowInvocationHandler rejects such interfaces.
+    String workflowType = workflowMetadata.getWorkflowType().orElse(null);
+    options = mergePredefinedChildWorkflowOptions(context, workflowType, options);
     return (T)
         Proxy.newProxyInstance(
             workflowInterface.getClassLoader(),
             new Class<?>[] {workflowInterface, StubMarker.class, AsyncMarker.class},
             new ChildWorkflowInvocationHandler(
-                workflowInterface,
+                workflowMetadata,
                 options,
-                getWorkflowOutboundInterceptor(),
+                context.getWorkflowOutboundInterceptor(),
                 WorkflowInternal::assertNotReadOnly));
+  }
+
+  /**
+   * Merges the child workflow options predefined through {@link
+   * io.temporal.worker.WorkflowImplementationOptions.Builder#setChildWorkflowOptions(Map)} and
+   * {@link io.temporal.worker.WorkflowImplementationOptions.Builder#setDefaultChildWorkflowOptions(
+   * ChildWorkflowOptions)} into the options passed to the stub creation method. Precedence from
+   * lowest to highest: default options < per-type options < the passed options. Each layer
+   * overrides only the non-null fields of the layers below it.
+   */
+  private static ChildWorkflowOptions mergePredefinedChildWorkflowOptions(
+      SyncWorkflowContext context,
+      @Nullable String workflowType,
+      @Nullable ChildWorkflowOptions options) {
+    ChildWorkflowOptions defaultOptions = context.getDefaultChildWorkflowOptions();
+    ChildWorkflowOptions perTypeOptions =
+        workflowType != null ? context.getChildWorkflowOptions().get(workflowType) : null;
+    if (defaultOptions == null && perTypeOptions == null) {
+      return options;
+    }
+    return ChildWorkflowOptions.newBuilder(defaultOptions)
+        .mergeChildWorkflowOptions(perTypeOptions)
+        .mergeChildWorkflowOptions(options)
+        .build();
   }
 
   @SuppressWarnings("unchecked")
@@ -434,10 +470,12 @@ public final class WorkflowInternal {
 
   public static ChildWorkflowStub newUntypedChildWorkflowStub(
       String workflowType, ChildWorkflowOptions options) {
+    SyncWorkflowContext context = getRootWorkflowContext();
+    options = mergePredefinedChildWorkflowOptions(context, workflowType, options);
     return new ChildWorkflowStubImpl(
         workflowType,
         options,
-        getWorkflowOutboundInterceptor(),
+        context.getWorkflowOutboundInterceptor(),
         WorkflowInternal::assertNotReadOnly);
   }
 
@@ -478,13 +516,30 @@ public final class WorkflowInternal {
         getWorkflowOutboundInterceptor()
             .executeActivity(
                 new WorkflowOutboundCallsInterceptor.ActivityInput<>(
-                    name, resultClass, resultType, args, options, Header.empty()))
+                    name, null, resultClass, resultType, args, options, Header.empty()))
             .getResult();
     if (AsyncInternal.isAsync()) {
       AsyncInternal.setAsyncResult(result);
       return null; // ignored
     }
     return result.get();
+  }
+
+  public static <R> Promise<R> executeActivityAsync(
+      ActivityInvocationOptions options, Functions.Proc invocation) {
+    assertNotReadOnly("schedule activity");
+    return ActivityInvocationInternal.invokeAsync(options, invocation);
+  }
+
+  public static <R> R executeActivity(
+      ActivityInvocationOptions options, Functions.Func<R> invocation) {
+    assertNotReadOnly("schedule activity");
+    return ActivityInvocationInternal.invoke(options, invocation);
+  }
+
+  public static void executeActivity(ActivityInvocationOptions options, Functions.Proc invocation) {
+    assertNotReadOnly("schedule activity");
+    ActivityInvocationInternal.invoke(options, invocation);
   }
 
   public static void await(String reason, Supplier<Boolean> unblockCondition)
@@ -509,6 +564,25 @@ public final class WorkflowInternal {
     return getWorkflowOutboundInterceptor()
         .await(
             timeout,
+            reason,
+            () -> {
+              getRootWorkflowContext().setReadOnly(true);
+              try {
+                return unblockCondition.get();
+              } finally {
+                getRootWorkflowContext().setReadOnly(false);
+              }
+            });
+  }
+
+  public static boolean await(
+      Duration timeout, TimerOptions options, String reason, Supplier<Boolean> unblockCondition)
+      throws DestroyWorkflowThreadError {
+    assertNotReadOnly(reason);
+    return getWorkflowOutboundInterceptor()
+        .await(
+            timeout,
+            options,
             reason,
             () -> {
               getRootWorkflowContext().setReadOnly(true);
@@ -553,6 +627,13 @@ public final class WorkflowInternal {
   public static int getVersion(String changeId, int minSupported, int maxSupported) {
     assertNotReadOnly("get version");
     return getWorkflowOutboundInterceptor().getVersion(changeId, minSupported, maxSupported);
+  }
+
+  public static int getVersion(
+      String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
+    assertNotReadOnly("get version");
+    return getWorkflowOutboundInterceptor()
+        .getVersion(changeId, minSupported, maxSupported, options);
   }
 
   public static <V> Promise<Void> promiseAllOf(Iterable<Promise<V>> promises) {
@@ -651,13 +732,20 @@ public final class WorkflowInternal {
   public static Promise<Void> cancelWorkflow(WorkflowExecution execution, @Nullable String reason) {
     assertNotReadOnly("cancel workflow");
     return getWorkflowOutboundInterceptor()
-        .cancelWorkflow(new WorkflowOutboundCallsInterceptor.CancelWorkflowInput(execution, reason))
+        .cancelWorkflow(
+            new WorkflowOutboundCallsInterceptor.CancelWorkflowInput(
+                execution, CancelExternalWorkflowOptions.newBuilder().setReason(reason).build()))
         .getResult();
   }
 
   public static void sleep(Duration duration) {
     assertNotReadOnly("sleep");
     getWorkflowOutboundInterceptor().sleep(duration);
+  }
+
+  public static void sleep(Duration duration, TimerOptions options) {
+    assertNotReadOnly("sleep");
+    getWorkflowOutboundInterceptor().sleep(duration, options);
   }
 
   public static boolean isWorkflowThread() {
@@ -671,6 +759,17 @@ public final class WorkflowInternal {
       }
     } else {
       return func.apply();
+    }
+  }
+
+  public static <T> T readOnly(Functions.Func<T> func) {
+    SyncWorkflowContext workflowContext = getRootWorkflowContext();
+    boolean previousReadOnly = workflowContext.isReadOnly();
+    workflowContext.setReadOnly(true);
+    try {
+      return func.apply();
+    } finally {
+      workflowContext.setReadOnly(previousReadOnly);
     }
   }
 
@@ -770,9 +869,20 @@ public final class WorkflowInternal {
     getWorkflowOutboundInterceptor().upsertTypedSearchAttributes(searchAttributeUpdates);
   }
 
+  public static void upsertTypedSearchAttributes(
+      UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
+    assertNotReadOnly("upsert search attribute");
+    getWorkflowOutboundInterceptor().upsertTypedSearchAttributes(options, searchAttributeUpdates);
+  }
+
   public static void upsertMemo(Map<String, Object> memo) {
     assertNotReadOnly("upsert memo");
     getWorkflowOutboundInterceptor().upsertMemo(memo);
+  }
+
+  public static void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
+    assertNotReadOnly("upsert memo");
+    getWorkflowOutboundInterceptor().upsertMemo(memo, options);
   }
 
   public static DataConverter getDataConverter() {

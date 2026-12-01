@@ -1,14 +1,44 @@
 package io.temporal.common.converter;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import io.temporal.api.common.v1.Payloads;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
+import org.junit.After;
 import org.junit.Test;
 
 public class JacksonJsonPayloadConverterTest {
+
+  @After
+  public void resetJackson3Delegate() {
+    JacksonJsonPayloadConverter.setDefaultAsJackson3(false, false);
+  }
+
+  @Test
+  public void testSetDefaultAsJackson3ThrowsWithoutJackson3() {
+    try {
+      JacksonJsonPayloadConverter.setDefaultAsJackson3(true, true);
+      fail("Expected IllegalStateException");
+    } catch (IllegalStateException e) {
+      // Both the Java 8 stub and the Java 17 class reference Jackson 3 types, so reflective
+      // constructor lookup fails while linking when Jackson 3 is absent.
+      Throwable cause = e.getCause();
+      assertTrue(
+          "Expected NoClassDefFoundError, got: " + cause, cause instanceof NoClassDefFoundError);
+    }
+  }
+
+  @Test
+  public void testSetDefaultAsJackson3FalseIsNoOp() {
+    // Should not throw even though Jackson 3 is absent
+    JacksonJsonPayloadConverter.setDefaultAsJackson3(false, false);
+    JacksonJsonPayloadConverter.setDefaultAsJackson3(false, true);
+  }
+
   @Test
   public void testJson() {
     DataConverter converter = DefaultDataConverter.newDefaultInstance();

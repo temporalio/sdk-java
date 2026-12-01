@@ -9,12 +9,13 @@ import io.temporal.api.enums.v1.WorkflowTaskFailedCause;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.client.*;
 import io.temporal.failure.ApplicationFailure;
-import io.temporal.failure.TimeoutFailure;
+import io.temporal.failure.TerminatedFailure;
 import io.temporal.internal.replay.ReplayWorkflowTaskHandler;
 import io.temporal.internal.retryer.GrpcMessageTooLargeException;
 import io.temporal.internal.worker.PollerOptions;
 import io.temporal.testUtils.LoggerUtils;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.worker.WorkerOptions;
 import io.temporal.workflow.shared.TestActivities;
 import java.time.Duration;
 import java.util.List;
@@ -22,8 +23,8 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class GrpcMessageTooLargeTest {
-  private static final String QUERY_ERROR_MESSAGE =
-      "Failed to send query response: RESOURCE_EXHAUSTED: grpc: received message larger than max";
+  // This string is kept intentionally short to match multiple possible too-large error messages
+  private static final String TOO_BIG_ERR_MESSAGE = "larger than max";
   private static final String VERY_LARGE_DATA;
 
   static {
@@ -36,16 +37,25 @@ public class GrpcMessageTooLargeTest {
     VERY_LARGE_DATA = argBuilder.toString();
   }
 
+  // These workers send payloads over the namespace's error limit, which the worker would otherwise
+  // reject before the gRPC message size limit is reached.
+  private static final WorkerOptions PAYLOAD_ERROR_LIMIT_DISABLED =
+      WorkerOptions.newBuilder().setDisablePayloadErrorLimit(true).build();
+
   @Rule
   public SDKTestWorkflowRule activityStartWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
           .setWorkflowTypes(ActivityStartWorkflowImpl.class)
           .setActivityImplementations(new TestActivityImpl())
+          .setWorkerOptions(PAYLOAD_ERROR_LIMIT_DISABLED)
           .build();
 
   @Rule
   public SDKTestWorkflowRule failureWorkflowRule =
-      SDKTestWorkflowRule.newBuilder().setWorkflowTypes(FailureWorkflowImpl.class).build();
+      SDKTestWorkflowRule.newBuilder()
+          .setWorkflowTypes(FailureWorkflowImpl.class)
+          .setWorkerOptions(PAYLOAD_ERROR_LIMIT_DISABLED)
+          .build();
 
   @Rule
   public SDKTestWorkflowRule querySuccessWorkflowRule =
@@ -71,7 +81,7 @@ public class GrpcMessageTooLargeTest {
 
     WorkflowFailedException e =
         assertThrows(WorkflowFailedException.class, () -> workflow.execute(""));
-    assertTrue(e.getCause() instanceof TimeoutFailure);
+    assertTrue(e.getCause() instanceof TerminatedFailure);
 
     String workflowId = WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId();
     assertTrue(
@@ -83,7 +93,7 @@ public class GrpcMessageTooLargeTest {
             workflowId, EventType.EVENT_TYPE_WORKFLOW_TASK_FAILED);
     assertEquals(1, events.size());
     assertEquals(
-        WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_GRPC_MESSAGE_TOO_LARGE,
+        WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_FORCE_CLOSE_COMMAND,
         events.get(0).getWorkflowTaskFailedEventAttributes().getCause());
   }
 
@@ -97,14 +107,14 @@ public class GrpcMessageTooLargeTest {
       WorkflowFailedException e =
           assertThrows(WorkflowFailedException.class, () -> workflow.execute(""));
 
-      assertTrue(e.getCause() instanceof TimeoutFailure);
+      assertTrue(e.getCause() instanceof TerminatedFailure);
       String workflowId = WorkflowStub.fromTyped(workflow).getExecution().getWorkflowId();
       List<HistoryEvent> events =
           failureWorkflowRule.getHistoryEvents(
               workflowId, EventType.EVENT_TYPE_WORKFLOW_TASK_FAILED);
       assertEquals(1, events.size());
       assertEquals(
-          WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_GRPC_MESSAGE_TOO_LARGE,
+          WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_FORCE_CLOSE_COMMAND,
           events.get(0).getWorkflowTaskFailedEventAttributes().getCause());
     }
   }
@@ -120,7 +130,7 @@ public class GrpcMessageTooLargeTest {
     assertNotNull(e.getCause());
     // The exception will not contain the original failure object, so instead of type check we're
     // checking the message to ensure the correct error is being sent.
-    assertTrue(e.getCause().getMessage().contains(QUERY_ERROR_MESSAGE));
+    assertTrue(e.getCause().getMessage().contains(TOO_BIG_ERR_MESSAGE));
   }
 
   @Test
@@ -132,7 +142,7 @@ public class GrpcMessageTooLargeTest {
     WorkflowQueryException e = assertThrows(WorkflowQueryException.class, workflow::query);
 
     assertNotNull(e.getCause());
-    assertTrue(e.getCause().getMessage().contains(QUERY_ERROR_MESSAGE));
+    assertTrue(e.getCause().getMessage().contains(TOO_BIG_ERR_MESSAGE));
   }
 
   private static <T> T createWorkflowStub(Class<T> clazz, SDKTestWorkflowRule workflowRule) {

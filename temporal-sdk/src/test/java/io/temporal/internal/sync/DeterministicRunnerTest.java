@@ -16,6 +16,7 @@ import io.temporal.api.workflowservice.v1.PollWorkflowTaskQueueResponseOrBuilder
 import io.temporal.common.RetryOptions;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.internal.Signal;
+import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.replay.*;
 import io.temporal.internal.worker.WorkflowExecutorCache;
 import io.temporal.internal.worker.WorkflowRunLockManager;
@@ -34,7 +35,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -647,6 +650,7 @@ public class DeterministicRunnerTest {
         .thenReturn(WorkflowExecution.newBuilder().setWorkflowId("id1").setRunId("run1").build());
     when(replayWorkflowContext.getNamespace()).thenReturn("namespace");
     when(replayWorkflowContext.getWorkflowType()).thenReturn(WorkflowType.getDefaultInstance());
+    when(replayWorkflowContext.getLoggerMdc()).thenReturn(new PrefixedMdc(null));
 
     SyncWorkflowContext syncWorkflowContext =
         DummySyncWorkflowContext.newDummySyncWorkflowContext();
@@ -817,6 +821,39 @@ public class DeterministicRunnerTest {
       d.runUntilAllBlocked(DeterministicRunner.DEFAULT_DEADLOCK_DETECTION_TIMEOUT_MS);
     } catch (Throwable t) {
       assertTrue(t instanceof WorkflowRejectedExecutionError);
+    }
+  }
+
+  @Test
+  public void testThreadStarvationBeforeWorkflowThreadStarts() throws InterruptedException {
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    CountDownLatch executorThreadOccupied = new CountDownLatch(1);
+    CountDownLatch releaseExecutorThread = new CountDownLatch(1);
+    executor.submit(
+        () -> {
+          executorThreadOccupied.countDown();
+          releaseExecutorThread.await();
+          return null;
+        });
+    executorThreadOccupied.await();
+
+    DeterministicRunner runner =
+        new DeterministicRunnerImpl(
+            executor::submit,
+            DummySyncWorkflowContext.newDummySyncWorkflowContext(),
+            () -> fail("workflow code should not start while the executor thread is occupied"));
+
+    try {
+      // Try starting the root workflow thread, but it won't run because the executor is tied up.
+      // We should detect this and throw a PotentialDeadlockException.
+      PotentialDeadlockException e =
+          Assert.assertThrows(
+              PotentialDeadlockException.class, () -> runner.runUntilAllBlocked(10));
+      assertTrue(e.getMessage().contains("could not start executing within 10ms"));
+    } finally {
+      executor.shutdownNow();
+      releaseExecutorThread.countDown();
+      assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
     }
   }
 

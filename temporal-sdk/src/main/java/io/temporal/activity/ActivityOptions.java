@@ -5,8 +5,10 @@ import io.temporal.client.WorkflowClientOptions;
 import io.temporal.common.*;
 import io.temporal.common.context.ContextPropagator;
 import io.temporal.failure.CanceledFailure;
+import io.temporal.workflow.EventGroup;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** Options used to configure how an activity is invoked. */
@@ -47,6 +49,7 @@ public final class ActivityOptions {
     private VersioningIntent versioningIntent;
 
     private String summary;
+    private List<EventGroup> eventGroups;
     private Priority priority;
 
     private Builder() {}
@@ -66,6 +69,9 @@ public final class ActivityOptions {
       this.disableEagerExecution = options.disableEagerExecution;
       this.versioningIntent = options.versioningIntent;
       this.summary = options.summary;
+      if (!options.eventGroups.isEmpty()) {
+        this.eventGroups = new ArrayList<>(options.eventGroups);
+      }
       this.priority = options.priority;
     }
 
@@ -238,10 +244,37 @@ public final class ActivityOptions {
      *
      * <p>Default is none/empty.
      */
-    @Experimental
     public Builder setSummary(String summary) {
       this.summary = summary;
       return this;
+    }
+
+    /**
+     * Event Groups to associate with this activity, in addition to those in scope. Calls
+     * accumulate.
+     *
+     * @see EventGroup
+     */
+    @Experimental
+    public Builder addEventGroups(EventGroup... eventGroups) {
+      if (eventGroups.length == 0) return this;
+      if (this.eventGroups == null) {
+        this.eventGroups = new ArrayList<>(eventGroups.length);
+      }
+      for (EventGroup group : eventGroups) {
+        this.eventGroups.add(java.util.Objects.requireNonNull(group, "eventGroups"));
+      }
+      return this;
+    }
+
+    /**
+     * Associates the given Event Groups, in addition to any already added. Calls accumulate.
+     *
+     * @see EventGroup
+     */
+    @Experimental
+    public Builder addEventGroups(List<EventGroup> eventGroups) {
+      return addEventGroups(eventGroups.toArray(new EventGroup[0]));
     }
 
     /**
@@ -250,7 +283,6 @@ public final class ActivityOptions {
      *
      * <p>Defaults to inheriting priority from the workflow that scheduled the activity.
      */
-    @Experimental
     public Builder setPriority(Priority priority) {
       this.priority = priority;
       return this;
@@ -291,6 +323,13 @@ public final class ActivityOptions {
         this.versioningIntent = override.versioningIntent;
       }
       this.summary = (override.summary == null) ? this.summary : override.summary;
+      if (!override.eventGroups.isEmpty()) {
+        if (this.eventGroups == null) {
+          this.eventGroups = new ArrayList<>(override.eventGroups);
+        } else {
+          this.eventGroups.addAll(override.eventGroups);
+        }
+      }
       this.priority = (override.priority == null) ? this.priority : override.priority;
       return this;
     }
@@ -316,6 +355,7 @@ public final class ActivityOptions {
           disableEagerExecution,
           versioningIntent,
           summary,
+          eventGroups,
           priority);
     }
 
@@ -335,6 +375,7 @@ public final class ActivityOptions {
               ? VersioningIntent.VERSIONING_INTENT_UNSPECIFIED
               : versioningIntent,
           summary,
+          eventGroups,
           priority);
     }
   }
@@ -353,6 +394,7 @@ public final class ActivityOptions {
   private final VersioningIntent versioningIntent;
 
   private final String summary;
+  private final List<EventGroup> eventGroups;
   private final Priority priority;
 
   private ActivityOptions(
@@ -367,6 +409,7 @@ public final class ActivityOptions {
       boolean disableEagerExecution,
       @SuppressWarnings("deprecation") VersioningIntent versioningIntent,
       String summary,
+      List<EventGroup> eventGroups,
       Priority priority) {
     this.heartbeatTimeout = heartbeatTimeout;
     this.scheduleToStartTimeout = scheduleToStartTimeout;
@@ -379,6 +422,10 @@ public final class ActivityOptions {
     this.disableEagerExecution = disableEagerExecution;
     this.versioningIntent = versioningIntent;
     this.summary = summary;
+    this.eventGroups =
+        eventGroups == null || eventGroups.isEmpty()
+            ? Collections.emptyList()
+            : Collections.unmodifiableList(new ArrayList<>(eventGroups));
     this.priority = priority;
   }
 
@@ -452,12 +499,18 @@ public final class ActivityOptions {
     return versioningIntent;
   }
 
-  @Experimental
   public String getSummary() {
     return summary;
   }
 
+  /**
+   * @see ActivityOptions.Builder#addEventGroups(EventGroup...)
+   */
   @Experimental
+  public List<EventGroup> getEventGroups() {
+    return eventGroups;
+  }
+
   public Priority getPriority() {
     return priority;
   }
@@ -482,6 +535,7 @@ public final class ActivityOptions {
         && disableEagerExecution == that.disableEagerExecution
         && versioningIntent == that.versioningIntent
         && Objects.equal(summary, that.summary)
+        && Objects.equal(eventGroups, that.eventGroups)
         && Objects.equal(priority, that.priority);
   }
 
@@ -499,6 +553,7 @@ public final class ActivityOptions {
         disableEagerExecution,
         versioningIntent,
         summary,
+        eventGroups,
         priority);
   }
 
@@ -528,6 +583,8 @@ public final class ActivityOptions {
         + versioningIntent
         + ", summary="
         + summary
+        + ", eventGroups="
+        + eventGroups
         + ", priority="
         + priority
         + '}';

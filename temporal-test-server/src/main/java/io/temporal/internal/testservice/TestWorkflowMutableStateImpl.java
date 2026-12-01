@@ -33,7 +33,6 @@ import io.temporal.api.nexus.v1.StartOperationResponse;
 import io.temporal.api.protocol.v1.Message;
 import io.temporal.api.query.v1.QueryRejected;
 import io.temporal.api.query.v1.WorkflowQueryResult;
-import io.temporal.api.sdk.v1.UserMetadata;
 import io.temporal.api.taskqueue.v1.StickyExecutionAttributes;
 import io.temporal.api.update.v1.*;
 import io.temporal.api.workflow.v1.*;
@@ -105,6 +104,8 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
   private final Map<String, Long> activityById = new HashMap<>();
   private final Map<Long, StateMachine<ChildWorkflowData>> childWorkflows = new HashMap<>();
   private final Map<Long, StateMachine<NexusOperationData>> nexusOperations = new HashMap<>();
+  // Tracks cancelRequestedEventId by scheduledEventId, persists after operation removal.
+  private final Map<Long, Long> nexusCancelRequestedEventIds = new HashMap<>();
   private final Map<String, StateMachine<TimerData>> timers = new HashMap<>();
   private final Map<String, StateMachine<SignalExternalData>> externalSignals = new HashMap<>();
   private final Map<String, StateMachine<CancelExternalData>> externalCancellations =
@@ -619,7 +620,7 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
   public void applyOnConflictOptions(@Nonnull StartWorkflowExecutionRequest request) {
     update(
         ctx -> {
-          OnConflictOptions options = request.getOnConflictOptions();
+          io.temporal.api.workflow.v1.OnConflictOptions options = request.getOnConflictOptions();
           String requestId = null;
           List<Callback> completionCallbacks = null;
           List<Link> links = null;
@@ -682,6 +683,13 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
     return false;
   }
 
+  private static <A> CommandRequest<A> commandRequest(Command command, A attributes) {
+    return new CommandRequest<>(
+        attributes,
+        command.hasUserMetadata() ? command.getUserMetadata() : null,
+        command.getEventGroupMarkersList());
+  }
+
   private void processCommand(
       RequestContext ctx,
       Command d,
@@ -692,82 +700,88 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
       case COMMAND_TYPE_COMPLETE_WORKFLOW_EXECUTION:
         processCompleteWorkflowExecution(
             ctx,
-            d.getCompleteWorkflowExecutionCommandAttributes(),
+            commandRequest(d, d.getCompleteWorkflowExecutionCommandAttributes()),
             workflowTaskCompletedId,
             identity);
         break;
       case COMMAND_TYPE_FAIL_WORKFLOW_EXECUTION:
         processFailWorkflowExecution(
-            ctx, d.getFailWorkflowExecutionCommandAttributes(), workflowTaskCompletedId, identity);
+            ctx,
+            commandRequest(d, d.getFailWorkflowExecutionCommandAttributes()),
+            workflowTaskCompletedId,
+            identity);
         break;
       case COMMAND_TYPE_CANCEL_WORKFLOW_EXECUTION:
         processCancelWorkflowExecution(
-            ctx, d.getCancelWorkflowExecutionCommandAttributes(), workflowTaskCompletedId);
+            ctx,
+            commandRequest(d, d.getCancelWorkflowExecutionCommandAttributes()),
+            workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_CONTINUE_AS_NEW_WORKFLOW_EXECUTION:
         processContinueAsNewWorkflowExecution(
             ctx,
-            d.getContinueAsNewWorkflowExecutionCommandAttributes(),
+            commandRequest(d, d.getContinueAsNewWorkflowExecutionCommandAttributes()),
             workflowTaskCompletedId,
             identity);
         break;
       case COMMAND_TYPE_SCHEDULE_ACTIVITY_TASK:
         processScheduleActivityTask(
             ctx,
-            d.getScheduleActivityTaskCommandAttributes(),
-            d.hasUserMetadata() ? d.getUserMetadata() : null,
+            commandRequest(d, d.getScheduleActivityTaskCommandAttributes()),
             workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_REQUEST_CANCEL_ACTIVITY_TASK:
         processRequestCancelActivityTask(
-            ctx, d.getRequestCancelActivityTaskCommandAttributes(), workflowTaskCompletedId);
+            ctx,
+            commandRequest(d, d.getRequestCancelActivityTaskCommandAttributes()),
+            workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_START_TIMER:
         processStartTimer(
-            ctx,
-            d.getStartTimerCommandAttributes(),
-            d.hasUserMetadata() ? d.getUserMetadata() : null,
-            workflowTaskCompletedId);
+            ctx, commandRequest(d, d.getStartTimerCommandAttributes()), workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_CANCEL_TIMER:
-        processCancelTimer(ctx, d.getCancelTimerCommandAttributes(), workflowTaskCompletedId);
+        processCancelTimer(
+            ctx, commandRequest(d, d.getCancelTimerCommandAttributes()), workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_START_CHILD_WORKFLOW_EXECUTION:
         processStartChildWorkflow(
             ctx,
-            d.getStartChildWorkflowExecutionCommandAttributes(),
-            d.hasUserMetadata() ? d.getUserMetadata() : null,
+            commandRequest(d, d.getStartChildWorkflowExecutionCommandAttributes()),
             workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_SIGNAL_EXTERNAL_WORKFLOW_EXECUTION:
         processSignalExternalWorkflowExecution(
-            ctx, d.getSignalExternalWorkflowExecutionCommandAttributes(), workflowTaskCompletedId);
+            ctx,
+            commandRequest(d, d.getSignalExternalWorkflowExecutionCommandAttributes()),
+            workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_RECORD_MARKER:
         processRecordMarker(
-            ctx,
-            d.getRecordMarkerCommandAttributes(),
-            d.hasUserMetadata() ? d.getUserMetadata() : null,
-            workflowTaskCompletedId);
+            ctx, commandRequest(d, d.getRecordMarkerCommandAttributes()), workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION:
         processRequestCancelExternalWorkflowExecution(
             ctx,
-            d.getRequestCancelExternalWorkflowExecutionCommandAttributes(),
+            commandRequest(d, d.getRequestCancelExternalWorkflowExecutionCommandAttributes()),
             workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES:
         processUpsertWorkflowSearchAttributes(
-            ctx, d.getUpsertWorkflowSearchAttributesCommandAttributes(), workflowTaskCompletedId);
+            ctx,
+            commandRequest(d, d.getUpsertWorkflowSearchAttributesCommandAttributes()),
+            workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_MODIFY_WORKFLOW_PROPERTIES:
         processModifyWorkflowProperties(
-            ctx, d.getModifyWorkflowPropertiesCommandAttributes(), workflowTaskCompletedId);
+            ctx,
+            commandRequest(d, d.getModifyWorkflowPropertiesCommandAttributes()),
+            workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_PROTOCOL_MESSAGE:
         processProtocolMessageAttributes(
             ctx,
-            d.getProtocolMessageCommandAttributes(),
+            commandRequest(d, d.getProtocolMessageCommandAttributes()),
             messages,
             identity,
             workflowTaskCompletedId);
@@ -775,13 +789,14 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
       case COMMAND_TYPE_SCHEDULE_NEXUS_OPERATION:
         processScheduleNexusOperation(
             ctx,
-            d.getScheduleNexusOperationCommandAttributes(),
-            d.hasUserMetadata() ? d.getUserMetadata() : null,
+            commandRequest(d, d.getScheduleNexusOperationCommandAttributes()),
             workflowTaskCompletedId);
         break;
       case COMMAND_TYPE_REQUEST_CANCEL_NEXUS_OPERATION:
         processRequestCancelNexusOperation(
-            ctx, d.getRequestCancelNexusOperationCommandAttributes(), workflowTaskCompletedId);
+            ctx,
+            commandRequest(d, d.getRequestCancelNexusOperationCommandAttributes()),
+            workflowTaskCompletedId);
         break;
       default:
         throw Status.INVALID_ARGUMENT
@@ -821,16 +836,15 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processScheduleNexusOperation(
       RequestContext ctx,
-      ScheduleNexusOperationCommandAttributes attr,
-      UserMetadata metadata,
+      CommandRequest<ScheduleNexusOperationCommandAttributes> request,
       long workflowTaskCompletedId) {
+    ScheduleNexusOperationCommandAttributes attr = request.attributes;
     Endpoint endpoint = nexusEndpointStore.getEndpointByName(attr.getEndpoint());
-    StateMachine<StateMachines.NexusOperationData> operation =
-        newNexusOperation(endpoint, metadata);
+    StateMachine<StateMachines.NexusOperationData> operation = newNexusOperation(endpoint);
     long scheduleEventId = ctx.getNextEventId();
     nexusOperations.put(scheduleEventId, operation);
 
-    operation.action(Action.INITIATE, ctx, attr, workflowTaskCompletedId);
+    operation.action(Action.INITIATE, ctx, request, workflowTaskCompletedId);
     // Record the current attempt of this request to be used in the timeout handler
     // of this request to make sure we are timing out the correct request.
     int attempt = operation.getData().getAttempt();
@@ -852,13 +866,26 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
                   operation.getData().getAttempt()),
           "NexusOperation ScheduleToCloseTimeout");
     }
+    if (attr.hasScheduleToStartTimeout()
+        && Durations.toMillis(attr.getScheduleToStartTimeout()) > 0) {
+      // ScheduleToStartTimeout is the time from schedule to start (or completion if synchronous)
+      ctx.addTimer(
+          ProtobufTimeUtils.toJavaDuration(attr.getScheduleToStartTimeout()),
+          () ->
+              timeoutNexusOperation(
+                  scheduleEventId,
+                  TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START,
+                  operation.getData().getAttempt()),
+          "NexusOperation ScheduleToStartTimeout");
+    }
     ctx.lockTimer("processScheduleNexusOperation");
   }
 
   private void processRequestCancelNexusOperation(
       RequestContext ctx,
-      RequestCancelNexusOperationCommandAttributes attr,
+      CommandRequest<RequestCancelNexusOperationCommandAttributes> request,
       long workflowTaskCompletedId) {
+    RequestCancelNexusOperationCommandAttributes attr = request.attributes;
     long scheduleEventId = attr.getScheduledEventId();
     StateMachine<NexusOperationData> operation = nexusOperations.get(scheduleEventId);
     if (operation == null) {
@@ -876,6 +903,7 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
                   NexusOperationCancelRequestedEventAttributes.newBuilder()
                       .setScheduledEventId(attr.getScheduledEventId())
                       .setWorkflowTaskCompletedEventId(workflowTaskCompletedId))
+              .addAllEventGroupMarkers(request.eventGroupMarkers)
               .build());
       Failure canceled =
           Failure.newBuilder()
@@ -886,7 +914,12 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
       nexusOperations.remove(scheduleEventId);
       ctx.setNeedWorkflowTask(true);
     } else {
-      operation.action(Action.REQUEST_CANCELLATION, ctx, null, workflowTaskCompletedId);
+      operation.action(Action.REQUEST_CANCELLATION, ctx, request, workflowTaskCompletedId);
+      ctx.onCommit(
+          historySize -> {
+            nexusCancelRequestedEventIds.put(
+                scheduleEventId, operation.getData().cancelRequestedEventId);
+          });
       ctx.addTimer(
           ProtobufTimeUtils.toJavaDuration(operation.getData().requestTimeout),
           () ->
@@ -899,8 +932,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processRequestCancelExternalWorkflowExecution(
       RequestContext ctx,
-      RequestCancelExternalWorkflowExecutionCommandAttributes attr,
+      CommandRequest<RequestCancelExternalWorkflowExecutionCommandAttributes> commandRequest,
       long workflowTaskCompletedId) {
+    RequestCancelExternalWorkflowExecutionCommandAttributes attr = commandRequest.attributes;
     if (externalCancellations.containsKey(attr.getWorkflowId())) {
       // TODO: validate that this matches the service behavior
       throw Status.FAILED_PRECONDITION
@@ -910,7 +944,8 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
     StateMachine<CancelExternalData> cancelStateMachine =
         StateMachines.newCancelExternalStateMachine();
     externalCancellations.put(attr.getWorkflowId(), cancelStateMachine);
-    cancelStateMachine.action(StateMachines.Action.INITIATE, ctx, attr, workflowTaskCompletedId);
+    cancelStateMachine.action(
+        StateMachines.Action.INITIATE, ctx, commandRequest, workflowTaskCompletedId);
     ForkJoinPool.commonPool()
         .execute(
             () -> {
@@ -952,9 +987,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processRecordMarker(
       RequestContext ctx,
-      RecordMarkerCommandAttributes attr,
-      UserMetadata metadata,
+      CommandRequest<RecordMarkerCommandAttributes> request,
       long workflowTaskCompletedId) {
+    RecordMarkerCommandAttributes attr = request.attributes;
     if (attr.getMarkerName().isEmpty()) {
       throw Status.INVALID_ARGUMENT.withDescription("marker name is required").asRuntimeException();
     }
@@ -973,31 +1008,34 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
     HistoryEvent.Builder event =
         HistoryEvent.newBuilder()
             .setEventType(EventType.EVENT_TYPE_MARKER_RECORDED)
-            .setMarkerRecordedEventAttributes(marker);
-    if (metadata != null) {
-      event.setUserMetadata(metadata);
+            .setMarkerRecordedEventAttributes(marker)
+            .addAllEventGroupMarkers(request.eventGroupMarkers);
+    if (request.userMetadata != null) {
+      event.setUserMetadata(request.userMetadata);
     }
     ctx.addEvent(event.build());
   }
 
   private void processCancelTimer(
-      RequestContext ctx, CancelTimerCommandAttributes d, long workflowTaskCompletedId) {
-    String timerId = d.getTimerId();
+      RequestContext ctx,
+      CommandRequest<CancelTimerCommandAttributes> request,
+      long workflowTaskCompletedId) {
+    String timerId = request.attributes.getTimerId();
     StateMachine<TimerData> timer = timers.get(timerId);
     if (timer == null) {
       throw Status.INVALID_ARGUMENT
           .withDescription("invalid history builder state for action")
           .asRuntimeException();
     }
-    timer.action(StateMachines.Action.CANCEL, ctx, d, workflowTaskCompletedId);
+    timer.action(StateMachines.Action.CANCEL, ctx, request, workflowTaskCompletedId);
     timers.remove(timerId);
   }
 
   private void processRequestCancelActivityTask(
       RequestContext ctx,
-      RequestCancelActivityTaskCommandAttributes a,
+      CommandRequest<RequestCancelActivityTaskCommandAttributes> request,
       long workflowTaskCompletedId) {
-    long scheduledEventId = a.getScheduledEventId();
+    long scheduledEventId = request.attributes.getScheduledEventId();
     StateMachine<?> activity = activities.get(scheduledEventId);
     if (activity == null) {
       throw Status.FAILED_PRECONDITION
@@ -1005,7 +1043,8 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
           .asRuntimeException();
     }
     State beforeState = activity.getState();
-    activity.action(StateMachines.Action.REQUEST_CANCELLATION, ctx, a, workflowTaskCompletedId);
+    activity.action(
+        StateMachines.Action.REQUEST_CANCELLATION, ctx, request, workflowTaskCompletedId);
     if (beforeState == StateMachines.State.INITIATED) {
       // request is null here, because it's caused not by a separate cancel request, but by a
       // command
@@ -1017,11 +1056,10 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processScheduleActivityTask(
       RequestContext ctx,
-      ScheduleActivityTaskCommandAttributes attributes,
-      UserMetadata metadata,
+      CommandRequest<ScheduleActivityTaskCommandAttributes> request,
       long workflowTaskCompletedId) {
-    attributes = validateScheduleActivityTask(attributes);
-    String activityId = attributes.getActivityId();
+    request = request.withAttributes(validateScheduleActivityTask(request.attributes));
+    String activityId = request.attributes.getActivityId();
     Long activityScheduledEventId = activityById.get(activityId);
     if (activityScheduledEventId != null) {
       throw Status.FAILED_PRECONDITION
@@ -1029,12 +1067,12 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
           .asRuntimeException();
     }
     StateMachine<ActivityTaskData> activityStateMachine =
-        newActivityStateMachine(store, this.startRequest, metadata);
+        newActivityStateMachine(store, this.startRequest);
     long activityScheduleId = ctx.getNextEventId();
     activities.put(activityScheduleId, activityStateMachine);
     activityById.put(activityId, activityScheduleId);
     activityStateMachine.action(
-        StateMachines.Action.INITIATE, ctx, attributes, workflowTaskCompletedId);
+        StateMachines.Action.INITIATE, ctx, request, workflowTaskCompletedId);
     ActivityTaskScheduledEventAttributes scheduledEvent =
         activityStateMachine.getData().scheduledEvent;
     int attempt = activityStateMachine.getData().getAttempt();
@@ -1153,15 +1191,15 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processStartChildWorkflow(
       RequestContext ctx,
-      StartChildWorkflowExecutionCommandAttributes a,
-      UserMetadata metadata,
+      CommandRequest<StartChildWorkflowExecutionCommandAttributes> request,
       long workflowTaskCompletedId) {
-    a = validateStartChildExecutionAttributes(a);
+    request = request.withAttributes(validateStartChildExecutionAttributes(request.attributes));
+    StartChildWorkflowExecutionCommandAttributes a = request.attributes;
     StateMachine<ChildWorkflowData> child =
         StateMachines.newChildWorkflowStateMachine(
-            service, a.getWorkflowId(), a.getWorkflowType().getName(), metadata);
+            service, a.getWorkflowId(), a.getWorkflowType().getName());
     childWorkflows.put(ctx.getNextEventId(), child);
-    child.action(StateMachines.Action.INITIATE, ctx, a, workflowTaskCompletedId);
+    child.action(StateMachines.Action.INITIATE, ctx, request, workflowTaskCompletedId);
     ctx.lockTimer("processStartChildWorkflow");
   }
 
@@ -1207,13 +1245,14 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processSignalExternalWorkflowExecution(
       RequestContext ctx,
-      SignalExternalWorkflowExecutionCommandAttributes a,
+      CommandRequest<SignalExternalWorkflowExecutionCommandAttributes> request,
       long workflowTaskCompletedId) {
+    SignalExternalWorkflowExecutionCommandAttributes a = request.attributes;
     String signalId = UUID.randomUUID().toString();
     StateMachine<SignalExternalData> signalStateMachine =
         StateMachines.newSignalExternalStateMachine();
     externalSignals.put(signalId, signalStateMachine);
-    signalStateMachine.action(StateMachines.Action.INITIATE, ctx, a, workflowTaskCompletedId);
+    signalStateMachine.action(StateMachines.Action.INITIATE, ctx, request, workflowTaskCompletedId);
     ForkJoinPool.commonPool()
         .execute(
             () -> {
@@ -1276,12 +1315,32 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
       // server drops failures after the second attempt and let the workflow task timeout
       return;
     }
+    boolean isGrpcMessageTooLarge =
+        request.getCause()
+            == WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_GRPC_MESSAGE_TOO_LARGE;
+    if (isGrpcMessageTooLarge) {
+      // The real server records a FORCE_CLOSE_COMMAND cause and terminates the workflow
+      request =
+          request.toBuilder()
+              .setCause(WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_FORCE_CLOSE_COMMAND)
+              .build();
+    }
     workflowTaskStateMachine.action(Action.FAIL, ctx, request, 0);
     for (RequestContext deferredCtx : workflowTaskStateMachine.getData().bufferedEvents) {
       ctx.add(deferredCtx);
     }
     workflowTaskStateMachine.getData().bufferedEvents.clear();
-    scheduleWorkflowTask(ctx);
+    if (isGrpcMessageTooLarge) {
+      workflow.action(
+          Action.TERMINATE,
+          ctx,
+          TerminateWorkflowExecutionRequest.newBuilder().setReason("GrpcMessageTooLarge").build(),
+          0);
+      workflowTaskStateMachine.getData().workflowCompleted = true;
+      processWorkflowCompletionCallbacks(ctx);
+    } else {
+      scheduleWorkflowTask(ctx);
+    }
     ctx.unlockTimer("failWorkflowTask"); // Unlock timer associated with the workflow task
   }
 
@@ -1404,9 +1463,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processStartTimer(
       RequestContext ctx,
-      StartTimerCommandAttributes a,
-      UserMetadata metadata,
+      CommandRequest<StartTimerCommandAttributes> request,
       long workflowTaskCompletedId) {
+    StartTimerCommandAttributes a = request.attributes;
     String timerId = a.getTimerId();
     StateMachine<TimerData> timer = timers.get(timerId);
 
@@ -1415,9 +1474,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
           .withDescription("Already open timer with " + timerId)
           .asRuntimeException();
     }
-    timer = StateMachines.newTimerStateMachine(metadata);
+    timer = StateMachines.newTimerStateMachine();
     timers.put(timerId, timer);
-    timer.action(StateMachines.Action.START, ctx, a, workflowTaskCompletedId);
+    timer.action(StateMachines.Action.START, ctx, request, workflowTaskCompletedId);
     ctx.addTimer(
         ProtobufTimeUtils.toJavaDuration(a.getStartToFireTimeout()),
         () -> fireTimer(timerId),
@@ -1454,12 +1513,13 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processFailWorkflowExecution(
       RequestContext ctx,
-      FailWorkflowExecutionCommandAttributes d,
+      CommandRequest<FailWorkflowExecutionCommandAttributes> request,
       long workflowTaskCompletedId,
       String identity) {
+    FailWorkflowExecutionCommandAttributes d = request.attributes;
 
     // This should probably follow the retry logic from
-    // https://github.com/temporalio/temporal/blob/master/service/history/retry.go#L95
+    // https://github.com/temporalio/temporal/blob/main/service/history/retry.go#L95
     Failure failure = d.getFailure();
     WorkflowData data = workflow.getData();
 
@@ -1517,7 +1577,11 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
         // TODO
         ContinueAsNewWorkflowExecutionCommandAttributes continueAsNewCommand =
             continueAsNewAttr.build();
-        workflow.action(Action.CONTINUE_AS_NEW, ctx, continueAsNewCommand, workflowTaskCompletedId);
+        workflow.action(
+            Action.CONTINUE_AS_NEW,
+            ctx,
+            new CommandRequest<>(continueAsNewCommand, null, Collections.emptyList()),
+            workflowTaskCompletedId);
         workflowTaskStateMachine.getData().workflowCompleted = true;
         HistoryEvent event = ctx.getEvents().get(ctx.getEvents().size() - 1);
         WorkflowExecutionContinuedAsNewEventAttributes continuedAsNewEventAttributes =
@@ -1585,9 +1649,10 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processCompleteWorkflowExecution(
       RequestContext ctx,
-      CompleteWorkflowExecutionCommandAttributes d,
+      CommandRequest<CompleteWorkflowExecutionCommandAttributes> request,
       long workflowTaskCompletedId,
       String identity) {
+    CompleteWorkflowExecutionCommandAttributes d = request.attributes;
     WorkflowData data = workflow.getData();
     if (!Strings.isNullOrEmpty(data.cronSchedule)) {
       startNewCronRun(
@@ -1653,7 +1718,11 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
             .setLastCompletionResult(lastCompletionResult);
     lastFailure.ifPresent(builder::setFailure);
     ContinueAsNewWorkflowExecutionCommandAttributes continueAsNewCommandAttr = builder.build();
-    workflow.action(Action.CONTINUE_AS_NEW, ctx, continueAsNewCommandAttr, workflowTaskCompletedId);
+    workflow.action(
+        Action.CONTINUE_AS_NEW,
+        ctx,
+        new CommandRequest<>(continueAsNewCommandAttr, null, Collections.emptyList()),
+        workflowTaskCompletedId);
     workflowTaskStateMachine.getData().workflowCompleted = true;
     HistoryEvent event = ctx.getEvents().get(ctx.getEvents().size() - 1);
     WorkflowExecutionContinuedAsNewEventAttributes continuedAsNewEventAttributes =
@@ -1673,8 +1742,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processCancelWorkflowExecution(
       RequestContext ctx,
-      CancelWorkflowExecutionCommandAttributes d,
+      CommandRequest<CancelWorkflowExecutionCommandAttributes> request,
       long workflowTaskCompletedId) {
+    CancelWorkflowExecutionCommandAttributes d = request.attributes;
     workflow.action(StateMachines.Action.CANCEL, ctx, d, workflowTaskCompletedId);
     workflowTaskStateMachine.getData().workflowCompleted = true;
     processWorkflowCompletionCallbacks(ctx);
@@ -1710,10 +1780,11 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private void processContinueAsNewWorkflowExecution(
       RequestContext ctx,
-      ContinueAsNewWorkflowExecutionCommandAttributes d,
+      CommandRequest<ContinueAsNewWorkflowExecutionCommandAttributes> request,
       long workflowTaskCompletedId,
       String identity) {
-    workflow.action(Action.CONTINUE_AS_NEW, ctx, d, workflowTaskCompletedId);
+    ContinueAsNewWorkflowExecutionCommandAttributes d = request.attributes;
+    workflow.action(Action.CONTINUE_AS_NEW, ctx, request, workflowTaskCompletedId);
     workflowTaskStateMachine.getData().workflowCompleted = true;
     HistoryEvent event = ctx.getEvents().get(ctx.getEvents().size() - 1);
     service.continueAsNew(
@@ -1793,8 +1864,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
 
   private WorkflowTaskFailedCause processUpsertWorkflowSearchAttributes(
       RequestContext ctx,
-      UpsertWorkflowSearchAttributesCommandAttributes attr,
+      CommandRequest<UpsertWorkflowSearchAttributesCommandAttributes> request,
       long workflowTaskCompletedId) {
+    UpsertWorkflowSearchAttributesCommandAttributes attr = request.attributes;
     visibilityStore.upsertSearchAttributesForExecution(
         ctx.getExecutionId(), attr.getSearchAttributes());
 
@@ -1806,6 +1878,7 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
         HistoryEvent.newBuilder()
             .setEventType(EventType.EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES)
             .setUpsertWorkflowSearchAttributesEventAttributes(upsertEventAttr)
+            .addAllEventGroupMarkers(request.eventGroupMarkers)
             .build();
     ctx.addEvent(event);
     return null;
@@ -1814,8 +1887,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
   /** processModifyWorkflowProperties handles ModifyWorkflowPropertiesCommandAttributes */
   private void processModifyWorkflowProperties(
       RequestContext ctx,
-      ModifyWorkflowPropertiesCommandAttributes attr,
+      CommandRequest<ModifyWorkflowPropertiesCommandAttributes> request,
       long workflowTaskCompletedId) {
+    ModifyWorkflowPropertiesCommandAttributes attr = request.attributes;
     // Update workflow properties
     currentMemo = mergeMemo(currentMemo, attr.getUpsertedMemo().getFieldsMap());
 
@@ -1827,6 +1901,7 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
         HistoryEvent.newBuilder()
             .setEventType(EventType.EVENT_TYPE_WORKFLOW_PROPERTIES_MODIFIED)
             .setWorkflowPropertiesModifiedEventAttributes(propModifiedEventAttr)
+            .addAllEventGroupMarkers(request.eventGroupMarkers)
             .build();
     ctx.addEvent(event);
   }
@@ -1838,10 +1913,11 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
    */
   private WorkflowTaskFailedCause processProtocolMessageAttributes(
       RequestContext ctx,
-      ProtocolMessageCommandAttributes attr,
+      CommandRequest<ProtocolMessageCommandAttributes> request,
       List<Message> messages,
       String identity,
       long workflowTaskCompletedId) {
+    ProtocolMessageCommandAttributes attr = request.attributes;
     Message orderedMsg =
         messages.stream()
             .filter(msg -> msg.getId().equals(attr.getMessageId()))
@@ -2307,8 +2383,29 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
     update(
         ctx -> {
           StateMachine<NexusOperationData> operation = getPendingNexusOperation(scheduledEventId);
+          if (operation.getState() == State.STARTED) {
+            // Operation was already started (e.g. from a previous attempt before retry).
+            return;
+          }
           operation.action(StateMachines.Action.START, ctx, resp, 0);
           operation.getData().identity = clientIdentity;
+
+          // Add start-to-close timeout timer if configured
+          NexusOperationScheduledEventAttributes scheduledEvent =
+              operation.getData().scheduledEvent;
+          if (scheduledEvent.hasStartToCloseTimeout()
+              && Durations.toMillis(scheduledEvent.getStartToCloseTimeout()) > 0) {
+            // StartToCloseTimeout measures from when the operation started to when it completes
+            ctx.addTimer(
+                ProtobufTimeUtils.toJavaDuration(scheduledEvent.getStartToCloseTimeout()),
+                () ->
+                    timeoutNexusOperation(
+                        scheduledEventId,
+                        TimeoutType.TIMEOUT_TYPE_START_TO_CLOSE,
+                        operation.getData().getAttempt()),
+                "NexusOperation StartToCloseTimeout");
+          }
+
           scheduleWorkflowTask(ctx);
         });
   }
@@ -2329,13 +2426,30 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
         });
   }
 
+  /**
+   * Resolves the cancelRequestedEventId for a nexus operation, checking both the active operations
+   * map and the persisted cancel request IDs (for operations that have already completed/removed).
+   */
+  private long resolveCancelRequestedEventId(long scheduledEventId) {
+    StateMachine<NexusOperationData> operation = nexusOperations.get(scheduledEventId);
+    if (operation != null) {
+      return operation.getData().cancelRequestedEventId;
+    }
+    Long stored = nexusCancelRequestedEventIds.get(scheduledEventId);
+    return stored != null ? stored : 0;
+  }
+
   @Override
   public void cancelNexusOperationRequestAcknowledge(NexusOperationRef ref) {
     update(
         ctx -> {
           StateMachine<NexusOperationData> operation =
-              getPendingNexusOperation(ref.getScheduledEventId());
-          if (!operationInFlight(operation.getState())) {
+              nexusOperations.get(ref.getScheduledEventId());
+          if (operation != null && !operationInFlight(operation.getState())) {
+            return;
+          }
+          long cancelRequestedEventId = resolveCancelRequestedEventId(ref.getScheduledEventId());
+          if (cancelRequestedEventId == 0) {
             return;
           }
           ctx.addEvent(
@@ -2344,9 +2458,32 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
                   .setNexusOperationCancelRequestCompletedEventAttributes(
                       NexusOperationCancelRequestCompletedEventAttributes.newBuilder()
                           .setScheduledEventId(ref.getScheduledEventId())
-                          .setRequestedEventId(operation.getData().cancelRequestedEventId))
+                          .setRequestedEventId(cancelRequestedEventId))
                   .build());
+          scheduleWorkflowTask(ctx);
           ctx.unlockTimer("cancelNexusOperationRequestAcknowledge");
+        });
+  }
+
+  @Override
+  public void failNexusOperationCancelRequest(NexusOperationRef ref, Failure failure) {
+    update(
+        ctx -> {
+          long cancelRequestedEventId = resolveCancelRequestedEventId(ref.getScheduledEventId());
+          if (cancelRequestedEventId == 0) {
+            return;
+          }
+          ctx.addEvent(
+              HistoryEvent.newBuilder()
+                  .setEventType(EventType.EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_FAILED)
+                  .setNexusOperationCancelRequestFailedEventAttributes(
+                      NexusOperationCancelRequestFailedEventAttributes.newBuilder()
+                          .setScheduledEventId(ref.getScheduledEventId())
+                          .setRequestedEventId(cancelRequestedEventId)
+                          .setFailure(failure))
+                  .build());
+          scheduleWorkflowTask(ctx);
+          ctx.unlockTimer("failNexusOperationCancelRequest");
         });
   }
 
@@ -2447,7 +2584,8 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
           ctx -> {
             StateMachine<NexusOperationData> operation = getPendingNexusOperation(scheduledEventId);
             if (attempt != operation.getData().getAttempt()
-                || isTerminalState(operation.getState())) {
+                || isTerminalState(operation.getState())
+                || operation.getState() == State.STARTED) {
               throw Status.NOT_FOUND.withDescription("Timer fired earlier").asRuntimeException();
             }
 
@@ -3071,13 +3209,16 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
     }
 
     public UpdateWorkflowExecutionLifecycleStage getStage() {
-      if (!accepted.isDone()) {
-        return UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_ADMITTED;
-      } else if (!outcome.isDone()) {
+      // A resolved outcome is terminal (a success result or a rejection/failure), so it always
+      // means COMPLETED. Checking it first keeps stage derivation independent of the order in
+      // which the `accepted` and `outcome` futures complete. The `accepted` future only
+      // distinguishes ADMITTED from ACCEPTED.
+      if (outcome.isDone()) {
+        return UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_COMPLETED;
+      } else if (accepted.isDone()) {
         return UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_ACCEPTED;
       }
-      return UpdateWorkflowExecutionLifecycleStage
-          .UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_COMPLETED;
+      return UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_ADMITTED;
     }
 
     public String getId() {
@@ -3521,6 +3662,9 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
             .setIdentity(signalRequest.getIdentity())
             .setInput(signalRequest.getInput())
             .setSignalName(signalRequest.getSignalName());
+    if (signalRequest.hasHeader()) {
+      a.setHeader(signalRequest.getHeader());
+    }
 
     HistoryEvent.Builder event =
         HistoryEvent.newBuilder()
@@ -3689,6 +3833,20 @@ class TestWorkflowMutableStateImpl implements TestWorkflowMutableState {
       return false;
     }
     return true;
+  }
+
+  @Override
+  public NexusOperationScheduledEventAttributes getNexusOperationScheduledEventAttributes(
+      long scheduledEventId) {
+    StateMachine<NexusOperationData> operation = getPendingNexusOperation(scheduledEventId);
+    return operation.getData().scheduledEvent;
+  }
+
+  @Override
+  public boolean isNexusOperationStarted(long scheduledEventId) {
+    StateMachine<NexusOperationData> operation = getPendingNexusOperation(scheduledEventId);
+    // Operation is considered started if it has an operation token
+    return !operation.getData().operationToken.isEmpty();
   }
 
   private boolean isTerminalState(State workflowState) {
