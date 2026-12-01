@@ -123,8 +123,8 @@ public final class ActivityClientOptions {
     }
 
     /**
-     * Cache for payloads that external storage uploads and downloads. Used only when external
-     * storage is set. Calls made through this client report no cache metrics.
+     * Payload cache for this client. External storage is its only current user. Calls made through
+     * this client report no cache metrics.
      *
      * <p>Pass {@link PayloadCache#disabled()} to turn caching off explicitly. Defaults to off.
      */
@@ -224,9 +224,7 @@ public final class ActivityClientOptions {
     return externalStorage;
   }
 
-  /**
-   * Cache for external storage payloads, or {@link PayloadCache#disabled()} when caching is off.
-   */
+  /** Payload cache of this client, or {@link PayloadCache#disabled()} when caching is off. */
   @Experimental
   @Nonnull
   public PayloadCache getPayloadCache() {

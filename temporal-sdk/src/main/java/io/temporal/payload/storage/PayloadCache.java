@@ -7,7 +7,7 @@ import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nonnull;
 
 /**
- * Cache for payloads that external storage uploads and downloads. Keys are opaque strings.
+ * Cache of payloads, keyed by opaque strings. External storage is its only current user.
  *
  * <p>Implementations should not throw or complete exceptionally. The SDK treats a failed {@link
  * #get} as a miss and ignores a failed {@link #set}.

@@ -110,8 +110,7 @@ public final class WorkflowClientOptions {
     }
 
     /**
-     * Cache for payloads that external storage uploads and downloads. Used only when external
-     * storage is set.
+     * Payload cache for this client. External storage is its only current user.
      *
      * <p>Workers built from this client share this cache and report its metrics for their own task
      * handling. Calls made through this client report no cache metrics. That includes calls made
@@ -366,9 +365,7 @@ public final class WorkflowClientOptions {
     return externalStorage;
   }
 
-  /**
-   * Cache for external storage payloads, or {@link PayloadCache#disabled()} when caching is off.
-   */
+  /** Payload cache of this client, or {@link PayloadCache#disabled()} when caching is off. */
   @Experimental
   @Nonnull
   public PayloadCache getPayloadCache() {

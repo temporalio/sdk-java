@@ -25,8 +25,6 @@ final class PayloadCacheKeys {
    */
   static String forClaim(String driverName, StorageDriverClaim claim) {
     List<Map.Entry<String, String>> claimEntries = new ArrayList<>(claim.getClaimData().entrySet());
-    // Other SDKs order by UTF-8 bytes. String.compareTo orders by UTF-16 units, which differs for
-    // characters outside the Basic Multilingual Plane.
     claimEntries.sort(
         (left, right) -> UTF8_BYTE_ORDER.compare(utf8(left.getKey()), utf8(right.getKey())));
     StringBuilder key = new StringBuilder(PREFIX);
