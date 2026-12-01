@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.slf4j.Logger;
@@ -48,6 +49,15 @@ final class LocalActivityWorker implements Startable, Shutdownable {
   private final LocalActivityDispatcherImpl laScheduler;
 
   private final TaskCounter taskCounter = new TaskCounter();
+
+  /**
+   * Number of abandoned attempts whose user code is still running on an executor thread. Bounded by
+   * {@link SingleWorkerOptions#getLocalActivityMaxAbandonedExecutions()}; when the bound is reached
+   * further abandonment is refused and timed-out attempts keep their permits, as if abandonment was
+   * disabled.
+   */
+  private final AtomicInteger abandonedRunningExecutions = new AtomicInteger();
+
   private final PollerOptions pollerOptions;
   private final Scope workerMetricsScope;
 
@@ -434,19 +444,26 @@ final class LocalActivityWorker implements Startable, Shutdownable {
         mdc.put(LoggerTag.RUN_ID, activityTask.getWorkflowExecution().getRunId());
         mdc.put(LoggerTag.ATTEMPT, Integer.toString(activityTask.getAttempt()));
 
-        // Mark the slot used only while this attempt still owns its permit. Synchronizing on the
-        // execution context makes the check-and-mark atomic with permit abandonment and final
-        // release, so a permit already released cannot be re-added to the used-slots accounting.
+        // Decide, atomically with terminal completion and timeout abandonment, whether this
+        // attempt may still enter user code. A scheduleToClose timeout can complete the execution
+        // and release (abandon) this attempt's permit while the task waited to be dispatched, and
+        // a startToClose timeout of a previous check may have already superseded the permit. An
+        // attempt that lost its permit must never run user code: it would become an abandoned
+        // execution that never consumed the abandoned-running allowance.
         synchronized (executionContext) {
-          if (attemptPermit != null && attemptPermit == executionContext.getPermitHolder()) {
-            slotSupplier.markSlotUsed(
-                new LocalActivitySlotInfo(
-                    ActivityPollResponseToInfo.toActivityInfoImpl(
-                        activityTask, namespace, taskQueue, true),
-                    options.getIdentity(),
-                    options.getBuildId()),
-                attemptPermit.permit);
+          if (executionContext.isCompleted()
+              || attemptPermit == null
+              || attemptPermit != executionContext.getPermitHolder()) {
+            return;
           }
+          attemptPermit.markStarted();
+          slotSupplier.markSlotUsed(
+              new LocalActivitySlotInfo(
+                  ActivityPollResponseToInfo.toActivityInfoImpl(
+                      activityTask, namespace, taskQueue, true),
+                  options.getIdentity(),
+                  options.getBuildId()),
+              attemptPermit.permit);
         }
 
         ScheduledFuture<?> startToCloseTimeoutFuture = null;
@@ -454,7 +471,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
         if (activityTask.hasStartToCloseTimeout()) {
           startToCloseTimeoutFuture =
               scheduledExecutor.schedule(
-                  new StartToCloseTimeoutHandler(attemptTask),
+                  new StartToCloseTimeoutHandler(attemptTask, attemptPermit),
                   ProtobufTimeUtils.toJavaDuration(
                           attemptTask.getAttemptTask().getStartToCloseTimeout())
                       .toMillis(),
@@ -524,6 +541,11 @@ final class LocalActivityWorker implements Startable, Shutdownable {
             if (releasedPermit != null) {
               executionContext.clearPermit(attemptPermit);
               slotSupplier.releaseSlot(reason, releasedPermit);
+            }
+            // An attempt abandoned while running consumed one unit of the abandoned-running
+            // allowance; release it once this attempt's user code has exited.
+            if (attemptPermit.isAbandoned()) {
+              abandonedRunningExecutions.decrementAndGet();
             }
           }
         }
@@ -630,32 +652,81 @@ final class LocalActivityWorker implements Startable, Shutdownable {
   }
 
   /**
-   * Releases the slot permit of a timed-out attempt whose user code is still running, so the
-   * executor capacity can serve other Local Activities. The abandoned user code continues on its
-   * own thread without a permit; its eventual completion is discarded by {@code callback()} and its
-   * finally block skips the release since the permit was already taken.
+   * Releases the slot permit of a timed-out attempt so the capacity can serve other Local
+   * Activities.
+   *
+   * <p>An attempt that never entered user code is released for free: its task discards itself in
+   * {@code handle()} and no thread is left running. An attempt that already entered user code
+   * becomes an abandoned execution whose thread keeps running after its permit is released; each
+   * such attempt consumes one unit of the bounded abandoned-running allowance. When the allowance
+   * is exhausted the permit is left in place and the attempt keeps counting towards the concurrency
+   * limit, as if abandonment was disabled.
+   *
+   * @param expectedAttempt if non-null, only abandons when the context still holds this exact
+   *     attempt's permit, so a stale timeout cannot release a newer attempt's permit. When null,
+   *     whichever attempt currently holds the permit is abandoned.
    */
-  private void abandonPermitIfRunning(LocalActivityExecutionContext executionContext) {
+  private void abandonPermitIfRunning(
+      LocalActivityExecutionContext executionContext,
+      @Nullable LocalActivityExecutionContext.AttemptPermit expectedAttempt) {
     if (!options.getLocalActivityAbandonTimedOutExecutions()) {
       return;
     }
     // The permit take and release happen under the execution context monitor so a concurrent
     // markSlotUsed cannot observe the released permit and re-add it to used-slots accounting.
     // releaseSlot is required to be non-blocking by the SlotSupplier contract.
-    SlotPermit permit;
     synchronized (executionContext) {
-      permit = executionContext.takePermit();
-      if (permit != null) {
-        slotSupplier.releaseSlot(SlotReleaseReason.abandoned(), permit);
+      LocalActivityExecutionContext.AttemptPermit holder = executionContext.getPermitHolder();
+      if (holder == null || (expectedAttempt != null && holder != expectedAttempt)) {
+        return;
+      }
+      boolean started = holder.isStarted();
+      if (started && !tryReserveAbandonedRunning()) {
+        return;
+      }
+      SlotPermit releasedPermit = executionContext.takePermit(holder);
+      if (releasedPermit == null) {
+        if (started) {
+          abandonedRunningExecutions.decrementAndGet();
+        }
+        return;
+      }
+      if (started) {
+        holder.markAbandoned();
+        slotSupplier.releaseSlot(SlotReleaseReason.abandoned(), releasedPermit);
+        log.warn(
+            "Abandoning executor permit of local activity {} after timeout. User code may still be "
+                + "executing on an abandoned thread that no longer counts towards the local "
+                + "activity concurrency limit.",
+            executionContext.getActivityId());
+      } else {
+        // The attempt never entered user code; its task discards itself in handle() and consumes
+        // no abandoned-running allowance.
+        slotSupplier.releaseSlot(SlotReleaseReason.neverUsed(), releasedPermit);
       }
     }
-    if (permit != null) {
-      log.warn(
-          "Abandoning executor permit of local activity {} after timeout. User code may still be "
-              + "executing on an abandoned thread that no longer counts towards the local activity "
-              + "concurrency limit.",
-          executionContext.getActivityId());
-    }
+  }
+
+  /**
+   * Atomically reserves one unit of the abandoned-running allowance. Returns false when the
+   * configured {@link SingleWorkerOptions#getLocalActivityMaxAbandonedExecutions()} bound is
+   * already reached.
+   */
+  private boolean tryReserveAbandonedRunning() {
+    int maxAbandoned = options.getLocalActivityMaxAbandonedExecutions();
+    int current;
+    do {
+      current = abandonedRunningExecutions.get();
+      if (current >= maxAbandoned) {
+        return false;
+      }
+    } while (!abandonedRunningExecutions.compareAndSet(current, current + 1));
+    return true;
+  }
+
+  /** Number of abandoned attempts whose user code is still running. Visible for tests. */
+  int getAbandonedRunningExecutions() {
+    return abandonedRunningExecutions.get();
   }
 
   /** Used to perform both scheduleToStart and scheduleToClose timeouts. */
@@ -682,16 +753,23 @@ final class LocalActivityWorker implements Startable, Shutdownable {
       // Only a running scheduleToClose timeout owns a permit to abandon. scheduleToStart fires
       // before the attempt is dispatched, so there is nothing to abandon.
       if (completed && TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_CLOSE.equals(timeoutType)) {
-        abandonPermitIfRunning(executionContext);
+        // The scheduleToClose timeout applies to whichever attempt currently holds the permit.
+        abandonPermitIfRunning(executionContext, null);
       }
     }
   }
 
   private class StartToCloseTimeoutHandler implements Runnable {
     private final LocalActivityAttemptTask attemptTask;
+    // The exact permit holder of the timed-out attempt. Abandonment must never release a newer
+    // attempt's permit that superseded it.
+    private final LocalActivityExecutionContext.AttemptPermit attemptPermit;
 
-    private StartToCloseTimeoutHandler(LocalActivityAttemptTask attemptTask) {
+    private StartToCloseTimeoutHandler(
+        LocalActivityAttemptTask attemptTask,
+        LocalActivityExecutionContext.AttemptPermit attemptPermit) {
       this.attemptTask = attemptTask;
+      this.attemptPermit = attemptPermit;
     }
 
     @Override
@@ -709,7 +787,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
         // before scheduling the retry: scheduleNextAttempt may dispatch the retry attempt when
         // its backoff has already elapsed, and an unconditional take could otherwise consume the
         // retry attempt's new permit instead of the timed-out attempt's.
-        abandonPermitIfRunning(executionContext);
+        abandonPermitIfRunning(executionContext, attemptPermit);
         scheduleNextAttempt(
             executionContext,
             Objects.requireNonNull(
@@ -731,7 +809,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
                 retryDecision.retryState,
                 newTimeoutFailure(timeoutType, executionContext.getLastAttemptFailure()),
                 retryDecision.nextAttemptBackoff))) {
-          abandonPermitIfRunning(executionContext);
+          abandonPermitIfRunning(executionContext, attemptPermit);
         }
       }
     }

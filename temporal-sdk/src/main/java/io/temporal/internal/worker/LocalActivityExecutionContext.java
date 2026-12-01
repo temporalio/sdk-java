@@ -182,6 +182,14 @@ class LocalActivityExecutionContext {
   static final class AttemptPermit {
     final SlotPermit permit;
     private final AtomicBoolean released = new AtomicBoolean();
+    // Set under the execution context monitor once the attempt's task passed the discard gate in
+    // handle() and is about to invoke user code. Read under the same monitor by the timeout
+    // abandonment path to distinguish pending attempts (which discard themselves and need no
+    // abandoned-running allowance) from running attempts (which become zombie threads).
+    private final AtomicBoolean started = new AtomicBoolean();
+    // Set when this attempt's permit was released by timeout abandonment while user code was
+    // still running. Guards the exactly-once decrement of the abandoned-running allowance.
+    private final AtomicBoolean abandoned = new AtomicBoolean();
 
     private AttemptPermit(SlotPermit permit) {
       this.permit = permit;
@@ -193,6 +201,22 @@ class LocalActivityExecutionContext {
     @Nullable
     SlotPermit take() {
       return released.compareAndSet(false, true) ? permit : null;
+    }
+
+    void markStarted() {
+      started.set(true);
+    }
+
+    boolean isStarted() {
+      return started.get();
+    }
+
+    void markAbandoned() {
+      abandoned.set(true);
+    }
+
+    boolean isAbandoned() {
+      return abandoned.get();
     }
   }
 
@@ -232,5 +256,18 @@ class LocalActivityExecutionContext {
       return null;
     }
     return holder.take();
+  }
+
+  /**
+   * Atomically takes ownership of {@code expected} only if it is still the current permit holder.
+   * Returns the released permit, or null if the context holds a different attempt's permit (for
+   * example a newer retry attempt's) or the permit was already taken.
+   */
+  @Nullable
+  public SlotPermit takePermit(@Nonnull AttemptPermit expected) {
+    if (!permit.compareAndSet(expected, null)) {
+      return null;
+    }
+    return expected.take();
   }
 }

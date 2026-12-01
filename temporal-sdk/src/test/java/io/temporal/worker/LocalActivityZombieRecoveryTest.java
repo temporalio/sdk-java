@@ -2,18 +2,29 @@ package io.temporal.worker;
 
 import static org.junit.Assert.*;
 
+import io.temporal.activity.Activity;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 import io.temporal.activity.LocalActivityOptions;
+import io.temporal.api.common.v1.Payloads;
+import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.enums.v1.EventType;
+import io.temporal.api.history.v1.HistoryEvent;
+import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryRequest;
+import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryResponse;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowFailedException;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.common.RetryOptions;
+import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.failure.TimeoutFailure;
+import io.temporal.internal.history.LocalActivityMarkerUtils;
 import io.temporal.testUtils.CountingSlotSupplier;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.worker.tuning.*;
+import io.temporal.workflow.Async;
+import io.temporal.workflow.Promise;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -23,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Rule;
@@ -47,6 +59,18 @@ public class LocalActivityZombieRecoveryTest {
   private final AtomicInteger retryBlockInvocations = new AtomicInteger();
   private final CountingSlotSupplier<LocalActivitySlotInfo> slotSupplier =
       new CountingSlotSupplier<>(1);
+
+  // Fixtures for the duplicate-execution test. Two slots are required so that the redispatched
+  // execution can run user code while the orphaned original execution is still blocked.
+  private final CountingSlotSupplier<LocalActivitySlotInfo> dupSlotSupplier =
+      new CountingSlotSupplier<>(2);
+  private final CountDownLatch dupFirstStarted = new CountDownLatch(1);
+  private final CountDownLatch dupBothStarted = new CountDownLatch(2);
+  private final CountDownLatch dupRelease = new CountDownLatch(1);
+  private final AtomicInteger dupInvocations = new AtomicInteger();
+  private final AtomicBoolean dupFailOnce = new AtomicBoolean(true);
+  private final Map<Integer, String> dupThreadByInvocation = new ConcurrentHashMap<>();
+  private final Map<Integer, String> dupActivityIdByInvocation = new ConcurrentHashMap<>();
 
   private WorkerOptions workerOptions(boolean abandonEnabled) {
     // A positive allowance must not expand executor capacity when abandonment is disabled.
@@ -118,10 +142,38 @@ public class LocalActivityZombieRecoveryTest {
           .setUseTimeskipping(false)
           .build();
 
+  @Rule
+  public SDKTestWorkflowRule ruleDup =
+      SDKTestWorkflowRule.newBuilder()
+          .setWorkerOptions(
+              WorkerOptions.newBuilder()
+                  .setWorkerTuner(
+                      new CompositeTuner(
+                          new FixedSizeSlotSupplier<WorkflowSlotInfo>(10),
+                          new FixedSizeSlotSupplier<ActivitySlotInfo>(10),
+                          dupSlotSupplier,
+                          new FixedSizeSlotSupplier<NexusSlotInfo>(10)))
+                  .setLocalActivityAbandonTimedOutExecutions(true)
+                  .setLocalActivityMaxAbandonedExecutions(1)
+                  .build())
+          .setActivityImplementations(
+              new DupActivityImpl(
+                  dupFirstStarted,
+                  dupBothStarted,
+                  dupRelease,
+                  dupInvocations,
+                  dupFailOnce,
+                  dupThreadByInvocation,
+                  dupActivityIdByInvocation))
+          .setWorkflowTypes(DupWorkflowImpl.class)
+          .setUseTimeskipping(false)
+          .build();
+
   @After
   public void releaseBlockedActivities() {
     firstBlockReturn.countDown();
     secondBlockReturn.countDown();
+    dupRelease.countDown();
   }
 
   /**
@@ -279,9 +331,9 @@ public class LocalActivityZombieRecoveryTest {
   }
 
   /**
-   * Abandonment with a zero abandoned-execution allowance must not create additional executor
-   * threads: the timed-out attempt's permit is still released so a second Local Activity reserves
-   * capacity, but it cannot dispatch until the blocked thread returns and frees the executor.
+   * Abandonment with a zero abandoned-execution allowance behaves like abandonment being disabled:
+   * the timed-out attempt keeps its permit while its user code is blocked, so a second Local
+   * Activity waits for the permit in slot reservation until the blocked thread returns.
    */
   @Test(timeout = 60_000)
   public void abandonedPermitWithZeroAllowanceWaitsForPhysicalThread() throws Exception {
@@ -296,20 +348,19 @@ public class LocalActivityZombieRecoveryTest {
     } catch (WorkflowFailedException e) {
       assertTrue("expected timeout but got: " + e, hasTimeoutFailure(e));
     }
-    // Wait for the terminal timeout to abandon the permit; the workflow-side failure is observed
-    // before the synchronous releaseSlot necessarily completes.
-    long deadline = System.currentTimeMillis() + 10_000;
-    while (slotSupplier.releasedCount.get() < 1 && System.currentTimeMillis() < deadline) {
-      Thread.sleep(50);
-    }
-    assertEquals("abandoned permit must be released", 1, slotSupplier.releasedCount.get());
+    // With a zero allowance the abandonment is refused: the blocked attempt keeps its permit.
+    Thread.sleep(2_000);
+    assertEquals(
+        "no permit may be released while the allowance is exhausted",
+        0,
+        slotSupplier.releasedCount.get());
 
     WorkflowStub recovery = startWorkflow(client, taskQueue, "zero-second", "done");
     try {
       recovery.getResult(5, TimeUnit.SECONDS, String.class);
-      fail("replacement must wait for the physically blocked executor thread");
+      fail("replacement must wait for the permit still held by the blocked attempt");
     } catch (TimeoutException e) {
-      // The reserved permit cannot dispatch while the single executor thread remains blocked.
+      // The reservation cannot complete while the blocked attempt holds the only permit.
     }
     firstBlockReturn.countDown();
     assertEquals("done", recovery.getResult(30, TimeUnit.SECONDS, String.class));
@@ -333,19 +384,24 @@ public class LocalActivityZombieRecoveryTest {
         "attempts A and B must each hold and abandon their own permit",
         2,
         retryBlockInvocations.get());
-    // Wait for B's startToClose timeout to fire and abandon its permit before continuing.
+    // A's abandonment consumed the only allowance unit, so B's startToClose timeout refuses
+    // further abandonment: B keeps its permit until its user code returns.
     long deadline = System.currentTimeMillis() + 15_000;
-    while (slotSupplier.releasedCount.get() < 2 && System.currentTimeMillis() < deadline) {
+    while (slotSupplier.releasedCount.get() < 1 && System.currentTimeMillis() < deadline) {
       Thread.sleep(50);
     }
-    assertEquals(2, slotSupplier.releasedCount.get());
+    assertEquals(
+        "only attempt A's permit may be released while the allowance is exhausted",
+        1,
+        slotSupplier.releasedCount.get());
 
-    // Both N+Z threads are zombies, so attempt C cannot dispatch even though its permit is free.
+    // Attempt C cannot dispatch: attempt B still holds the only permit.
     assertFalse(
-        "attempt C must wait while both executor threads are blocked",
+        "attempt C must wait while attempt B holds the permit",
         thirdBlockStarted.await(3, TimeUnit.SECONDS));
 
-    // Late returns from stale attempts A and B must not release attempt C's permit.
+    // Late returns from stale attempts A and B must not release attempt C's permit. B's return
+    // releases its own permit, which lets C's reservation complete.
     firstBlockReturn.countDown();
     secondBlockReturn.countDown();
     assertTrue(thirdBlockStarted.await(20, TimeUnit.SECONDS));
@@ -410,6 +466,110 @@ public class LocalActivityZombieRecoveryTest {
         "a timeout that lost the completion released a permit",
         1,
         slotSupplier.releasedCount.get());
+  }
+
+  /**
+   * A workflow task that fails while a local activity is still running discards the run handler and
+   * its completion queue without cancelling the in-flight local activity. On retry, replay
+   * redispatches the same logical local activity: the second execution (E2) enters user code while
+   * the orphaned first execution (E1) is still blocked. The recorded marker must contain E2's
+   * result; E1's late result lands in the closed handler's queue and is dropped.
+   */
+  @Test(timeout = 90_000)
+  public void workflowTaskFailureCausesConcurrentDuplicateLocalActivityExecution()
+      throws Exception {
+    WorkflowClient client = ruleDup.getWorkflowClient();
+    String taskQueue = ruleDup.getTaskQueue();
+
+    try {
+      WorkflowStub workflow =
+          client.newUntypedWorkflowStub(
+              "TestWorkflow",
+              WorkflowOptions.newBuilder().setTaskQueue(taskQueue).setWorkflowId("dup-wf").build());
+      workflow.start("dup");
+
+      // E1 entered user code and blocked; the killer activity then fails the workflow task.
+      assertTrue(dupFirstStarted.await(15, TimeUnit.SECONDS));
+
+      // The retried workflow task replayed and redispatched the local activity. Both physical
+      // executions must be inside user code while the release latch is still closed.
+      assertTrue(
+          "second local activity execution did not start while the first was still blocked",
+          dupBothStarted.await(30, TimeUnit.SECONDS));
+      assertEquals("release latch must still be closed", 1, dupRelease.getCount());
+      assertEquals(2, dupInvocations.get());
+
+      // Same logical local activity, distinct physical executions.
+      assertEquals(
+          "both invocations must share the same logical activity id",
+          dupActivityIdByInvocation.get(1),
+          dupActivityIdByInvocation.get(2));
+      assertNotEquals(
+          "concurrent invocations must run on different executor threads",
+          dupThreadByInvocation.get(1),
+          dupThreadByInvocation.get(2));
+
+      dupRelease.countDown();
+      assertEquals(
+          "the redispatched execution's result must reach the workflow",
+          "block-2/kill",
+          workflow.getResult(30, TimeUnit.SECONDS, String.class));
+
+      // The workflow task failure is observable in history, and the marker for the local
+      // activity id records E2's result. Other local activity markers (LA-kill) may exist.
+      String activityId = dupActivityIdByInvocation.get(2);
+      int wftFailures = 0;
+      int blockMarkers = 0;
+      String markerResult = null;
+      GetWorkflowExecutionHistoryResponse history =
+          client
+              .getWorkflowServiceStubs()
+              .blockingStub()
+              .getWorkflowExecutionHistory(
+                  GetWorkflowExecutionHistoryRequest.newBuilder()
+                      .setNamespace(client.getOptions().getNamespace())
+                      .setExecution(WorkflowExecution.newBuilder().setWorkflowId("dup-wf").build())
+                      .build());
+      for (HistoryEvent event : history.getHistory().getEventsList()) {
+        if (EventType.EVENT_TYPE_WORKFLOW_TASK_FAILED.equals(event.getEventType())) {
+          wftFailures++;
+        }
+        if (LocalActivityMarkerUtils.hasLocalActivityStructure(event)) {
+          String markerActivityId =
+              LocalActivityMarkerUtils.getActivityId(event.getMarkerRecordedEventAttributes());
+          if (activityId.equals(markerActivityId)) {
+            blockMarkers++;
+            Payloads resultPayloads =
+                LocalActivityMarkerUtils.getResult(event.getMarkerRecordedEventAttributes());
+            markerResult =
+                DefaultDataConverter.STANDARD_INSTANCE.fromPayloads(
+                    0, java.util.Optional.of(resultPayloads), String.class, String.class);
+          }
+        }
+      }
+      assertTrue("expected at least one workflow task failure", wftFailures >= 1);
+      assertEquals(1, blockMarkers);
+      assertEquals(
+          "the recorded marker must contain the redispatched execution's result",
+          "block-2",
+          markerResult);
+
+      // Two grants for LA-block + two for LA-kill, each released exactly once.
+      long deadline = System.currentTimeMillis() + 10_000;
+      while (dupSlotSupplier.releasedCount.get() != dupSlotSupplier.reservedCount.get()
+          && System.currentTimeMillis() < deadline) {
+        Thread.sleep(50);
+      }
+      assertEquals(
+          "every reserved permit must be released exactly once",
+          dupSlotSupplier.reservedCount.get(),
+          dupSlotSupplier.releasedCount.get());
+      assertEquals(4, dupSlotSupplier.reservedCount.get());
+    } finally {
+      // Bounded activity waits already protect this, but release early so a failed assertion
+      // cannot leave blocked non-daemon executor threads behind.
+      dupRelease.countDown();
+    }
   }
 
   private WorkflowStub startWorkflow(
@@ -499,6 +659,73 @@ public class LocalActivityZombieRecoveryTest {
     }
   }
 
+  @ActivityInterface
+  public interface DupActivity {
+    @ActivityMethod
+    String block(String input);
+
+    @ActivityMethod
+    String kill(String input);
+  }
+
+  public static class DupActivityImpl implements DupActivity {
+    private final CountDownLatch firstStarted;
+    private final CountDownLatch bothStarted;
+    private final CountDownLatch release;
+    private final AtomicInteger invocations;
+    private final AtomicBoolean failOnce;
+    private final Map<Integer, String> threadByInvocation;
+    private final Map<Integer, String> activityIdByInvocation;
+
+    public DupActivityImpl(
+        CountDownLatch firstStarted,
+        CountDownLatch bothStarted,
+        CountDownLatch release,
+        AtomicInteger invocations,
+        AtomicBoolean failOnce,
+        Map<Integer, String> threadByInvocation,
+        Map<Integer, String> activityIdByInvocation) {
+      this.firstStarted = firstStarted;
+      this.bothStarted = bothStarted;
+      this.release = release;
+      this.invocations = invocations;
+      this.failOnce = failOnce;
+      this.threadByInvocation = threadByInvocation;
+      this.activityIdByInvocation = activityIdByInvocation;
+    }
+
+    @Override
+    public String block(String input) {
+      int invocation = invocations.incrementAndGet();
+      threadByInvocation.put(invocation, Thread.currentThread().getName());
+      activityIdByInvocation.put(
+          invocation, Activity.getExecutionContext().getInfo().getActivityId());
+      firstStarted.countDown();
+      bothStarted.countDown();
+      await(release);
+      return input + "-" + invocation;
+    }
+
+    @Override
+    public String kill(String input) {
+      // Fail the workflow task only after the first block execution entered user code.
+      await(firstStarted);
+      if (failOnce.compareAndSet(true, false)) {
+        throw new Error("Simulated local activity processing failure");
+      }
+      return input;
+    }
+
+    private void await(CountDownLatch latch) {
+      try {
+        // Bounded so the test can never leave a blocked activity behind on failure.
+        latch.await(30, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
   @WorkflowInterface
   public interface TestWorkflow {
     @WorkflowMethod
@@ -533,6 +760,26 @@ public class LocalActivityZombieRecoveryTest {
       }
       TestActivity activity = Workflow.newLocalActivityStub(TestActivity.class, options.build());
       return activity.execute(input.startsWith("tout-") ? input.substring(5) : input);
+    }
+  }
+
+  /**
+   * Schedules two local activities in parallel. {@code block} runs the blocking activity whose
+   * execution is orphaned by a workflow task failure; {@code kill} produces that failure.
+   */
+  public static class DupWorkflowImpl implements TestWorkflow {
+    @Override
+    public String testWorkflow(String input) {
+      DupActivity activities =
+          Workflow.newLocalActivityStub(
+              DupActivity.class,
+              LocalActivityOptions.newBuilder()
+                  .setStartToCloseTimeout(Duration.ofSeconds(30))
+                  .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(1).build())
+                  .build());
+      Promise<String> block = Async.function(() -> activities.block("block"));
+      Promise<String> kill = Async.function(() -> activities.kill("kill"));
+      return block.get() + "/" + kill.get();
     }
   }
 }
