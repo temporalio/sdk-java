@@ -36,7 +36,8 @@ final class PollTaskExecutor<T> implements ShutdownableTaskExecutor<T> {
       @Nonnull PollerOptions pollerOptions,
       int threadPoolMax,
       boolean useVirtualThreads,
-      @Nonnull PrefixedMdc mdc) {
+      @Nonnull PrefixedMdc mdc,
+      @Nonnull RejectedExecutionHandler rejectedExecutionHandler) {
     this.namespace = Objects.requireNonNull(namespace);
     this.taskQueue = Objects.requireNonNull(taskQueue);
     this.identity = Objects.requireNonNull(identity);
@@ -68,7 +69,8 @@ final class PollTaskExecutor<T> implements ShutdownableTaskExecutor<T> {
       threadPoolTaskExecutor.setThreadFactory(
           new ExecutorThreadFactory(
               this.pollThreadNamePrefix, pollerOptions.getUncaughtExceptionHandler()));
-      threadPoolTaskExecutor.setRejectedExecutionHandler(new BlockCallerPolicy());
+      threadPoolTaskExecutor.setRejectedExecutionHandler(
+          Objects.requireNonNull(rejectedExecutionHandler));
       this.taskExecutor = threadPoolTaskExecutor;
     }
   }

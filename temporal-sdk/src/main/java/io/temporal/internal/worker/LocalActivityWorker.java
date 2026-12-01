@@ -729,6 +729,42 @@ final class LocalActivityWorker implements Startable, Shutdownable {
     return abandonedRunningExecutions.get();
   }
 
+  /**
+   * Rejection policy for the Local Activity attempt executor. Offers the task to the executor's
+   * {@link SynchronousQueue} with a bounded deadline: the common rejection case is a
+   * microsecond-scale window between a worker releasing its slot permit and that worker returning
+   * to {@code take()}, which a plain {@code AbortPolicy} would turn into a spurious workflow task
+   * failure. Once the deadline elapses a {@link RejectedExecutionException} is thrown so the caller
+   * — the single dispatch-queue thread — fails the attempt through the queue's error handling
+   * instead of blocking indefinitely.
+   */
+  private static class BoundedOfferPolicy implements RejectedExecutionHandler {
+    private static final long OFFER_TIMEOUT_MS = 5_000;
+
+    @Override
+    public void rejectedExecution(Runnable r, ThreadPoolExecutor executor) {
+      if (executor.isShutdown()) {
+        throw new RejectedExecutionException(
+            "Local activity executor already shutdown, cannot dispatch local activity task");
+      }
+      try {
+        // Re-checking shutdown immediately before the offer narrows the check-then-submit window.
+        // Once the executor is shut down no worker can be blocked in take() — SynchronousQueue
+        // offers only succeed against a live waiter — so a task cannot be handed off after
+        // shutdown; the offer just times out into RejectedExecutionException instead.
+        if (executor.isShutdown()
+            || !executor.getQueue().offer(r, OFFER_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+          throw new RejectedExecutionException(
+              "Local activity executor saturated, cannot dispatch local activity task");
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new RejectedExecutionException(
+            "Interrupted while waiting for local activity executor capacity", e);
+      }
+    }
+  }
+
   /** Used to perform both scheduleToStart and scheduleToClose timeouts. */
   private class FinalTimeoutHandler implements Runnable {
     private final LocalActivityExecutionContext executionContext;
@@ -850,7 +886,14 @@ final class LocalActivityWorker implements Startable, Shutdownable {
               pollerOptions,
               threadPoolMax,
               options.isUsingVirtualThreads(),
-              options.getLoggerMdc());
+              options.getLoggerMdc(),
+              // Local Activities are dispatched from the single LocalActivitySlotSupplierQueue
+              // thread, which must never block unboundedly waiting for executor capacity: that
+              // would stall dispatch of every queued Local Activity. A bounded offer covers the
+              // brief handoff window between a worker releasing its permit and that worker
+              // returning to take(); genuine saturation fails the attempt fast through the
+              // queue's existing error-handling path.
+              new BoundedOfferPolicy());
 
       this.workerMetricsScope.counter(MetricsType.WORKER_START_COUNTER).inc(1);
       this.slotQueue.start();

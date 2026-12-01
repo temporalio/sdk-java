@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -102,14 +103,24 @@ public class LocalActivityAttemptAbandonmentTest {
 
   private LocalActivityWorker newWorker(
       ActivityTaskHandler handler, PrefixedMdc mdc, int maxAbandoned) {
+    return newWorker(handler, mdc, maxAbandoned, slotSupplier, PollerOptions.newBuilder().build());
+  }
+
+  private LocalActivityWorker newWorker(
+      ActivityTaskHandler handler,
+      PrefixedMdc mdc,
+      int maxAbandoned,
+      CountingSlotSupplier<LocalActivitySlotInfo> supplier,
+      PollerOptions pollerOptions) {
     SingleWorkerOptions options =
         SingleWorkerOptions.newBuilder()
             .setIdentity("test-worker")
             .setLoggerMdc(mdc)
+            .setPollerOptions(pollerOptions)
             .setLocalActivityAbandonTimedOutExecutions(true)
             .setLocalActivityMaxAbandonedExecutions(maxAbandoned)
             .build();
-    return new LocalActivityWorker("ns", "tq", options, handler, slotSupplier);
+    return new LocalActivityWorker("ns", "tq", options, handler, supplier);
   }
 
   private static ExecuteLocalActivityParameters params(
@@ -281,6 +292,119 @@ public class LocalActivityAttemptAbandonmentTest {
       handler.userCodeRelease.countDown();
       await(() -> handler.invocations.get() == 2, 15);
       await(() -> !results.isEmpty(), 10);
+      assertEquals(2, slotSupplier.reservedCount.get());
+      assertEquals(2, slotSupplier.releasedCount.get());
+    } finally {
+      handler.userCodeRelease.countDown();
+      worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
+    }
+  }
+
+  /**
+   * When the attempt executor is saturated the rejection must not block the
+   * LocalActivitySlotSupplierQueue thread: the rejected attempt fails through {@code
+   * processingFailed}, its permit is released exactly once, and the queue keeps processing the next
+   * requests.
+   */
+  @Test(timeout = 60_000)
+  public void saturatedExecutorRejectsWithoutBlockingQueueThread() throws Exception {
+    RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
+    handler.blockFirstInvocation.set(true);
+    // Two available permits but only one executor thread in the caller-supplied override
+    // executor, whose AbortPolicy rejects the second submission immediately. This exercises the
+    // queue's rejection cleanup path; the production BoundedOfferPolicy covers the microsecond
+    // worker-return window and is verified separately by boundedOfferCoversWorkerReturnHandoff.
+    CountingSlotSupplier<LocalActivitySlotInfo> twoSlots = new CountingSlotSupplier<>(2);
+    ThreadPoolExecutor saturated =
+        new ThreadPoolExecutor(
+            0,
+            1,
+            // A positive keep-alive keeps the worker waiting in take() after its task finishes:
+            // with zero keep-alive the worker can exit before workerCount is decremented, which
+            // would make even post-release submissions flaky.
+            60,
+            TimeUnit.SECONDS,
+            new java.util.concurrent.SynchronousQueue<>(),
+            new ThreadPoolExecutor.AbortPolicy());
+    PollerOptions pollerOptions =
+        PollerOptions.newBuilder().setPollerTaskExecutorOverride(saturated).build();
+    LocalActivityWorker worker =
+        newWorker(handler, new PrefixedMdc(null), 0, twoSlots, pollerOptions);
+    assertTrue(worker.start());
+    try {
+      List<LocalActivityResult> results1 = new CopyOnWriteArrayList<>();
+      List<LocalActivityResult> results2 = new CopyOnWriteArrayList<>();
+      List<LocalActivityResult> results3 = new CopyOnWriteArrayList<>();
+      LocalActivityDispatcher scheduler = worker.getLocalActivityScheduler();
+      assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results1::add, null));
+      // Occupy the only worker thread.
+      assertTrue(handler.userCodeEntered.await(10, TimeUnit.SECONDS));
+
+      // Second execution reserves a permit and is then rejected: it must fail fast through
+      // processingFailed and release its permit exactly once.
+      assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results2::add, null));
+      await(() -> !results2.isEmpty(), 10);
+      assertNotNull(results2.get(0).getProcessingError());
+      await(() -> twoSlots.releasedCount.get() == 1, 10);
+      assertEquals(2, twoSlots.reservedCount.get());
+      assertEquals(1, handler.invocations.get());
+
+      // The queue thread kept running: a third execution goes through the same fast-failure
+      // path while the worker is still busy.
+      assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results3::add, null));
+      await(() -> !results3.isEmpty(), 10);
+      assertNotNull("result3 was " + results3, results3.get(0).getProcessingError());
+      await(() -> twoSlots.releasedCount.get() == 2, 10);
+      assertEquals(3, twoSlots.reservedCount.get());
+      assertEquals(1, handler.invocations.get());
+
+      // After the worker frees, a new execution is processed normally.
+      handler.userCodeRelease.countDown();
+      List<LocalActivityResult> results4 = new CopyOnWriteArrayList<>();
+      assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results4::add, null));
+      await(() -> !results4.isEmpty(), 10);
+      assertNotNull(results4.get(0).getExecutionCompleted());
+    } finally {
+      handler.userCodeRelease.countDown();
+      worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
+      saturated.shutdownNow();
+    }
+  }
+
+  /**
+   * The production executor (no caller-supplied override) uses {@code BoundedOfferPolicy}: a task
+   * submitted while the single worker is between releasing its slot permit and returning to {@code
+   * take()} must be handed off once the worker becomes available, not rejected into {@code
+   * processingFailed}.
+   */
+  @Test(timeout = 60_000)
+  public void boundedOfferCoversWorkerReturnHandoff() throws Exception {
+    RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
+    handler.blockFirstInvocation.set(true);
+    // Production executor: one permit, zero abandonment allowance, so threadPoolMax is one.
+    LocalActivityWorker worker = newWorker(handler, new PrefixedMdc(null), 0);
+    assertTrue(worker.start());
+    try {
+      List<LocalActivityResult> results1 = new CopyOnWriteArrayList<>();
+      List<LocalActivityResult> results2 = new CopyOnWriteArrayList<>();
+      LocalActivityDispatcher scheduler = worker.getLocalActivityScheduler();
+      assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results1::add, null));
+      assertTrue(handler.userCodeEntered.await(10, TimeUnit.SECONDS));
+
+      // Queue the second execution now, while the worker still holds its permit: the queue
+      // thread will grant and submit it at the exact moment the worker's finally releases the
+      // permit, which is before the worker has returned to take().
+      assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results2::add, null));
+
+      // Releasing the first attempt makes its permit free while the worker finishes its
+      // finally: the bounded offer must cover the handoff and the task must complete normally.
+      handler.userCodeRelease.countDown();
+      await(() -> handler.invocations.get() == 2, 15);
+      await(() -> !results2.isEmpty(), 10);
+      assertNotNull(
+          "handoff through BoundedOfferPolicy must complete, not fail the attempt",
+          results2.get(0).getExecutionCompleted());
+      assertNull(results2.get(0).getProcessingError());
       assertEquals(2, slotSupplier.reservedCount.get());
       assertEquals(2, slotSupplier.releasedCount.get());
     } finally {
