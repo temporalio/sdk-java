@@ -23,7 +23,9 @@ to docs, or any other relevant information.
 - Experimental `WorkerOptions` for bounded recovery from Local Activity executor exhaustion
   (issue #2823). `setLocalActivityAbandonTimedOutExecutions` releases the executor slot permit of a
   Local Activity that reaches a terminal StartToClose or ScheduleToClose timeout while its user
-  code is still running, allowing other Local Activities to use that capacity.
+  code is still running, allowing other Local Activities to use that capacity. This behaviour is
+  **enabled by default** so that a timed-out attempt that never returns cannot permanently starve
+  the Local Activity executor; pass `false` to restore the previous permit-retention semantics.
   `setLocalActivityMaxAbandonedExecutions` bounds the number of additional executor threads
   allowed for such abandoned executions. Abandoned user code is not interrupted and keeps running;
   a retry may overlap with it.
