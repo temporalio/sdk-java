@@ -27,6 +27,7 @@ import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
 import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.WorkflowReplayer;
@@ -60,8 +61,30 @@ public class SystemSignalWithStartIntegrationTest {
   private final boolean externalStorageEnabled;
   private final boolean batchCodecEnabled;
   private final TestStorageDriver storageDriver = TestStorageDriver.named("signal-with-start");
+  private final Map<String, StorageDriverWorkflowInfo> routedTargets =
+      new java.util.concurrent.ConcurrentHashMap<>();
   private final ExternalStorage storage =
-      ExternalStorage.newBuilder().setDriver(storageDriver).setPayloadSizeThreshold(0).build();
+      ExternalStorage.newBuilder()
+          .setDriver(storageDriver)
+          .setDriverSelector(
+              (context, payload) -> {
+                if (context.getTarget() instanceof StorageDriverWorkflowInfo) {
+                  StorageDriverWorkflowInfo target =
+                      (StorageDriverWorkflowInfo) context.getTarget();
+                  if ("SystemSignalTarget".equals(target.getType()) && target.getRunId() == null) {
+                    assertEquals(context.getNamespace(), target.getNamespace());
+                    if (payload.containsMetadata(DestinationCodec.KEY)) {
+                      assertEquals(
+                          target.getNamespace() + "/" + target.getId(),
+                          payload.getMetadataOrThrow(DestinationCodec.KEY).toStringUtf8());
+                    }
+                    routedTargets.put(target.getId(), target);
+                  }
+                }
+                return storageDriver;
+              })
+          .setPayloadSizeThreshold(0)
+          .build();
 
   @Rule public final SDKTestWorkflowRule rule;
 
@@ -164,6 +187,7 @@ public class SystemSignalWithStartIntegrationTest {
         "start:first:second",
         rule.getWorkflowClient().newUntypedWorkflowStub(target).getResult(String.class));
     assertStorageUsed();
+    if (externalStorageEnabled) assertTrue(routedTargets.containsKey(target));
     String callerId =
         io.temporal.client.WorkflowStub.fromTyped(caller).getExecution().getWorkflowId();
     WorkflowReplayer.replayWorkflowExecution(rule.getExecutionHistory(callerId), rule.getWorker());
@@ -175,6 +199,7 @@ public class SystemSignalWithStartIntegrationTest {
       throws Exception {
     ConcurrentCaller caller = rule.newWorkflowStubTimeoutOptions(ConcurrentCaller.class);
     List<String> targets = caller.run();
+    if (externalStorageEnabled) assertTrue(routedTargets.keySet().containsAll(targets));
     for (String target : targets) {
       assertEquals(
           "start:first:second",
