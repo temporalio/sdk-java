@@ -2,12 +2,14 @@ package io.temporal.spring.boot.autoconfigure.template;
 
 import io.opentracing.Tracer;
 import io.temporal.client.ActivityClientOptions;
+import io.temporal.client.NexusClientOptions;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowClientPlugin;
 import io.temporal.client.schedules.ScheduleClientOptions;
 import io.temporal.client.schedules.ScheduleClientPlugin;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.interceptors.ActivityClientInterceptor;
+import io.temporal.common.interceptors.NexusClientInterceptor;
 import io.temporal.common.interceptors.ScheduleClientInterceptor;
 import io.temporal.common.interceptors.WorkerInterceptor;
 import io.temporal.common.interceptors.WorkflowClientInterceptor;
@@ -47,6 +49,9 @@ public class NamespaceTemplate {
   private final @Nullable List<ActivityClientInterceptor> activityClientInterceptors;
   private final @Nullable List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>>
       activityCustomizers;
+  private final @Nullable List<NexusClientInterceptor> nexusClientInterceptors;
+  private final @Nullable List<TemporalOptionsCustomizer<NexusClientOptions.Builder>>
+      nexusClientCustomizers;
 
   private ClientTemplate clientTemplate;
   private WorkersTemplate workersTemplate;
@@ -72,8 +77,10 @@ public class NamespaceTemplate {
       @Nullable List<ScheduleClientPlugin> scheduleClientPlugins,
       @Nullable List<WorkerPlugin> workerPlugins,
       @Nullable List<ActivityClientInterceptor> activityClientInterceptors,
+      @Nullable List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers,
+      @Nullable List<NexusClientInterceptor> nexusClientInterceptors,
       @Nullable
-          List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizers) {
+          List<TemporalOptionsCustomizer<NexusClientOptions.Builder>> nexusClientCustomizers) {
     this.namespaceProperties = namespaceProperties;
     this.workflowServiceStubs = workflowServiceStubs;
     this.dataConverter = dataConverter;
@@ -93,6 +100,8 @@ public class NamespaceTemplate {
     this.workerPlugins = workerPlugins;
     this.activityClientInterceptors = activityClientInterceptors;
     this.activityCustomizers = activityCustomizers;
+    this.nexusClientInterceptors = nexusClientInterceptors;
+    this.nexusClientCustomizers = nexusClientCustomizers;
   }
 
   public ClientTemplate getClientTemplate() {
@@ -111,7 +120,9 @@ public class NamespaceTemplate {
               workflowClientPlugins,
               scheduleClientPlugins,
               activityClientInterceptors,
-              activityCustomizers);
+              activityCustomizers,
+              nexusClientInterceptors,
+              nexusClientCustomizers);
     }
     return clientTemplate;
   }
