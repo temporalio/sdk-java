@@ -20,6 +20,7 @@ import io.temporal.internal.client.ActivityClientHelper;
 import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.OptionsUtils;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.context.SerializationContext;
@@ -92,7 +93,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
       return request;
     }
     Message.Builder builder = request.toBuilder();
-    externalStorage.store(
+    ExternalStorageOperations.store(
+        externalStorage,
         builder,
         storageTarget,
         null,

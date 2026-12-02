@@ -37,6 +37,7 @@ import io.temporal.internal.nexus.InternalNexusOperationContext;
 import io.temporal.internal.nexus.NexusOperationMetadata;
 import io.temporal.internal.nexus.OperationTokenUtil;
 import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.worker.WorkerVersioningProtoUtils;
 import io.temporal.payload.codec.PayloadCodec;
@@ -162,7 +163,8 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
     if (externalStorage == null || header.getFieldsCount() == 0) {
       return;
     }
-    externalStorage.store(
+    ExternalStorageOperations.store(
+        externalStorage,
         header,
         new StorageDriverWorkflowInfo(
             namespace,

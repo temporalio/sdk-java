@@ -31,6 +31,7 @@ import io.temporal.internal.common.ProtoConverters;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.common.RetryOptionsUtils;
 import io.temporal.internal.common.SearchAttributesUtil;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.WorkflowSerializationContext;
@@ -555,7 +556,8 @@ public class ScheduleProtoUtil {
             (key, value) ->
                 (value.equals(described.get(key)) ? unchanged : toStore).putFields(key, value));
     if (toStore.getFieldsCount() > 0) {
-      externalStorage.store(toStore, storageTarget, null, codec, CancellationToken.none());
+      ExternalStorageOperations.store(
+          externalStorage, toStore, storageTarget, null, codec, CancellationToken.none());
     }
     return toStore.putAllFields(unchanged.getFieldsMap()).build();
   }
