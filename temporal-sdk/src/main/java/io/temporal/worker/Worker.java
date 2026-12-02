@@ -27,7 +27,6 @@ import io.temporal.failure.TemporalFailure;
 import io.temporal.internal.client.WorkflowClientInternal;
 import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
-import io.temporal.internal.payload.storage.PayloadCacheMetrics;
 import io.temporal.internal.sync.WorkflowInternal;
 import io.temporal.internal.sync.WorkflowThreadExecutor;
 import io.temporal.internal.worker.*;
@@ -159,7 +158,8 @@ public final class Worker {
             : ExternalStorageRunner.create(
                 clientOptions.getExternalStorage(),
                 namespace,
-                PayloadCacheMetrics.wrap(clientOptions.getPayloadCache(), taggedScope));
+                clientOptions.getPayloadCache(),
+                taggedScope);
 
     // Poller types the user left at their default are auto-enrolled into poller autoscaling at
     // start() when the namespace advertises the PollerAutoscalingAutoEnroll capability. Eligibility

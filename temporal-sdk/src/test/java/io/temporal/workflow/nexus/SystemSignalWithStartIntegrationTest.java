@@ -3,6 +3,7 @@ package io.temporal.workflow.nexus;
 import static org.junit.Assert.*;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.enums.v1.WorkflowIdConflictPolicy;
@@ -242,7 +243,8 @@ public class SystemSignalWithStartIntegrationTest {
               destinationStorage(request.getWorkflowId()).getName(), reference.getDriverName());
         }
         request =
-            ExternalStorageRunner.create(storage, request.getNamespace(), PayloadCache.disabled())
+            ExternalStorageRunner.create(
+                    storage, request.getNamespace(), PayloadCache.disabled(), new NoopScope())
                 .retrieve(request, CancellationToken.none());
         embedded = embeddedPayloads(request);
       }

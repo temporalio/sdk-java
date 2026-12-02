@@ -364,7 +364,8 @@ public class NexusWorkerTest {
     return ExternalStorageRunner.create(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
         "default",
-        PayloadCache.disabled());
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   private static DataConverter codecConverter(ReferenceFailingCodec codec) {
@@ -824,7 +825,8 @@ public class NexusWorkerTest {
               : ExternalStorageRunner.create(
                   ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
                   "default",
-                  PayloadCache.disabled()),
+                  PayloadCache.disabled(),
+                  new NoopScope()),
           DefaultDataConverter.newDefaultInstance(),
           inboundPayload,
           metricsScope,

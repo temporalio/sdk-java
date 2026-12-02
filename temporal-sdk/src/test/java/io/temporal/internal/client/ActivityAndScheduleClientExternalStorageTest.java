@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.common.v1.WorkflowType;
@@ -98,7 +99,8 @@ public class ActivityAndScheduleClientExternalStorageTest {
             NAMESPACE,
             "identity",
             CONVERTER,
-            ExternalStorageRunner.create(storage(driver), NAMESPACE, PayloadCache.disabled()))
+            ExternalStorageRunner.create(
+                storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope()))
         .startActivity(
             new StartActivityInput(
                 "MyActivityType",
@@ -131,7 +133,9 @@ public class ActivityAndScheduleClientExternalStorageTest {
         ArgumentCaptor.forClass(CreateScheduleRequest.class);
 
     scheduleInvoker(
-            rpc, ExternalStorageRunner.create(storage(driver), NAMESPACE, PayloadCache.disabled()))
+            rpc,
+            ExternalStorageRunner.create(
+                storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope()))
         .createSchedule(
             new CreateScheduleInput(
                 "sched-1",
@@ -173,7 +177,8 @@ public class ActivityAndScheduleClientExternalStorageTest {
   public void scheduleDescribeResolvesReferencesWhenStorageIsConfigured() {
     InMemoryDriver driver = new InMemoryDriver();
     ExternalStorageRunner runner =
-        ExternalStorageRunner.create(storage(driver), NAMESPACE, PayloadCache.disabled());
+        ExternalStorageRunner.create(
+            storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     GenericWorkflowClient rpc = mock(GenericWorkflowClient.class);
     when(rpc.describeSchedule(any())).thenReturn(describeResponseWithReferences(runner));
 
@@ -192,7 +197,7 @@ public class ActivityAndScheduleClientExternalStorageTest {
   public void scheduleDescribeRejectsReferencesWhenStorageIsNotConfigured() {
     ExternalStorageRunner runner =
         ExternalStorageRunner.create(
-            storage(new InMemoryDriver()), NAMESPACE, PayloadCache.disabled());
+            storage(new InMemoryDriver()), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     GenericWorkflowClient rpc = mock(GenericWorkflowClient.class);
     when(rpc.describeSchedule(any())).thenReturn(describeResponseWithReferences(runner));
 
@@ -214,7 +219,8 @@ public class ActivityAndScheduleClientExternalStorageTest {
   public void scheduleUpdateSendsUnchangedPayloadsBackWithoutStoringThemAgain() {
     InMemoryDriver driver = new InMemoryDriver();
     ExternalStorageRunner runner =
-        ExternalStorageRunner.create(storage(driver), NAMESPACE, PayloadCache.disabled());
+        ExternalStorageRunner.create(
+            storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     Payloads stored = storedActionPayloads(runner);
 
     NewWorkflowExecutionInfo sent =
@@ -232,7 +238,8 @@ public class ActivityAndScheduleClientExternalStorageTest {
   public void scheduleUpdateStoresOnlyThePayloadsThatChanged() {
     InMemoryDriver driver = new InMemoryDriver();
     ExternalStorageRunner runner =
-        ExternalStorageRunner.create(storage(driver), NAMESPACE, PayloadCache.disabled());
+        ExternalStorageRunner.create(
+            storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     Payloads stored = storedActionPayloads(runner);
 
     NewWorkflowExecutionInfo sent =

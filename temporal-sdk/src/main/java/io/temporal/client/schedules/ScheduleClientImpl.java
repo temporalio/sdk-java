@@ -96,7 +96,8 @@ final class ScheduleClientImpl implements ScheduleClient {
                 : ExternalStorageRunner.create(
                     options.getExternalStorage(),
                     options.getNamespace(),
-                    options.getPayloadCache()));
+                    options.getPayloadCache(),
+                    metricsScope));
   }
 
   private static ScheduleClientPlugin[] extractScheduleClientPlugins(

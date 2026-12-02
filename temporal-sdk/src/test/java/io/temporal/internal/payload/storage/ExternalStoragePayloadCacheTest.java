@@ -6,6 +6,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.common.CancellationToken;
 import io.temporal.payload.storage.ExternalStorage;
@@ -153,7 +154,8 @@ public class ExternalStoragePayloadCacheTest {
     return ExternalStoragePayloadTransformer.fromOptions(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
         "default",
-        cache);
+        cache,
+        new NoopScope());
   }
 
   private static List<Payload> store(

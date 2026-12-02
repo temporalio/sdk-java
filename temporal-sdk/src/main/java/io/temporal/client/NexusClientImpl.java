@@ -55,7 +55,11 @@ public class NexusClientImpl implements NexusClient {
                     ExternalStorageRunner.create(
                         clientOptions.getExternalStorage(),
                         clientOptions.getNamespace(),
-                        clientOptions.getPayloadCache())));
+                        clientOptions.getPayloadCache(),
+                        workflowServiceStubs
+                            .getOptions()
+                            .getMetricsScope()
+                            .tagged(MetricsTag.defaultTags(clientOptions.getNamespace())))));
     workflowServiceStubs =
         new NamespaceInjectWorkflowServiceStubs(workflowServiceStubs, options.getNamespace());
     this.workflowServiceStubs = workflowServiceStubs;

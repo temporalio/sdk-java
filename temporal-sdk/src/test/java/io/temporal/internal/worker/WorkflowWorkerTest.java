@@ -1034,7 +1034,8 @@ public class WorkflowWorkerTest {
                                 .setPayloadSizeThreshold(0)
                                 .build(),
                             "default",
-                            PayloadCache.disabled()))
+                            PayloadCache.disabled(),
+                            new NoopScope()))
                 .setStorageCancellation(storageCancellation)
                 .build(),
             runLockManager,
@@ -1147,7 +1148,8 @@ public class WorkflowWorkerTest {
                               .setPayloadSizeThreshold(0)
                               .build(),
                           "default",
-                          PayloadCache.disabled()))
+                          PayloadCache.disabled(),
+                          new NoopScope()))
                   .setStorageCancellation(storageCancellation.token())
                   .build(),
               runLockManager,

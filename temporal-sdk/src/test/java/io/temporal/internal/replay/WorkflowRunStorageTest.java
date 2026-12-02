@@ -12,6 +12,7 @@ import com.google.protobuf.Any;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.FailWorkflowExecutionCommandAttributes;
@@ -98,7 +99,8 @@ public class WorkflowRunStorageTest {
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
           NAMESPACE,
-          PayloadCache.disabled());
+          PayloadCache.disabled(),
+          new NoopScope());
   private final SingleWorkerOptions options = options(true);
 
   @Test
@@ -627,7 +629,8 @@ public class WorkflowRunStorageTest {
                     ExternalStorageRunner.create(
                         ExternalStorage.newBuilder().setDriver(driver).build(),
                         NAMESPACE,
-                        PayloadCache.disabled()))
+                        PayloadCache.disabled(),
+                        new NoopScope()))
                 .build());
     PollWorkflowTaskQueueResponse.Builder task =
         task(
@@ -740,7 +743,8 @@ public class WorkflowRunStorageTest {
             ExternalStorageRunner.create(
                 (encodeReferences ? storage : plainReferences(storage)).build(),
                 NAMESPACE,
-                PayloadCache.disabled()))
+                PayloadCache.disabled(),
+                new NoopScope()))
         .build();
   }
 

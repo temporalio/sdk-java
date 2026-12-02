@@ -815,7 +815,8 @@ public class HeartbeatContextImplTest {
         ExternalStorageRunner.create(
             (encodeReferences ? storage : plainReferences(storage)).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     return new HeartbeatContextImpl(
         service,
         "test-namespace",

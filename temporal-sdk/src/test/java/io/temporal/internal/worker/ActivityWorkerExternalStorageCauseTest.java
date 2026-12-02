@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import com.uber.m3.tally.RootScopeBuilder;
 import com.uber.m3.tally.Scope;
 import com.uber.m3.util.ImmutableMap;
@@ -69,13 +70,15 @@ public class ActivityWorkerExternalStorageCauseTest {
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
           "default",
-          PayloadCache.disabled());
+          PayloadCache.disabled(),
+          new NoopScope());
   private final ReferenceFailingCodec codec = new ReferenceFailingCodec();
   private final ExternalStorageRunner encodingStorage =
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
           "default",
-          PayloadCache.disabled());
+          PayloadCache.disabled(),
+          new NoopScope());
   private final DataConverter codecConverter =
       new CodecDataConverter(
           DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));

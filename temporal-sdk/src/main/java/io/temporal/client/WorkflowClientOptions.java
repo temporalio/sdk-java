@@ -113,8 +113,7 @@ public final class WorkflowClientOptions {
      * Payload cache for this client. External storage is its only current user.
      *
      * <p>Workers built from this client share this cache and report its metrics for their own task
-     * handling. Calls made through this client report no cache metrics. That includes calls made
-     * from Activities and Nexus handlers through the client they are given.
+     * handling.
      *
      * <p>Pass {@link PayloadCache#disabled()} to turn caching off explicitly. Defaults to off.
      */
