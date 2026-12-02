@@ -47,12 +47,17 @@ to docs, or any other relevant information.
   supported.
 - **Experimental**: Worker heartbeats now report the types of the external storage drivers configured
   on the worker's client, listing each type once.
-- **Experimental**: External storage in clients, activity workers, and Nexus workers can now read references that
-  were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
+- **Experimental**: Worker heartbeats now report optional plugin versions. Set a version with
+  `SimplePlugin.Builder.setVersion` or override `WorkerPlugin.getVersion`. When multiple plugins
+  share a name, the first registration is reported (client plugins before worker factory plugins).
 - Added the experimental `temporal-aws-secrets-manager` module, a `temporal-envconfig` extension that loads the client
   API key and mTLS material from AWS Secrets Manager secret IDs.
 - `temporal-aws-lambda` now loads Temporal client credentials from AWS Secrets Manager when secret IDs are configured
   with `TEMPORAL_EXT_AWS_SECRETS_MANAGER_*` environment variables or in the TOML config.
+- Spring Boot now auto-configures `ActivityClient` for root and non-root namespaces, with namespace-specific
+  data converters, options customization, and root activity client interceptor registration.
+- **Experimental**: External storage in clients, activity workers, and Nexus workers can now read references that
+  were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
@@ -68,6 +73,8 @@ to docs, or any other relevant information.
   credentials set through `setHeaders` no longer appear in logs.
 - The JavaDoc of `WorkflowClient.startUpdate` and `WorkflowClient.startUpdateWithStart` no longer describes these calls
   as asynchronous.
+- The Javadoc for `Workflow.randomUUID()` now explains that UUIDs are reproduced during replay
+  but change for calls after a workflow reset point (#3238).
 - Client request metrics (`temporal_long_request_latency` etc.) now always carry the `update_name` tag (default
   `none`), fixing Prometheus tag-key conflicts when Workflow Updates are used (#3210).
 
