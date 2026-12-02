@@ -344,7 +344,7 @@ tasks.named('check') {
 // Use -PnexgenBinary=/path/to/nexgen to test an unreleased generator.
 def nexusGeneratedDir = layout.buildDirectory.dir('generated/nexus/workflow').get().asFile
 def nexusCheckedInDir = file('src/main/generated/io/temporal/workflow')
-def nexgenVersion = '0.2.12'
+def nexgenVersion = '0.2.14'
 tasks.register('generateNexusSystemApi', Exec) {
     dependsOn ':temporal-serviceclient:generateProto'
     def binary = providers.gradleProperty('nexgenBinary').orElse('nexgen')
@@ -365,7 +365,8 @@ tasks.register('generateNexusSystemApi', Exec) {
             invocation.commandLine(binary.get(), '--version')
             invocation.standardOutput = versionOutput
         }
-        if (versionOutput.toString('UTF-8').trim() != "nexgen ${nexgenVersion}") {
+        if (!providers.gradleProperty('nexgenBinary').isPresent()
+            && versionOutput.toString('UTF-8').trim() != "nexgen ${nexgenVersion}") {
             throw new GradleException("System Nexus regeneration requires nexgen ${nexgenVersion} with the advanced feature.")
         }
         delete nexusGeneratedDir

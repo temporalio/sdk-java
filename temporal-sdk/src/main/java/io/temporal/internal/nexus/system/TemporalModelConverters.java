@@ -103,6 +103,14 @@ public final class TemporalModelConverters {
     return new WorkflowSerializationContext(request.getNamespace(), request.getWorkflowId());
   }
 
+  /** Identifies the destination without decoding embedded workflow arguments. */
+  public static io.temporal.payload.storage.StorageDriverWorkflowInfo
+      signalWithStartWorkflowStorageTarget(
+          io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest request) {
+    return new io.temporal.payload.storage.StorageDriverWorkflowInfo(
+        request.getNamespace(), request.getWorkflowId(), null, request.getWorkflowType().getName());
+  }
+
   public static RuntimeException failureFromProto(
       DataConverter converter, io.temporal.api.failure.v1.Failure value) {
     return converter.failureToException(value);

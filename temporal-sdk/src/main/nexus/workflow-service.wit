@@ -162,6 +162,7 @@ interface workflow-service {
   /// @nexus.operation name="SignalWithStartWorkflowExecution"
   /// @nexus.serialization-context java="signalWithStartWorkflowSerializationContext" python="signal_with_start_workflow_serialization_context" typescript="signalWithStartWorkflowSerializationContext" dotnet="WorkflowServiceSerializationContexts.SignalWithStartWorkflow" go="SignalWithStartWorkflowSerializationContext"
   /// @nexus.context-propagation go="request.headers" java="request.headers"
+  /// @nexus.storage-target java="signalWithStartWorkflowStorageTarget"
   /// @nexus.experimental
   signal-with-start-workflow: func(
     request: signal-with-start-workflow-request,
