@@ -66,9 +66,6 @@ class AutoConfigurationUtils {
       for (Entry<String, DataConverter> dataConverterEntry : dataConverters.entrySet()) {
         String beanName = dataConverterEntry.getKey();
         DataConverter dataConverter = dataConverterEntry.getValue();
-        if (beanName.equals("mainDataConverter")) {
-          continue;
-        }
         // Indicate its non-root namespace data converter, skip it
         if (nonRootBeanNames.contains(beanName)) {
           continue;

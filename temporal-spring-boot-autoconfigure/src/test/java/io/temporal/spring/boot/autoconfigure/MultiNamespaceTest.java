@@ -4,6 +4,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import io.temporal.client.WorkflowClient;
+import io.temporal.common.converter.DataConverter;
+import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.spring.boot.TemporalOptionsCustomizer;
 import io.temporal.worker.WorkflowImplementationOptions;
 import io.temporal.worker.WorkflowImplementationOptions.Builder;
@@ -63,8 +66,29 @@ public class MultiNamespaceTest {
     Assertions.assertTrue(beanNames.contains("namespace2" + bindingCustomizerName));
   }
 
+  @Test
+  public void usesNamedDataConvertersForRootAndAliasedNamespace() {
+    WorkflowClient root =
+        applicationContext.getBean("temporalWorkflowClient", WorkflowClient.class);
+    WorkflowClient ns1 = applicationContext.getBean("ns1WorkflowClient", WorkflowClient.class);
+    Assertions.assertSame(
+        applicationContext.getBean("mainDataConverter"), root.getOptions().getDataConverter());
+    Assertions.assertSame(
+        applicationContext.getBean("ns1DataConverter"), ns1.getOptions().getDataConverter());
+  }
+
   @EnableAutoConfiguration
   public static class Configuration {
+
+    @Bean
+    public DataConverter mainDataConverter() {
+      return DefaultDataConverter.newDefaultInstance();
+    }
+
+    @Bean
+    public DataConverter ns1DataConverter() {
+      return DefaultDataConverter.newDefaultInstance();
+    }
 
     @Bean
     public TemporalOptionsCustomizer<WorkflowImplementationOptions.Builder>
