@@ -47,6 +47,9 @@ to docs, or any other relevant information.
   supported.
 - **Experimental**: Worker heartbeats now report the types of the external storage drivers configured
   on the worker's client, listing each type once.
+- **Experimental**: Worker heartbeats now report optional plugin versions. Set a version with
+  `SimplePlugin.Builder.setVersion` or override `WorkerPlugin.getVersion`. When multiple plugins
+  share a name, the first registration is reported (client plugins before worker factory plugins).
 - Added the experimental `temporal-aws-secrets-manager` module, a `temporal-envconfig` extension that loads the client
   API key and mTLS material from AWS Secrets Manager secret IDs.
 - `temporal-aws-lambda` now loads Temporal client credentials from AWS Secrets Manager when secret IDs are configured
@@ -56,6 +59,8 @@ to docs, or any other relevant information.
 - Spring Boot now provides singleton `NexusClient` beans for the root and configured non-root namespaces,
   with namespace-specific data converters and `TemporalOptionsCustomizer<NexusClientOptions.Builder>`
   customization. `NexusClientInterceptor` beans are automatically registered for the root client.
+- **Experimental**: External storage in clients, activity workers, and Nexus workers can now read references that
+  were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
@@ -71,6 +76,9 @@ to docs, or any other relevant information.
   credentials set through `setHeaders` no longer appear in logs.
 - The JavaDoc of `WorkflowClient.startUpdate` and `WorkflowClient.startUpdateWithStart` no longer describes these calls
   as asynchronous.
+- Concurrent Nexus operations on the same worker no longer risk being executed by another
+  operation's handler. The shared Nexus interceptor middleware kept each request's root
+  interceptor in an instance field, which a concurrent request could overwrite.
 - The Javadoc for `Workflow.randomUUID()` now explains that UUIDs are reproduced during replay
   but change for calls after a workflow reset point (#3238).
 - Client request metrics (`temporal_long_request_latency` etc.) now always carry the `update_name` tag (default
