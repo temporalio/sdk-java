@@ -178,12 +178,8 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
     io.temporal.api.common.v1.Header.Builder grpcHeader =
         HeaderUtils.toHeaderGrpc(input.getHeader(), null, contextHeaderCodec).toBuilder();
     if (externalStorage != null && grpcHeader.getFieldsCount() > 0) {
-      externalStorage.storeHeader(
-          grpcHeader,
-          HeaderUtils.codecKeys(input.getHeader(), null),
-          contextHeaderCodec,
-          storageTarget,
-          CancellationToken.none());
+      externalStorage.store(
+          grpcHeader, storageTarget, null, contextHeaderCodec, CancellationToken.none());
     }
     request.setHeader(grpcHeader);
 
