@@ -13,6 +13,7 @@ import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.TestStorageDriver;
+import io.temporal.internal.worker.SingleWorkerOptions;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.testUtils.HistoryUtils;
 import java.nio.charset.Charset;
@@ -152,8 +153,14 @@ public class ServiceWorkflowHistoryIteratorTest {
       CancellationToken<CancellationException> storageCancellation) {
     PollWorkflowTaskQueueResponse workflowTask =
         PollWorkflowTaskQueueResponse.newBuilder().setNextPageToken(NEXT_PAGE_TOKEN).build();
+    WorkflowRunStorage runStorage =
+        new WorkflowRunStorage(
+            SingleWorkerOptions.newBuilder()
+                .setExternalStorageRunner(storage)
+                .setStorageCancellation(storageCancellation)
+                .build());
     return new ServiceWorkflowHistoryIterator(
-        null, "default", workflowTask, null, storage, storageCancellation, null) {
+        null, "default", workflowTask, null, runStorage, null) {
       @Override
       GetWorkflowExecutionHistoryResponse queryWorkflowExecutionHistory() {
         return GetWorkflowExecutionHistoryResponse.newBuilder().setHistory(page).build();
