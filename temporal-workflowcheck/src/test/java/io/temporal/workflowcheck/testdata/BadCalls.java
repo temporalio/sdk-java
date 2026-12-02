@@ -28,6 +28,24 @@ public interface BadCalls {
   @UpdateValidatorMethod(updateName = "doUpdate")
   void doUpdateValidate();
 
+  @WorkflowInterface
+  interface ClockWorkflow {
+    @WorkflowMethod
+    long currentTime();
+  }
+
+  class ClockWorkflowImpl implements ClockWorkflow {
+    @Override
+    public long currentTime() {
+      // INVALID: Direct invalid call to the wall clock
+      //   * class: io/temporal/workflowcheck/testdata/BadCalls$ClockWorkflowImpl
+      //   * method: currentTime()J
+      //   * accessedClass: java/lang/System
+      //   * accessedMember: currentTimeMillis()J
+      return System.currentTimeMillis();
+    }
+  }
+
   class BadCallsImpl implements BadCalls {
     private static final String FIELD_FINAL = "foo";
     private static String FIELD_NON_FINAL = "bar";

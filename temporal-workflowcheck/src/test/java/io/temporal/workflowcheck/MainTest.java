@@ -3,7 +3,8 @@ package io.temporal.workflowcheck;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-import io.temporal.workflowcheck.testdata.Configured;
+import io.temporal.workflowcheck.testdata.BadCalls.ClockWorkflow;
+import io.temporal.workflowcheck.testdata.BadCalls.ClockWorkflowImpl;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -22,31 +23,46 @@ public class MainTest {
   @Rule public final TemporaryFolder temp = new TemporaryFolder();
 
   @Test
-  public void loadsConfigFromEnvironment() throws Exception {
-    assertCheckExitCode(1, configFile("environment rules.properties", true).toString());
+  public void environmentConfigOverridesDefaultConfig() throws Exception {
+    Path environment = configFile("environment rules.properties", false);
+    assertCheckExitCode(1, null);
+    assertCheckExitCode(0, environment.toString());
   }
 
   @Test
   public void explicitConfigOverridesEnvironment() throws Exception {
-    Path environment = configFile("environment.properties", true);
-    Path explicit = configFile("explicit.properties", false);
-    assertCheckExitCode(0, environment.toString(), "--config", explicit.toString());
+    Path environment = configFile("environment.properties", false);
+    Path explicit = configFile("explicit.properties", true);
+    assertCheckExitCode(0, environment.toString());
+    assertCheckExitCode(1, environment.toString(), "--config", explicit.toString());
   }
 
   @Test
   public void laterExplicitConfigStillWins() throws Exception {
     Path first = configFile("first.properties", true);
     Path second = configFile("second.properties", false);
-    assertCheckExitCode(0, null, "--config", first.toString(), "--config", second.toString());
+    Path empty = temp.newFile("empty.properties").toPath();
+    assertCheckExitCode(1, null, "--no-default-config", "--config", first.toString());
+    assertCheckExitCode(
+        1, null, "--no-default-config", "--config", first.toString(), "--config", empty.toString());
+    assertCheckExitCode(
+        0,
+        null,
+        "--no-default-config",
+        "--config",
+        first.toString(),
+        "--config",
+        second.toString());
   }
 
   @Test
   public void emptyEnvironmentUsesDefaultConfig() throws Exception {
-    assertCheckExitCode(0, "");
+    assertCheckExitCode(1, "");
   }
 
   @Test
   public void worksWithoutDefaultConfig() throws Exception {
+    assertCheckExitCode(0, null, "--no-default-config");
     assertCheckExitCode(
         1, configFile("environment.properties", true).toString(), "--no-default-config");
   }
@@ -55,7 +71,7 @@ public class MainTest {
     Path file = temp.newFile(name).toPath();
     Files.write(
         file,
-        ("temporal.workflowcheck.invalid.configuredInvalidJustName=" + invalid + "\n")
+        ("temporal.workflowcheck.invalid.java/lang/System.currentTimeMillis=" + invalid + "\n")
             .getBytes(StandardCharsets.UTF_8));
     return file;
   }
@@ -63,7 +79,7 @@ public class MainTest {
   private void assertCheckExitCode(int expected, String environment, String... args)
       throws Exception {
     Path classpath = temp.newFolder().toPath();
-    for (Class<?> type : Arrays.asList(Configured.class, Configured.ConfiguredImpl.class)) {
+    for (Class<?> type : Arrays.asList(ClockWorkflow.class, ClockWorkflowImpl.class)) {
       String name = type.getName().replace('.', '/') + ".class";
       Path target = classpath.resolve(name);
       Files.createDirectories(target.getParent());
@@ -102,5 +118,9 @@ public class MainTest {
     String result = new String(Files.readAllBytes(output.toPath()), StandardCharsets.UTF_8);
     assertTrue(result, result.contains("Found 1 class(es) with workflow methods"));
     assertEquals(result, expected, process.exitValue());
+    assertEquals(
+        result,
+        expected == 1,
+        result.contains("java.lang.System.currentTimeMillis() which is configured as invalid"));
   }
 }
