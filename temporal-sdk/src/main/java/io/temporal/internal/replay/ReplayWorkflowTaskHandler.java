@@ -418,8 +418,9 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
           .setNextPageToken(getHistoryResponse.getNextPageToken());
     }
     // Retrieved once the full history is fetched, so a partial history isn't retrieved and then
-    // replaced.
-    WorkflowRunStorage storage = new WorkflowRunStorage(options);
+    // replaced. A new run replays from the first event, so its storage sees the whole history in
+    // order.
+    WorkflowRunStorage storage = new WorkflowRunStorage(namespace, workflowTask, options);
     storage.retrieveTask(workflowTask, downloadMetrics);
     ReplayWorkflow workflow = workflowFactory.getWorkflow(workflowType, workflowExecution);
     return new ReplayWorkflowRunTaskHandler(

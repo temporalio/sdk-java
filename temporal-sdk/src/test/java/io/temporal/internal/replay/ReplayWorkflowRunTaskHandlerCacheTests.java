@@ -325,6 +325,6 @@ public class ReplayWorkflowRunTaskHandlerCacheTests {
         metricsScope,
         (a, b, c) -> true,
         GetSystemInfoResponse.Capabilities.newBuilder().build(),
-        new WorkflowRunStorage(SingleWorkerOptions.newBuilder().build()));
+        new WorkflowRunStorage("namespace", response, SingleWorkerOptions.newBuilder().build()));
   }
 }
