@@ -3,6 +3,10 @@ package io.temporal.spring.boot.autoconfigure;
 import com.google.common.base.MoreObjects;
 import com.uber.m3.tally.Scope;
 import io.opentracing.Tracer;
+import io.temporal.client.ActivityClient;
+import io.temporal.client.ActivityClientOptions;
+import io.temporal.client.NexusClient;
+import io.temporal.client.NexusClientOptions;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowClientPlugin;
@@ -31,6 +35,7 @@ import io.temporal.worker.WorkflowImplementationOptions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -108,7 +113,8 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
   }
 
   private void injectBeanByNonRootNamespace(NonRootNamespaceProperties ns) {
-    String beanPrefix = MoreObjects.firstNonNull(ns.getAlias(), ns.getNamespace());
+    String namespace = ns.getNamespace();
+    String beanPrefix = MoreObjects.firstNonNull(ns.getAlias(), namespace);
     DataConverter dataConverterByNamespace = findBeanByNamespace(beanPrefix, DataConverter.class);
 
     // found regarding namespace customizer bean, it can be optional
@@ -121,19 +127,25 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
     List<TemporalOptionsCustomizer<WorkerOptions.Builder>> workerCustomizers =
         findBeanByNameSpaceForTemporalCustomizer(beanPrefix, WorkerOptions.Builder.class);
     List<TemporalOptionsCustomizer<WorkflowClientOptions.Builder>> workflowClientCustomizers =
-        findBeanByNameSpaceForTemporalCustomizer(beanPrefix, WorkflowClientOptions.Builder.class);
-    if (workflowClientCustomizers != null) {
-      workflowClientCustomizers =
-          workflowClientCustomizers.stream()
-              .map(
-                  c ->
-                      (TemporalOptionsCustomizer<WorkflowClientOptions.Builder>)
-                          (WorkflowClientOptions.Builder o) ->
-                              c.customize(o).setNamespace(ns.getNamespace()))
-              .collect(Collectors.toList());
-    }
+        findNamespaceBoundClientCustomizers(
+            beanPrefix,
+            namespace,
+            WorkflowClientOptions.Builder.class,
+            WorkflowClientOptions.Builder::setNamespace);
     List<TemporalOptionsCustomizer<ScheduleClientOptions.Builder>> scheduleClientCustomizers =
         findBeanByNameSpaceForTemporalCustomizer(beanPrefix, ScheduleClientOptions.Builder.class);
+    List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityClientCustomizers =
+        findNamespaceBoundClientCustomizers(
+            beanPrefix,
+            namespace,
+            ActivityClientOptions.Builder.class,
+            ActivityClientOptions.Builder::setNamespace);
+    List<TemporalOptionsCustomizer<NexusClientOptions.Builder>> nexusClientCustomizers =
+        findNamespaceBoundClientCustomizers(
+            beanPrefix,
+            namespace,
+            NexusClientOptions.Builder.class,
+            NexusClientOptions.Builder::setNamespace);
     List<TemporalOptionsCustomizer<WorkflowImplementationOptions.Builder>>
         workflowImplementationCustomizers =
             findBeanByNameSpaceForTemporalCustomizer(
@@ -169,11 +181,17 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
             workflowImplementationCustomizers,
             workflowClientPlugins,
             scheduleClientPlugins,
-            workerPlugins);
+            workerPlugins,
+            null,
+            activityClientCustomizers,
+            null,
+            nexusClientCustomizers);
 
     ClientTemplate clientTemplate = namespaceTemplate.getClientTemplate();
     WorkflowClient workflowClient = clientTemplate.getWorkflowClient();
     ScheduleClient scheduleClient = clientTemplate.getScheduleClient();
+    ActivityClient activityClient = clientTemplate.getActivityClient();
+    NexusClient nexusClient = clientTemplate.getNexusClient();
     WorkersTemplate workersTemplate = namespaceTemplate.getWorkersTemplate();
     WorkerFactory workerFactory = workersTemplate.getWorkerFactory();
 
@@ -192,6 +210,9 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
         beanPrefix + WorkflowClient.class.getSimpleName(), workflowClient);
     beanFactory.registerSingleton(
         beanPrefix + ScheduleClient.class.getSimpleName(), scheduleClient);
+    beanFactory.registerSingleton(
+        beanPrefix + ActivityClient.class.getSimpleName(), activityClient);
+    beanFactory.registerSingleton(beanPrefix + NexusClient.class.getSimpleName(), nexusClient);
     beanFactory.registerSingleton(beanPrefix + WorkerFactory.class.getSimpleName(), workerFactory);
   }
 
@@ -235,6 +256,24 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
       // No beans of this type defined - this is expected for optional plugins
     }
     return null;
+  }
+
+  private <T> @Nullable List<TemporalOptionsCustomizer<T>> findNamespaceBoundClientCustomizers(
+      String beanPrefix,
+      String namespace,
+      Class<T> builderClass,
+      BiFunction<T, String, T> setNamespace) {
+    List<TemporalOptionsCustomizer<T>> customizers =
+        findBeanByNameSpaceForTemporalCustomizer(beanPrefix, builderClass);
+    if (customizers == null) {
+      return null;
+    }
+
+    // A customizer can return a new builder that no longer has the configured namespace.
+    return customizers.stream()
+        .<TemporalOptionsCustomizer<T>>map(
+            customizer -> options -> setNamespace.apply(customizer.customize(options), namespace))
+        .collect(Collectors.toList());
   }
 
   private <T> List<TemporalOptionsCustomizer<T>> findBeanByNameSpaceForTemporalCustomizer(

@@ -77,6 +77,15 @@ public interface WorkerPlugin {
   String getName();
 
   /**
+   * Returns the plugin version to report in worker heartbeats, or an empty string if the plugin
+   * does not declare a version.
+   */
+  @Nonnull
+  default String getVersion() {
+    return "";
+  }
+
+  /**
    * Allows the plugin to modify worker factory options before the factory is created. Called during
    * configuration phase in forward (registration) order.
    *

@@ -20,6 +20,10 @@ to docs, or any other relevant information.
 ## [Unreleased]
 
 ### :boom: Breaking Changes
+- Removed `io.temporal:temporal-spring-ai` from the SDK BOM after publishing the relocation POM in 1.41.0 and 1.41.1.
+  Declare `io.temporal:spring-ai` with an explicit version for
+  [the standalone integration](https://github.com/temporalio/ai-integrations/tree/main/java/spring-ai).
+  Spring AI 1 / Spring Boot 3 applications should pin `io.temporal:temporal-spring-ai:1.40.x` until they migrate.
 - `WorkflowOutboundCallsInterceptor` has new `getVersion(..., GetVersionOptions)`,
   `upsertTypedSearchAttributes(UpsertSearchAttributesOptions, ...)`, and
   `upsertMemo(Map, UpsertMemoOptions)` methods. Implementations that don't extend
@@ -35,11 +39,28 @@ to docs, or any other relevant information.
 
 ### Added
 - Experimental Event Groups associate related workflow commands so their history events can be
-  viewed together. Create a group with `Workflow.newEventGroup` and attach it by calling
-  `addEventGroups` on the command's options.
+  viewed together. Create a group with `Workflow.newEventGroup` and attach it either by running
+  commands inside `EventGroup.run` or by calling `addEventGroups` on the command's options. Signal
+  and update handlers receive an implicit group for the signal event or update that invoked them.
 - `@TemporalOperation` methods can return their output directly for synchronous completion.
   Existing methods returning `TemporalOperationResult`, including asynchronous results, remain
   supported.
+- **Experimental**: Worker heartbeats now report the types of the external storage drivers configured
+  on the worker's client, listing each type once.
+- **Experimental**: Worker heartbeats now report optional plugin versions. Set a version with
+  `SimplePlugin.Builder.setVersion` or override `WorkerPlugin.getVersion`. When multiple plugins
+  share a name, the first registration is reported (client plugins before worker factory plugins).
+- Added the experimental `temporal-aws-secrets-manager` module, a `temporal-envconfig` extension that loads the client
+  API key and mTLS material from AWS Secrets Manager secret IDs.
+- `temporal-aws-lambda` now loads Temporal client credentials from AWS Secrets Manager when secret IDs are configured
+  with `TEMPORAL_EXT_AWS_SECRETS_MANAGER_*` environment variables or in the TOML config.
+- Spring Boot now auto-configures `ActivityClient` for root and non-root namespaces, with namespace-specific
+  data converters, options customization, and root activity client interceptor registration.
+- Spring Boot now provides singleton `NexusClient` beans for the root and configured non-root namespaces,
+  with namespace-specific data converters and `TemporalOptionsCustomizer<NexusClientOptions.Builder>`
+  customization. `NexusClientInterceptor` beans are automatically registered for the root client.
+- **Experimental**: External storage in clients, activity workers, and Nexus workers can now read references that
+  were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
 - **Experimental**: Opt-in payload caching is now available. External Storage is the only feature
   currently using it. To enable it, call `setPayloadCache` on your client options with a cache (e.g.
   `InMemoryPayloadCache`) or `PayloadCache.disabled()` to disable caching.
@@ -49,11 +70,22 @@ to docs, or any other relevant information.
   project-scoped custom roles, and caller rate limits.
 
 ### Fixed
+- Autoscaling workflow pollers now prioritize meaningful sticky backlog up to the sticky pool's
+  target and use advertised slot capacity to balance sticky and non-sticky admission. Without an
+  advertised maximum, additional polls of one queue type wait until the other has an active poll.
+  Unlike Core, Java does not use workflow cache size as a fallback slot bound.
 - `toString()` of `WorkflowServiceStubsOptions`, `OperatorServiceStubsOptions` and `CloudServiceStubsOptions` now
   includes the fields inherited from `ServiceStubsOptions`. gRPC headers are rendered by name only, so values such as
   credentials set through `setHeaders` no longer appear in logs.
 - The JavaDoc of `WorkflowClient.startUpdate` and `WorkflowClient.startUpdateWithStart` no longer describes these calls
   as asynchronous.
+- Concurrent Nexus operations on the same worker no longer risk being executed by another
+  operation's handler. The shared Nexus interceptor middleware kept each request's root
+  interceptor in an instance field, which a concurrent request could overwrite.
+- The Javadoc for `Workflow.randomUUID()` now explains that UUIDs are reproduced during replay
+  but change for calls after a workflow reset point (#3238).
+- Client request metrics (`temporal_long_request_latency` etc.) now always carry the `update_name` tag (default
+  `none`), fixing Prometheus tag-key conflicts when Workflow Updates are used (#3210).
 
 ## [1.41.1] - 2026-11-16
 
