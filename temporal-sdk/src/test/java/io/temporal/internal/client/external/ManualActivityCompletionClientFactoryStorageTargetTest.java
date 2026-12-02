@@ -60,7 +60,8 @@ public class ManualActivityCompletionClientFactoryStorageTargetTest {
                     .setMaxConcurrentPayloadVisits(1)
                     .build(),
                 NAMESPACE,
-                PayloadCache.disabled()));
+                PayloadCache.disabled(),
+                new NoopScope()));
   }
 
   @Test

@@ -713,7 +713,8 @@ public class HeartbeatContextImplTest {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(100).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     return new HeartbeatContextImpl(
         service,
         "test-namespace",

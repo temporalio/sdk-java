@@ -202,8 +202,7 @@ public class NexusClientOptions {
     }
 
     /**
-     * Payload cache for this client. External storage is its only current user. Calls made through
-     * this client report no cache metrics.
+     * Payload cache for this client. External storage is its only current user.
      *
      * <p>Pass {@link PayloadCache#disabled()} to turn caching off explicitly. Defaults to off.
      */

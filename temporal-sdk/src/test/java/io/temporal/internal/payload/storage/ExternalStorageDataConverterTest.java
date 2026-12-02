@@ -8,6 +8,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.failure.v1.Failure;
@@ -205,7 +206,8 @@ public class ExternalStorageDataConverterTest {
     return ExternalStorageRunner.create(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold).build(),
         "default",
-        PayloadCache.disabled());
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   /** Obscures payload bytes so plaintext reaching a driver is detectable. */
@@ -247,7 +249,8 @@ public class ExternalStorageDataConverterTest {
                     .setPayloadSizeThreshold(0)
                     .build(),
                 "default",
-                PayloadCache.disabled()));
+                PayloadCache.disabled(),
+                new NoopScope()));
     return configured.toPayload(value).get();
   }
 

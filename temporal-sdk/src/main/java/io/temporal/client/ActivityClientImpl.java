@@ -36,11 +36,6 @@ class ActivityClientImpl implements ActivityClient, ActivityClientInternal {
   private final Scope metricsScope;
 
   ActivityClientImpl(WorkflowServiceStubs stubs, ActivityClientOptions options) {
-    ExternalStorageRunner externalStorage =
-        options.getExternalStorage() == null
-            ? null
-            : ExternalStorageRunner.create(
-                options.getExternalStorage(), options.getNamespace(), options.getPayloadCache());
     DataConverter internalDataConverter =
         ClientDataConverterFactory.forClient(options.getDataConverter());
     this.stubs = stubs;
@@ -49,6 +44,14 @@ class ActivityClientImpl implements ActivityClient, ActivityClientInternal {
         new NamespaceInjectWorkflowServiceStubs(stubs, options.getNamespace());
     this.metricsScope =
         stubs.getOptions().getMetricsScope().tagged(MetricsTag.defaultTags(options.getNamespace()));
+    ExternalStorageRunner externalStorage =
+        options.getExternalStorage() == null
+            ? null
+            : ExternalStorageRunner.create(
+                options.getExternalStorage(),
+                options.getNamespace(),
+                options.getPayloadCache(),
+                metricsScope);
     GenericWorkflowClientImpl genericClient =
         new GenericWorkflowClientImpl(namespacedStubs, metricsScope);
     this.invoker =

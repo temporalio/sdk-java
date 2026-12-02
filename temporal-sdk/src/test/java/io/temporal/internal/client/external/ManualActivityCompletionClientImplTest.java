@@ -48,7 +48,8 @@ public class ManualActivityCompletionClientImplTest {
                 .setMaxConcurrentPayloadVisits(1)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
   }
 
   @Test

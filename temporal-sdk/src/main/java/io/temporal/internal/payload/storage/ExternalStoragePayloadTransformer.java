@@ -1,5 +1,6 @@
 package io.temporal.internal.payload.storage;
 
+import com.uber.m3.tally.Scope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.common.CancellationToken;
 import io.temporal.internal.common.ListUtils;
@@ -40,9 +41,10 @@ final class ExternalStoragePayloadTransformer {
   /**
    * @param payloadCache cache for stored and retrieved payloads, or {@link PayloadCache#disabled()}
    *     to turn caching off.
+   * @param metricsScope scope that records the payload cache metrics.
    */
   static ExternalStoragePayloadTransformer fromOptions(
-      ExternalStorage options, String namespace, PayloadCache payloadCache) {
+      ExternalStorage options, String namespace, PayloadCache payloadCache, Scope metricsScope) {
     Map<String, StorageDriver> driversByName = new LinkedHashMap<>();
     for (StorageDriver driver : options.getDrivers()) {
       driversByName.put(driver.getName(), driver);
@@ -52,7 +54,7 @@ final class ExternalStoragePayloadTransformer {
         options.getDriverSelector(),
         options.getPayloadSizeThreshold(),
         namespace,
-        payloadCache);
+        MetricsRecordingPayloadCache.wrap(payloadCache, metricsScope));
   }
 
   private ExternalStoragePayloadTransformer(
@@ -95,11 +97,10 @@ final class ExternalStoragePayloadTransformer {
     if (batches.isEmpty()) {
       return CompletableFuture.completedFuture(payloads);
     }
-    String[] cacheKeys = new String[payloads.size()];
-    return runStoreDrivers(batches, target, cancellationToken, metrics, cacheKeys)
+    return runStoreDrivers(batches, target, cancellationToken, metrics)
         .thenCompose(
             referencePayloads ->
-                writeToCache(cacheKeys, payloads)
+                cacheStoredPayloads(referencePayloads, payloads)
                     .thenApply(ignored -> applyPayloadReplacements(payloads, referencePayloads)));
   }
 
@@ -130,8 +131,7 @@ final class ExternalStoragePayloadTransformer {
       Map<String, Batch<Payload>> batches,
       @Nullable StorageDriverTargetInfo target,
       CancellationToken<CancellationException> cancellationToken,
-      @Nullable StorageOperationMetrics metrics,
-      String[] cacheKeys) {
+      @Nullable StorageOperationMetrics metrics) {
     return withDriverScope(
         cancellationToken,
         scope -> {
@@ -151,7 +151,7 @@ final class ExternalStoragePayloadTransformer {
                         startNanos,
                         error == null ? batch.size() : 0,
                         error == null ? serializedSizeOf(batch.values()) : 0));
-            scope.attach(call).map(claims -> createReferencePayloads(batch, claims, cacheKeys));
+            scope.attach(call).map(claims -> createReferencePayloads(batch, claims));
           }
           return scope.awaitAll(ListUtils::flatten);
         });
@@ -183,12 +183,8 @@ final class ExternalStoragePayloadTransformer {
         });
   }
 
-  /**
-   * Also records in {@code cacheKeys}, at each payload's original position, the key to cache that
-   * payload under when caching is enabled.
-   */
-  private List<IndexedValue<Payload>> createReferencePayloads(
-      Batch<Payload> batch, List<StorageDriverClaim> claims, String[] cacheKeys) {
+  private static List<IndexedValue<Payload>> createReferencePayloads(
+      Batch<Payload> batch, List<StorageDriverClaim> claims) {
     if (claims == null || claims.size() != batch.size()) {
       throw new IllegalStateException(
           String.format(
@@ -205,10 +201,6 @@ final class ExternalStoragePayloadTransformer {
                 batch.driver.getName(), batchIndex));
       }
       IndexedValue<Payload> indexedPayload = batch.get(batchIndex);
-      if (isCachingEnabled()) {
-        cacheKeys[indexedPayload.originalIndex] =
-            PayloadCacheKeys.forClaim(batch.driver.getName(), claim);
-      }
       replacements.add(
           new IndexedValue<>(
               indexedPayload.originalIndex,
@@ -254,18 +246,26 @@ final class ExternalStoragePayloadTransformer {
                   misses.add(item);
                 }
               }
-              List<Payload> withHits = applyPayloadReplacements(payloads, hits);
+              List<Payload> payloadsWithHits = applyPayloadReplacements(payloads, hits);
               if (misses.isEmpty()) {
-                return CompletableFuture.completedFuture(withHits);
+                return CompletableFuture.completedFuture(payloadsWithHits);
               }
-              return runRetrieveDrivers(buildRetrieveBatches(misses), cancellationToken, metrics)
-                  .thenCompose(
-                      retrievedPayloads ->
-                          writeToCache(misses, retrievedPayloads)
-                              .thenApply(
-                                  ignored ->
-                                      applyPayloadReplacements(withHits, retrievedPayloads)));
+              return retrieveMisses(payloadsWithHits, misses, cancellationToken, metrics);
             });
+  }
+
+  /** Downloads {@code misses}, caches them, and replaces them in {@code payloadsWithHits}. */
+  private CompletableFuture<List<Payload>> retrieveMisses(
+      List<Payload> payloadsWithHits,
+      List<RetrieveItem> misses,
+      CancellationToken<CancellationException> cancellationToken,
+      @Nullable StorageOperationMetrics metrics) {
+    return runRetrieveDrivers(buildRetrieveBatches(misses), cancellationToken, metrics)
+        .thenCompose(
+            retrievedPayloads ->
+                cacheRetrievedPayloads(misses, retrievedPayloads)
+                    .thenApply(
+                        ignored -> applyPayloadReplacements(payloadsWithHits, retrievedPayloads)));
   }
 
   /** Parses every reference in {@code payloads}, failing on an unregistered driver name. */
@@ -320,17 +320,24 @@ final class ExternalStoragePayloadTransformer {
             });
   }
 
-  private CompletableFuture<Void> writeToCache(String[] cacheKeys, List<Payload> payloads) {
-    List<CompletableFuture<Void>> writes = new ArrayList<>();
-    for (int i = 0; i < cacheKeys.length; i++) {
-      if (cacheKeys[i] != null) {
-        writes.add(setInCache(cacheKeys[i], payloads.get(i)));
-      }
+  private CompletableFuture<Void> cacheStoredPayloads(
+      List<IndexedValue<Payload>> referencePayloads, List<Payload> payloads) {
+    if (!isCachingEnabled()) {
+      return CompletableFuture.completedFuture(null);
+    }
+    List<CompletableFuture<Void>> writes = new ArrayList<>(referencePayloads.size());
+    for (IndexedValue<Payload> referencePayload : referencePayloads) {
+      ExternalStorageReferences.ParsedReference reference =
+          ExternalStorageReferences.tryParseReference(referencePayload.value);
+      writes.add(
+          setInCache(
+              PayloadCacheKeys.forClaim(reference.driverName, reference.claim),
+              payloads.get(referencePayload.originalIndex)));
     }
     return CompletableFuture.allOf(writes.toArray(new CompletableFuture<?>[0]));
   }
 
-  private CompletableFuture<Void> writeToCache(
+  private CompletableFuture<Void> cacheRetrievedPayloads(
       List<RetrieveItem> items, List<IndexedValue<Payload>> retrievedPayloads) {
     Map<Integer, String> cacheKeysByOriginalIndex = new HashMap<>();
     for (RetrieveItem item : items) {
@@ -356,7 +363,8 @@ final class ExternalStoragePayloadTransformer {
       return CompletableFuture.completedFuture(Optional.empty());
     }
     return lookup.handle(
-        (payload, error) -> error == null && payload != null ? payload : Optional.empty());
+        (cachedPayload, error) ->
+            error == null && cachedPayload != null ? cachedPayload : Optional.empty());
   }
 
   /** Never fails: a cache that throws or fails is ignored. */

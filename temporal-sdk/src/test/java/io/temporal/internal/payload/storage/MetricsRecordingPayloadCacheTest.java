@@ -23,7 +23,7 @@ import java.util.concurrent.CompletionException;
 import javax.annotation.Nonnull;
 import org.junit.Test;
 
-public class PayloadCacheMetricsTest {
+public class MetricsRecordingPayloadCacheTest {
   private static final Map<String, String> TAGS =
       ImmutableMap.of(MetricsTag.NAMESPACE, "ns", MetricsTag.TASK_QUEUE, "tq");
 
@@ -35,7 +35,7 @@ public class PayloadCacheMetricsTest {
   @Test
   public void countsHitsAndHitBytes() throws Exception {
     Payload payload = payload("hello");
-    PayloadCache cache = PayloadCacheMetrics.wrap(new InMemoryPayloadCache(), scope);
+    PayloadCache cache = MetricsRecordingPayloadCache.wrap(new InMemoryPayloadCache(), scope);
     cache.set("k", payload).join();
 
     assertEquals(Optional.of(payload), cache.get("k").join());
@@ -51,7 +51,8 @@ public class PayloadCacheMetricsTest {
   @Test
   public void countsADeclinedWrite() throws Exception {
     PayloadCache cache =
-        PayloadCacheMetrics.wrap(InMemoryPayloadCache.newBuilder().setMaxEntries(0).build(), scope);
+        MetricsRecordingPayloadCache.wrap(
+            InMemoryPayloadCache.newBuilder().setMaxEntries(0).build(), scope);
 
     assertFalse(cache.set("k", payload("hello")).join());
     rootScope.close();
@@ -62,7 +63,7 @@ public class PayloadCacheMetricsTest {
 
   @Test
   public void countsAFailedWriteWithoutHidingTheFailure() throws Exception {
-    PayloadCache cache = PayloadCacheMetrics.wrap(new FailingCache(), scope);
+    PayloadCache cache = MetricsRecordingPayloadCache.wrap(new FailingCache(), scope);
 
     assertThrows(CompletionException.class, () -> cache.set("k", payload("hello")).join());
     rootScope.close();
@@ -72,7 +73,7 @@ public class PayloadCacheMetricsTest {
 
   @Test
   public void countsNothingForAnAcceptedWrite() throws Exception {
-    PayloadCache cache = PayloadCacheMetrics.wrap(new InMemoryPayloadCache(), scope);
+    PayloadCache cache = MetricsRecordingPayloadCache.wrap(new InMemoryPayloadCache(), scope);
 
     assertTrue(cache.set("k", payload("hello")).join());
     rootScope.close();
@@ -83,7 +84,8 @@ public class PayloadCacheMetricsTest {
 
   @Test
   public void leavesADisabledCacheUnwrapped() {
-    assertSame(PayloadCache.disabled(), PayloadCacheMetrics.wrap(PayloadCache.disabled(), scope));
+    assertSame(
+        PayloadCache.disabled(), MetricsRecordingPayloadCache.wrap(PayloadCache.disabled(), scope));
   }
 
   private static Map<String, String> withReason(String reason) {

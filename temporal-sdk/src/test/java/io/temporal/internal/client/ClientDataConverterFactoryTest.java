@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
@@ -24,7 +25,8 @@ public class ClientDataConverterFactoryTest {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     DataConverter converter =
         ClientDataConverterFactory.forClient(DefaultDataConverter.newDefaultInstance(), runner);
 
@@ -51,7 +53,8 @@ public class ClientDataConverterFactoryTest {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     DataConverter scoped =
         new ClientDataConverterFactory(
                 "test-namespace", DefaultDataConverter.newDefaultInstance(), runner)
@@ -78,7 +81,8 @@ public class ClientDataConverterFactoryTest {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     DataConverter configured = DefaultDataConverter.newDefaultInstance();
     Payload reference =
         ClientDataConverterFactory.forClient(configured, runner)

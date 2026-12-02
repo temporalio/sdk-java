@@ -422,7 +422,8 @@ public class NexusWorkerTest {
                                   .setPayloadSizeThreshold(0)
                                   .build(),
                               "default",
-                              PayloadCache.disabled()))
+                              PayloadCache.disabled(),
+                              new NoopScope()))
                   .build(),
               handler,
               DefaultDataConverter.newDefaultInstance(),

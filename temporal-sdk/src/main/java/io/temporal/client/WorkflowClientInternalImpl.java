@@ -121,7 +121,7 @@ final class WorkflowClientInternalImpl implements WorkflowClient, WorkflowClient
         externalStorage == null
             ? null
             : ExternalStorageRunner.create(
-                externalStorage, options.getNamespace(), options.getPayloadCache());
+                externalStorage, options.getNamespace(), options.getPayloadCache(), metricsScope);
     this.externalStorageRunner = externalStorageRunner;
     this.genericClient = new GenericWorkflowClientImpl(workflowServiceStubs, metricsScope);
     this.interceptors = options.getInterceptors();

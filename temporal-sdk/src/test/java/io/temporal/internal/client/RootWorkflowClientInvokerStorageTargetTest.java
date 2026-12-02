@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.workflowservice.v1.QueryWorkflowRequest;
@@ -270,7 +271,8 @@ public class RootWorkflowClientInvokerStorageTargetTest {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
             NAMESPACE,
-            PayloadCache.disabled()));
+            PayloadCache.disabled(),
+            new NoopScope()));
   }
 
   private static final class CapturingDriver implements StorageDriver {

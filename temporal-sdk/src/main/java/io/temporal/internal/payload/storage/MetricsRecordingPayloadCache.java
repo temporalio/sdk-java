@@ -11,7 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import javax.annotation.Nonnull;
 
 /** Wraps a {@link PayloadCache} so that its outcomes are recorded as metrics. */
-public final class PayloadCacheMetrics implements PayloadCache {
+final class MetricsRecordingPayloadCache implements PayloadCache {
   static final String REJECTION_REASON_TAG = "reason";
   static final String REJECTION_REASON_DECLINED = "declined";
   static final String REJECTION_REASON_ERROR = "error";
@@ -20,28 +20,28 @@ public final class PayloadCacheMetrics implements PayloadCache {
    * Returns {@code cache} wrapped with metrics recorded to {@code scope}, or {@code cache} itself
    * when it is {@link PayloadCache#disabled()}.
    */
-  public static PayloadCache wrap(PayloadCache cache, Scope scope) {
+  static PayloadCache wrap(PayloadCache cache, Scope scope) {
     if (cache == PayloadCache.disabled()) {
       return cache;
     }
-    return new PayloadCacheMetrics(cache, scope);
+    return new MetricsRecordingPayloadCache(cache, scope);
   }
 
   private final PayloadCache cache;
   private final Counter hit;
   private final Counter hitBytes;
-  private final Counter declined;
-  private final Counter error;
+  private final Counter declinedRejections;
+  private final Counter errorRejections;
 
-  private PayloadCacheMetrics(PayloadCache cache, Scope scope) {
+  private MetricsRecordingPayloadCache(PayloadCache cache, Scope scope) {
     this.cache = cache;
     this.hit = scope.counter(MetricsType.PAYLOAD_CACHE_LOOKUP_HIT_COUNTER);
     this.hitBytes = scope.counter(MetricsType.PAYLOAD_CACHE_LOOKUP_HIT_BYTES_COUNTER);
-    this.declined =
+    this.declinedRejections =
         scope
             .tagged(ImmutableMap.of(REJECTION_REASON_TAG, REJECTION_REASON_DECLINED))
             .counter(MetricsType.PAYLOAD_CACHE_REJECTION_COUNTER);
-    this.error =
+    this.errorRejections =
         scope
             .tagged(ImmutableMap.of(REJECTION_REASON_TAG, REJECTION_REASON_ERROR))
             .counter(MetricsType.PAYLOAD_CACHE_REJECTION_COUNTER);
@@ -53,12 +53,12 @@ public final class PayloadCacheMetrics implements PayloadCache {
     return cache
         .get(key)
         .thenApply(
-            payload -> {
-              if (payload.isPresent()) {
+            cachedPayload -> {
+              if (cachedPayload.isPresent()) {
                 hit.inc(1);
-                hitBytes.inc(payload.get().getSerializedSize());
+                hitBytes.inc(cachedPayload.get().getSerializedSize());
               }
-              return payload;
+              return cachedPayload;
             });
   }
 
@@ -69,15 +69,15 @@ public final class PayloadCacheMetrics implements PayloadCache {
     try {
       result = cache.set(key, payload);
     } catch (RuntimeException e) {
-      error.inc(1);
+      errorRejections.inc(1);
       throw e;
     }
     return result.whenComplete(
         (accepted, failure) -> {
           if (failure != null) {
-            error.inc(1);
+            errorRejections.inc(1);
           } else if (!Boolean.TRUE.equals(accepted)) {
-            declined.inc(1);
+            declinedRejections.inc(1);
           }
         });
   }

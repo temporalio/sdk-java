@@ -1,6 +1,7 @@
 package io.temporal.internal.replay;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.history.v1.History;
@@ -169,7 +170,8 @@ public class ServiceWorkflowHistoryIteratorTest {
             .setPayloadSizeThreshold(0)
             .build(),
         "default",
-        PayloadCache.disabled());
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   private static History historyWithInput(Payload payload) {

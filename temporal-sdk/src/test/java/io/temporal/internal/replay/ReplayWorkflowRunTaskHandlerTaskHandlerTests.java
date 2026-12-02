@@ -229,7 +229,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
@@ -295,7 +296,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
@@ -347,7 +349,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
         ExternalStorageRunner.create(
             ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
@@ -399,7 +402,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();

@@ -3,6 +3,7 @@ package io.temporal.internal.worker;
 import com.google.common.collect.ImmutableMap;
 import com.uber.m3.tally.RootScopeBuilder;
 import com.uber.m3.tally.Scope;
+import io.temporal.api.common.v1.Payload;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowOptions;
@@ -10,6 +11,7 @@ import io.temporal.common.reporter.TestStatsReporter;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.InMemoryPayloadCache;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.testing.TestEnvironmentOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
@@ -18,13 +20,16 @@ import io.temporal.worker.WorkerFactory;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
 
-/** e2e test of a Worker sharing its client's payload cache. */
+/** e2e test of a Worker sharing its client's payload cache, with metrics for each. */
 public class WorkflowWorkerPayloadCacheTest {
   private static final String TASK_QUEUE = "payload-cache";
 
@@ -32,6 +37,7 @@ public class WorkflowWorkerPayloadCacheTest {
   private final TestStatsReporter reporter = new TestStatsReporter();
   private final Scope metricsScope =
       new RootScopeBuilder().reporter(reporter).reportEvery(com.uber.m3.util.Duration.ofMillis(10));
+  private final HitCountingPayloadCache cache = new HitCountingPayloadCache();
 
   private TestWorkflowEnvironment testEnvironment;
   private WorkflowClient client;
@@ -52,7 +58,7 @@ public class WorkflowWorkerPayloadCacheTest {
                         .setDriver(driver)
                         .setPayloadSizeThreshold(0)
                         .build())
-                .setPayloadCache(new InMemoryPayloadCache())
+                .setPayloadCache(cache)
                 .build());
     workerFactory = WorkerFactory.newInstance(client);
     workerFactory.newWorker(TASK_QUEUE).registerWorkflowImplementationTypes(EchoWorkflowImpl.class);
@@ -87,6 +93,72 @@ public class WorkflowWorkerPayloadCacheTest {
             .buildKeepingLast();
     reporter.assertCounter(
         MetricsType.PAYLOAD_CACHE_LOOKUP_HIT_COUNTER, workerTags, hits -> hits >= 1);
+  }
+
+  @Test
+  public void clientAndWorkerEachRecordTheirOwnHitsExactlyOnce() throws Exception {
+    EchoWorkflow workflow =
+        client.newWorkflowStub(
+            EchoWorkflow.class,
+            WorkflowOptions.newBuilder()
+                .setTaskQueue(TASK_QUEUE)
+                .setWorkflowId("extstore-cache-" + UUID.randomUUID())
+                .build());
+
+    Assert.assertEquals("echo: hello", workflow.echo("hello"));
+
+    metricsScope.close();
+    Map<String, String> clientTags = MetricsTag.defaultTags(testEnvironment.getNamespace());
+    Map<String, String> workerTags =
+        ImmutableMap.<String, String>builder()
+            .putAll(clientTags)
+            .put(MetricsTag.TASK_QUEUE, TASK_QUEUE)
+            .buildKeepingLast();
+    AtomicLong clientHits = new AtomicLong();
+    AtomicLong workerHits = new AtomicLong();
+    reporter.assertCounter(
+        MetricsType.PAYLOAD_CACHE_LOOKUP_HIT_COUNTER,
+        clientTags,
+        hits -> {
+          clientHits.set(hits);
+          return hits >= 1;
+        });
+    reporter.assertCounter(
+        MetricsType.PAYLOAD_CACHE_LOOKUP_HIT_COUNTER,
+        workerTags,
+        hits -> {
+          workerHits.set(hits);
+          return hits >= 1;
+        });
+    Assert.assertEquals(cache.hits.get(), clientHits.get() + workerHits.get());
+  }
+
+  @Test
+  public void clientOptionsKeepTheOriginalCache() {
+    Assert.assertSame(cache, client.getOptions().getPayloadCache());
+  }
+
+  private static final class HitCountingPayloadCache implements PayloadCache {
+    private final PayloadCache delegate = new InMemoryPayloadCache();
+    private final AtomicLong hits = new AtomicLong();
+
+    @Override
+    public CompletableFuture<Optional<Payload>> get(String key) {
+      return delegate
+          .get(key)
+          .thenApply(
+              cachedPayload -> {
+                if (cachedPayload.isPresent()) {
+                  hits.incrementAndGet();
+                }
+                return cachedPayload;
+              });
+    }
+
+    @Override
+    public CompletableFuture<Boolean> set(String key, Payload payload) {
+      return delegate.set(key, payload);
+    }
   }
 
   @WorkflowInterface

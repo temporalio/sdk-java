@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.common.CancellationToken;
 import io.temporal.internal.concurrent.structured.CancelSource;
@@ -143,7 +144,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
 
     List<Payload> stored =
         transformer
@@ -171,7 +173,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     List<Payload> input = Arrays.asList(payload("1-a"), payload("2-b"), payload("1-c"));
 
     List<Payload> stored = transformer.store(input, null, CancellationToken.none()).get();
@@ -198,7 +201,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     StorageDriverTargetInfo target =
         new StorageDriverWorkflowInfo("ns", "wf-id", "run-id", "MyWorkflow");
 
@@ -238,7 +242,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "my-namespace",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
 
     transformer
         .store(Collections.singletonList(payload("a")), null, CancellationToken.none())
@@ -339,7 +344,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
 
     Throwable cause =
         causeOf(
@@ -377,7 +383,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
 
     CompletableFuture<List<Payload>> result =
         transformer.store(
@@ -463,7 +470,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setPayloadSizeThreshold(0)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
 
     transformer.store(Collections.singletonList(payload("a")), null, caller.token());
 
@@ -475,7 +483,8 @@ public class ExternalStoragePayloadTransformerTest {
     return ExternalStoragePayloadTransformer.fromOptions(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold).build(),
         "default",
-        PayloadCache.disabled());
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   private static Payload payload(String data) {

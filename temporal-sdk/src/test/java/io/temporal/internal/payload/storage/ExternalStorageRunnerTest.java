@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CommandOrBuilder;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
@@ -283,7 +284,8 @@ public class ExternalStorageRunnerTest {
                 .setPayloadSizeThreshold(threshold)
                 .build(),
             "default",
-            PayloadCache.disabled());
+            PayloadCache.disabled(),
+            new NoopScope());
     return new ExternalStorageRunner(payloadTransformer, 4);
   }
 
