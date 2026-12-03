@@ -27,14 +27,21 @@ public class MainTest {
     Path environment = configFile("environment rules.properties", false);
     assertCheckExitCode(1, null);
     assertCheckExitCode(0, environment.toString());
+    Path unrelated = configFile("unrelated.properties", "java/lang/System.nanoTime", true);
+    assertCheckExitCode(1, unrelated.toString());
   }
 
   @Test
   public void explicitConfigOverridesEnvironment() throws Exception {
     Path environment = configFile("environment.properties", false);
     Path explicit = configFile("explicit.properties", true);
-    assertCheckExitCode(0, environment.toString());
+    Path empty = temp.newFile("empty.properties").toPath();
+    Path unrelated = configFile("unrelated.properties", "java/lang/System.nanoTime", true);
+    Path specific = configFile("specific.properties", "java/lang/System.currentTimeMillis()", true);
+    assertCheckExitCode(0, environment.toString(), "--config", empty.toString());
+    assertCheckExitCode(0, environment.toString(), "--config", unrelated.toString());
     assertCheckExitCode(1, environment.toString(), "--config", explicit.toString());
+    assertCheckExitCode(1, environment.toString(), "--config", specific.toString());
   }
 
   @Test
@@ -68,10 +75,14 @@ public class MainTest {
   }
 
   private Path configFile(String name, boolean invalid) throws Exception {
+    return configFile(name, "java/lang/System.currentTimeMillis", invalid);
+  }
+
+  private Path configFile(String name, String member, boolean invalid) throws Exception {
     Path file = temp.newFile(name).toPath();
     Files.write(
         file,
-        ("temporal.workflowcheck.invalid.java/lang/System.currentTimeMillis=" + invalid + "\n")
+        ("temporal.workflowcheck.invalid." + member + "=" + invalid + "\n")
             .getBytes(StandardCharsets.UTF_8));
     return file;
   }
