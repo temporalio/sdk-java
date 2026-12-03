@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
-import java.net.URL;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -67,7 +67,7 @@ final class FakeGcsServer extends ExternalResource {
   private boolean isReady() throws IOException {
     HttpURLConnection connection =
         (HttpURLConnection)
-            new URL(endpoint + "/storage/v1/b?project=temporal-test").openConnection();
+            URI.create(endpoint + "/storage/v1/b?project=temporal-test").toURL().openConnection();
     connection.setConnectTimeout(1000);
     connection.setReadTimeout(1000);
     try {
