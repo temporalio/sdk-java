@@ -2,7 +2,6 @@ package io.temporal.internal.payload.storage;
 
 import com.google.common.base.Throwables;
 import com.google.protobuf.Message;
-import io.temporal.api.common.v1.Header;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.sdk.v1.ExternalStorageReference;
 import io.temporal.common.CancellationToken;
@@ -13,7 +12,6 @@ import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -87,24 +85,6 @@ public final class ExternalStorageRunner {
   public void encodeReferences(Message.Builder builder, @Nullable PayloadCodec codec) {
     if (encodeReferences) {
       join(ExternalStorageReferenceCodec.encode(builder, codec));
-    }
-  }
-
-  /**
-   * Stores the payloads of {@code header}, then encodes the references that replace the fields
-   * named by {@code codecKeys} with {@code codec}.
-   *
-   * @param codecKeys the fields that {@code codec} encoded, because their producer opted in
-   */
-  public void storeHeader(
-      Header.Builder header,
-      Set<String> codecKeys,
-      @Nullable PayloadCodec codec,
-      @Nullable StorageDriverTargetInfo target,
-      CancellationToken<CancellationException> cancellationToken) {
-    store(header, target, null, cancellationToken);
-    if (encodeReferences) {
-      ExternalStorageReferenceCodec.encode(header, codecKeys, codec);
     }
   }
 
