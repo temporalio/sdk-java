@@ -27,6 +27,7 @@ import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ActivityStorageTargets;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.internal.worker.ActivityTaskHandler.Result;
@@ -552,13 +553,15 @@ final class ActivityWorker implements SuspendableWorker {
       PollActivityTaskQueueResponse.Builder builder = built.toBuilder();
       if (built.hasHeartbeatDetails()) {
         builder.setHeartbeatDetails(
-            externalStorageRunner.retrieve(
+            ExternalStorageOperations.retrieve(
+                externalStorageRunner,
                 built.getHeartbeatDetails(),
                 codec(ActivitySerializationContexts.result(namespace, info)),
                 storageCancellation.token()));
       }
       return new ActivityTask(
-          externalStorageRunner.retrieve(
+          ExternalStorageOperations.retrieve(
+              externalStorageRunner,
               builder.build(),
               codec(ActivitySerializationContexts.activity(namespace, info)),
               storageCancellation.token()),
@@ -573,7 +576,8 @@ final class ActivityWorker implements SuspendableWorker {
         return;
       }
       try {
-        externalStorageRunner.store(
+        ExternalStorageOperations.store(
+            externalStorageRunner,
             builder,
             storageTargetForActivityTask(namespace, pollResponse),
             null,

@@ -8,7 +8,6 @@ import io.temporal.common.CancellationToken;
 import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.payload.visitor.PayloadVisitorOptions;
 import io.temporal.internal.payload.visitor.PayloadVisitors;
-import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
@@ -23,6 +22,9 @@ import javax.annotation.Nullable;
  * {@link PayloadVisitors} transforming payloads to and from {@link ExternalStorageReference} using
  * {@link ExternalStoragePayloadTransformer}. Use {@link ExternalStorage} via {@link #create} to
  * configure external storage.
+ *
+ * <p>The runner only handles plain references. {@link ExternalStorageOperations} adds the payload
+ * codec passes over references.
  */
 public final class ExternalStorageRunner {
   private final ExternalStoragePayloadTransformer payloadTransformer;
@@ -49,6 +51,11 @@ public final class ExternalStorageRunner {
     this.encodeReferences = encodeReferences;
   }
 
+  /** Whether the references that replace stored payloads are encoded with the payload codec. */
+  boolean isEncodeReferences() {
+    return encodeReferences;
+  }
+
   /** Stores the payloads of {@code builder}, leaving the references that replace them plain. */
   public void store(
       Message.Builder builder,
@@ -56,36 +63,6 @@ public final class ExternalStorageRunner {
       @Nullable MessageVisitor<StorageDriverTargetInfo> targetVisitor,
       CancellationToken<CancellationException> cancellationToken) {
     store(builder, target, targetVisitor, cancellationToken, null);
-  }
-
-  /**
-   * Stores the payloads of {@code builder}, then encodes the references that replace them with
-   * {@code codec}.
-   *
-   * @param codec the codec that encoded the payloads of {@code builder}, or null if there is none
-   */
-  public void store(
-      Message.Builder builder,
-      @Nullable StorageDriverTargetInfo target,
-      @Nullable MessageVisitor<StorageDriverTargetInfo> targetVisitor,
-      @Nullable PayloadCodec codec,
-      CancellationToken<CancellationException> cancellationToken) {
-    store(builder, target, targetVisitor, cancellationToken);
-    encodeReferences(builder, codec);
-  }
-
-  /**
-   * Encodes the plain references in {@code builder} with {@code codec}, if reference encoding is
-   * on. Call it once the store has completed. The codec runs on the calling thread, so that a slow
-   * codec never holds a driver's thread, and like any codec call it is not bounded by the store's
-   * cancellation.
-   *
-   * @param codec the codec that encoded the payloads of {@code builder}, or null if there is none
-   */
-  public void encodeReferences(Message.Builder builder, @Nullable PayloadCodec codec) {
-    if (encodeReferences) {
-      join(ExternalStorageReferenceCodec.encode(builder, codec));
-    }
   }
 
   public void store(
@@ -125,26 +102,6 @@ public final class ExternalStorageRunner {
     return retrieve(message, cancellationToken, null);
   }
 
-  /**
-   * Decodes the references in {@code message} that were encoded with the payload codec, then
-   * retrieves every reference.
-   *
-   * @param codec the codec to decode the payloads of {@code message} with, or null if there is none
-   */
-  public <T extends Message> T retrieve(
-      T message,
-      @Nullable PayloadCodec codec,
-      CancellationToken<CancellationException> cancellationToken) {
-    Message.Builder builder = message.toBuilder();
-    if (!getOrThrowIfCancelled(
-        ExternalStorageReferenceCodec.decode(builder, codec), cancellationToken)) {
-      return message;
-    }
-    @SuppressWarnings("unchecked")
-    T decoded = (T) builder.build();
-    return retrieve(decoded, cancellationToken);
-  }
-
   public <T extends Message> T retrieve(
       T message,
       CancellationToken<CancellationException> cancellationToken,
@@ -181,7 +138,7 @@ public final class ExternalStorageRunner {
     join(PayloadVisitors.visit(message.toBuilder(), options));
   }
 
-  private static void join(CompletableFuture<?> future) {
+  static void join(CompletableFuture<?> future) {
     try {
       future.join();
     } catch (CompletionException e) {
@@ -191,7 +148,7 @@ public final class ExternalStorageRunner {
     }
   }
 
-  private static <T> T getOrThrowIfCancelled(
+  static <T> T getOrThrowIfCancelled(
       CompletableFuture<T> future, CancellationToken<CancellationException> cancellationToken) {
     CompletableFuture<Void> cancellation = cancellationToken.getCancellationFuture();
     try {
