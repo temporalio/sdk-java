@@ -28,6 +28,7 @@ import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.StorageOperationMetrics;
 import io.temporal.internal.payload.visitor.MessageVisitor;
@@ -516,13 +517,7 @@ final class WorkflowWorker implements SuspendableWorker {
       // rethrow it here so the handle() method can decide what to do.
       throw e;
     } catch (Exception e) {
-      throw new ExternalStorageTaskFailure("External storage store failed", e);
-    }
-  }
-
-  private static final class ExternalStorageTaskFailure extends RuntimeException {
-    ExternalStorageTaskFailure(String message, Throwable cause) {
-      super(message, cause);
+      throw new ExternalStorageException("External storage store failed", e);
     }
   }
 
@@ -689,7 +684,7 @@ final class WorkflowWorker implements SuspendableWorker {
                       queryCompleted.toBuilder(),
                       workflowTypeScope,
                       workflowStorageTarget(workflowExecution, workflowType));
-                } catch (ExternalStorageTaskFailure e) {
+                } catch (ExternalStorageException e) {
                   Failure failure =
                       storageFailure(
                           workflowExecution.getWorkflowId(), e, "Failed to send query response");
@@ -871,13 +866,12 @@ final class WorkflowWorker implements SuspendableWorker {
                         workflowStorageTarget(workflowExecution, workflowType),
                         uploadMetrics);
                   }
-                } catch (ExternalStorageTaskFailure e) {
+                } catch (ExternalStorageException e) {
                   releaseReason = SlotReleaseReason.error(e);
                   handleReportingFailure(
                       e, currentTask, result, workflowExecution, workflowTypeScope);
                   taskFailedCause =
-                      WorkflowTaskFailedCause
-                          .WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE;
+                      WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE;
 
                   String messagePrefix =
                       String.format(
@@ -889,7 +883,7 @@ final class WorkflowWorker implements SuspendableWorker {
                               storageFailure(workflowExecution.getWorkflowId(), e, messagePrefix))
                           .setCause(
                               WorkflowTaskFailedCause
-                                  .WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE);
+                                  .WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE);
                   sendTaskFailed(
                       currentTask.getTaskToken(),
                       storageFailedBuilder,
@@ -927,6 +921,9 @@ final class WorkflowWorker implements SuspendableWorker {
                   break;
                 case WORKFLOW_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE:
                   taskFailureType = MetricsTag.TASK_FAILURE_VALUE_PAYLOADS_TOO_LARGE;
+                  break;
+                case WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE:
+                  taskFailureType = MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR;
                   break;
                 default:
                   taskFailureType = MetricsTag.TASK_FAILURE_VALUE_WORKFLOW_ERROR;
@@ -1012,6 +1009,11 @@ final class WorkflowWorker implements SuspendableWorker {
               workflowTaskFailureScope.tagged(
                   ImmutableMap.of(
                       TASK_FAILURE_TYPE, MetricsTag.TASK_FAILURE_VALUE_NON_DETERMINISM_ERROR));
+        } else if (e instanceof ExternalStorageException) {
+          workflowTaskFailureScope =
+              workflowTaskFailureScope.tagged(
+                  ImmutableMap.of(
+                      TASK_FAILURE_TYPE, MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR));
         } else {
           workflowTaskFailureScope =
               workflowTaskFailureScope.tagged(
@@ -1274,17 +1276,11 @@ final class WorkflowWorker implements SuspendableWorker {
     }
 
     private Failure storageFailure(
-        String workflowId, ExternalStorageTaskFailure e, String messagePrefix) {
-      ApplicationFailure applicationFailure =
-          ApplicationFailure.newBuilder()
-              .setMessage(messagePrefix + ": " + (e.getCause() != null ? e.getCause() : e))
-              .setType(ExternalStorageTaskFailure.class.getSimpleName())
-              .build();
-      applicationFailure.setStackTrace(new StackTraceElement[0]);
+        String workflowId, ExternalStorageException e, String messagePrefix) {
       return options
           .getDataConverter()
           .withContext(new WorkflowSerializationContext(namespace, workflowId))
-          .exceptionToFailure(applicationFailure);
+          .exceptionToFailure(FailureUtils.newExternalStorageFailure(messagePrefix, e));
     }
 
     private Failure payloadsTooLargeFailure(String workflowId, PayloadLimitViolation violation) {
