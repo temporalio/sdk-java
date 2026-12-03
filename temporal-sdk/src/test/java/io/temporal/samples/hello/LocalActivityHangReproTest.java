@@ -1,5 +1,6 @@
 package io.temporal.samples.hello;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -18,6 +19,7 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.client.WorkflowTargetOptions;
 import io.temporal.common.RetryOptions;
+import io.temporal.failure.ActivityFailure;
 import io.temporal.failure.TimeoutFailure;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.testing.TestWorkflowRule;
@@ -26,6 +28,7 @@ import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -41,6 +44,10 @@ public class LocalActivityHangReproTest {
 
   private static final int LOCAL_ACTIVITY_POOL_SIZE = 5;
   private static final int FILLER_WORKFLOW_COUNT = 2;
+
+  // Comfortably above the ~5s bounded-offer rejection path but below the victim's 60s workflow
+  // execution timeout, so termination via the outer timeout cannot satisfy the recovery assertion.
+  private static final long WORKFLOW_TIMEOUT_MASK_BOUND_MS = 30_000;
 
   static final List<java.net.ServerSocket> hangingSockets = new CopyOnWriteArrayList<>();
 
@@ -248,6 +255,7 @@ public class LocalActivityHangReproTest {
                 .build());
     WorkflowClient.start(victim::run, "victim-payment");
     log.info("Started victim workflow: {}", victimId);
+    long victimStartMillis = System.currentTimeMillis();
 
     log.info("=== PHASE 3: victim must recover — fail with a timeout, not hang ===");
     printWorkflowHistory(client, victimId);
@@ -264,9 +272,48 @@ public class LocalActivityHangReproTest {
           "Victim workflow still hanging after 60s — the pool exhaustion starvation of issue #2823"
               + " is not fixed");
     } catch (WorkflowFailedException e) {
+      // The victim has a 60s workflow execution timeout. If the failure arrived only through that
+      // outer timeout instead of the Local Activity rejection path, the elapsed time reaches ~60s
+      // and this assertion exposes the masking. The schedule-to-start rejection produces the
+      // failure within seconds.
+      long elapsedMillis = System.currentTimeMillis() - victimStartMillis;
       assertTrue(
-          "victim must fail with a timeout failure, got: " + e.getCause(), hasTimeoutFailure(e));
-      log.info("=== RECOVERY VERIFIED — victim failed with a Local Activity timeout ===");
+          "victim terminated only via the outer workflow execution timeout — the Local Activity"
+              + " recovery path did not execute. elapsed="
+              + elapsedMillis
+              + "ms",
+          elapsedMillis < WORKFLOW_TIMEOUT_MASK_BOUND_MS);
+
+      // The failure must be attributed to the Local Activity itself, not a workflow-level timeout.
+      ActivityFailure activityFailure = findActivityFailure(e);
+      assertTrue(
+          "victim failure must be a Local Activity failure, got: " + e.getCause(),
+          activityFailure != null);
+      assertEquals(
+          "victim's Local Activity type",
+          "TriggerSettleAppFeesWorkflow",
+          activityFailure.getActivityType());
+      // Executor saturation produces TIMEOUT_TYPE_SCHEDULE_TO_START. A generic TimeoutFailure is
+      // not sufficient — startToClose, scheduleToClose, or the workflow execution timeout must not
+      // satisfy this assertion.
+      assertEquals(
+          "victim must fail with the schedule-to-start timeout produced by executor rejection",
+          TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START,
+          getActivityTimeoutType(e));
+
+      // The Local Activity layer must have recorded its terminal result in history.
+      List<HistoryEvent> events = printWorkflowHistory(client, victimId);
+      assertTrue(
+          "victim's Local Activity failure must be recorded as a LocalActivity marker",
+          events.stream()
+              .anyMatch(
+                  ev ->
+                      ev.getEventType() == EventType.EVENT_TYPE_MARKER_RECORDED
+                          && "LocalActivity"
+                              .equals(ev.getMarkerRecordedEventAttributes().getMarkerName())));
+
+      log.info(
+          "=== RECOVERY VERIFIED — victim failed with a scheduleToStart Local Activity timeout ===");
       log.info(
           "Pool size: {} — leaked threads: {}", LOCAL_ACTIVITY_POOL_SIZE, hangingSockets.size());
     }
@@ -433,7 +480,7 @@ public class LocalActivityHangReproTest {
   // Helpers
   // -------------------------------------------------------------------------
 
-  private void printWorkflowHistory(WorkflowClient client, String workflowId) {
+  private List<HistoryEvent> printWorkflowHistory(WorkflowClient client, String workflowId) {
     try {
       WorkflowServiceStubs serviceStubs = client.getWorkflowServiceStubs();
       String namespace = client.getOptions().getNamespace();
@@ -474,8 +521,10 @@ public class LocalActivityHangReproTest {
         log.warn("  *** SMOKING GUN: local activity never started — pool exhausted ***");
       }
       log.info("=== END EVENT HISTORY ===");
+      return events;
     } catch (Exception e) {
       log.error("Failed to fetch history for [{}]: {}", workflowId, e.getMessage());
+      return Collections.emptyList();
     }
   }
 
@@ -498,13 +547,27 @@ public class LocalActivityHangReproTest {
     }
   }
 
-  private static boolean hasTimeoutFailure(Throwable e) {
+  private static ActivityFailure findActivityFailure(Throwable e) {
     while (e != null) {
-      if (e instanceof TimeoutFailure) {
-        return true;
+      if (e instanceof ActivityFailure) {
+        return (ActivityFailure) e;
       }
       e = e.getCause();
     }
-    return false;
+    return null;
+  }
+
+  private static TimeoutType getActivityTimeoutType(Throwable e) {
+    boolean sawActivityFailure = false;
+    while (e != null) {
+      if (e instanceof ActivityFailure) {
+        sawActivityFailure = true;
+      }
+      if (e instanceof TimeoutFailure && sawActivityFailure) {
+        return ((TimeoutFailure) e).getTimeoutType();
+      }
+      e = e.getCause();
+    }
+    return null;
   }
 }
