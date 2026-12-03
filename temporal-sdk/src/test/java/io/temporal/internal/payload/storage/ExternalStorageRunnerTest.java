@@ -280,8 +280,9 @@ public class ExternalStorageRunnerTest {
             ExternalStorage.newBuilder()
                 .setDriver(driver)
                 .setPayloadSizeThreshold(threshold)
-                .build());
-    return new ExternalStorageRunner(payloadTransformer, 4);
+                .build(),
+            "default");
+    return new ExternalStorageRunner(payloadTransformer, 4, false);
   }
 
   private static Payload payload(String data) {

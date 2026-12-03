@@ -10,6 +10,7 @@ import io.temporal.api.enums.v1.TaskQueueType;
 import io.temporal.api.enums.v1.WorkerStatus;
 import io.temporal.api.worker.v1.EnvironmentInfo;
 import io.temporal.api.worker.v1.PluginInfo;
+import io.temporal.api.worker.v1.StorageDriverInfo;
 import io.temporal.api.worker.v1.WorkerHeartbeat;
 import io.temporal.api.worker.v1.WorkerHostInfo;
 import io.temporal.api.worker.v1.WorkerPollerInfo;
@@ -30,6 +31,8 @@ import io.temporal.internal.sync.WorkflowInternal;
 import io.temporal.internal.sync.WorkflowThreadExecutor;
 import io.temporal.internal.worker.*;
 import io.temporal.internal.worker.TaskCounter;
+import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.StorageDriver;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.Version;
 import io.temporal.serviceclient.WorkflowServiceStubs;
@@ -42,9 +45,12 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,6 +58,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.slf4j.Logger;
@@ -67,6 +74,7 @@ public final class Worker {
   private final String taskQueue;
   private final String workerInstanceKey = UUID.randomUUID().toString();
   private final List<WorkerPlugin> plugins;
+  private final List<StorageDriverInfo> storageDrivers;
   private final WorkflowServiceStubs service;
   private final String namespace;
   private final String identity;
@@ -135,6 +143,7 @@ public final class Worker {
             .setDataConverter(clientInternal.getInternalDataConverter())
             .build();
     this.cache = cache;
+    this.storageDrivers = storageDriverInfos(clientOptions.getExternalStorage());
     ExternalStorageRunner externalStorageRunner = clientInternal.getExternalStorageRunner();
     factoryOptions = WorkerFactoryOptions.newBuilder(factoryOptions).validateAndBuildWithDefaults();
     String namespace = clientOptions.getNamespace();
@@ -775,16 +784,38 @@ public final class Worker {
         hb.setTotalStickyCacheMiss(cache.getCacheMisses());
         hb.setCurrentStickyCacheSize(cache.getCurrentCacheSize());
 
-        // A plugin can be registered on both the client and the worker factory, so report each
-        // name once.
-        plugins.stream()
-            .map(WorkerPlugin::getName)
-            .distinct()
-            .forEach(name -> hb.addPlugins(PluginInfo.newBuilder().setName(name).build()));
+        hb.addAllPlugins(heartbeatPluginInfos());
+        hb.addAllDrivers(storageDrivers);
 
         return hb.build();
       }
     };
+  }
+
+  private List<PluginInfo> heartbeatPluginInfos() {
+    List<PluginInfo> infos = new ArrayList<>();
+    Set<String> names = new HashSet<>();
+    // Report each name once. Plugins propagated from the client come before factory plugins.
+    for (WorkerPlugin plugin : plugins) {
+      String name = plugin.getName();
+      if (names.add(name)) {
+        infos.add(PluginInfo.newBuilder().setName(name).setVersion(plugin.getVersion()).build());
+      }
+    }
+    return infos;
+  }
+
+  // Several drivers can share an implementation, so each type is reported once.
+  private static List<StorageDriverInfo> storageDriverInfos(
+      @Nullable ExternalStorage externalStorage) {
+    if (externalStorage == null) {
+      return Collections.emptyList();
+    }
+    return externalStorage.getDrivers().stream()
+        .map(StorageDriver::getType)
+        .distinct()
+        .map(type -> StorageDriverInfo.newBuilder().setType(type).build())
+        .collect(Collectors.toList());
   }
 
   boolean requestCancelActivity(byte[] taskToken) {

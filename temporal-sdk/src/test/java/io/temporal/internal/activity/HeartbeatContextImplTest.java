@@ -1,5 +1,6 @@
 package io.temporal.internal.activity;
 
+import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static org.junit.Assert.*;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -23,6 +24,9 @@ import io.temporal.client.ActivityCanceledException;
 import io.temporal.client.ActivityCompletionException;
 import io.temporal.client.WorkflowClient;
 import io.temporal.common.CancellationToken;
+import io.temporal.common.converter.CodecDataConverter;
+import io.temporal.common.converter.DataConverter;
+import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.common.converter.GlobalDataConverter;
 import io.temporal.failure.TimeoutFailure;
 import io.temporal.internal.payload.limits.LimitClass;
@@ -30,7 +34,10 @@ import io.temporal.internal.payload.limits.LimitSeverity;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
+import io.temporal.internal.payload.storage.EnvelopeCodec;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.TestStorageDriver;
+import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
@@ -54,6 +61,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.annotation.Nonnull;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -707,15 +716,108 @@ public class HeartbeatContextImplTest {
     assertTrue("the abandoned store should be cancelled", driver.firstCancelled());
   }
 
+  @Test
+  public void aStoreThatOutlastsTheHeartbeatIntervalIsDropped() {
+    ScheduledExecutorService driverThread = Executors.newSingleThreadScheduledExecutor();
+    try {
+      DelayedDriver driver =
+          new DelayedDriver(
+              TestStorageDriver.create(), driverThread, OFFLOAD_INTERVAL.toMillis() * 2);
+      HeartbeatContextImpl ctx =
+          createHeartbeatContextWithStorage(driver, 0, false, GlobalDataConverter.get());
+
+      ctx.heartbeat("details");
+
+      verify(blockingStub, never())
+          .recordActivityTaskHeartbeat(any(RecordActivityTaskHeartbeatRequest.class));
+      assertTrue(
+          "the store should be cancelled once the interval passes",
+          driver.lastToken.isCancellationRequested());
+    } finally {
+      driverThread.shutdownNow();
+    }
+  }
+
+  @Test
+  public void theReferenceCodecIsNotTimedAgainstTheHeartbeatInterval() {
+    when(blockingStub.recordActivityTaskHeartbeat(any(RecordActivityTaskHeartbeatRequest.class)))
+        .thenReturn(RecordActivityTaskHeartbeatResponse.getDefaultInstance());
+    ScheduledExecutorService driverThread = Executors.newSingleThreadScheduledExecutor();
+    try {
+      // The store completes on another thread halfway through the interval, and the codec then
+      // takes the rest of the interval and more to encode the reference.
+      StorageDriver driver =
+          new DelayedDriver(
+              TestStorageDriver.create(), driverThread, OFFLOAD_INTERVAL.toMillis() / 2);
+      EnvelopeCodec envelope = new EnvelopeCodec();
+      AtomicReference<Thread> referenceEncodeThread = new AtomicReference<>();
+      PayloadCodec slowOnReferences =
+          new PayloadCodec() {
+            @Override
+            @Nonnull
+            public List<Payload> encode(@Nonnull List<Payload> payloads) {
+              int before = envelope.referenceEncodes.get();
+              List<Payload> encoded = envelope.encode(payloads);
+              if (envelope.referenceEncodes.get() > before) {
+                referenceEncodeThread.set(Thread.currentThread());
+                sleepUninterruptibly(OFFLOAD_INTERVAL.toMillis());
+              }
+              return encoded;
+            }
+
+            @Override
+            @Nonnull
+            public List<Payload> decode(@Nonnull List<Payload> payloads) {
+              return envelope.decode(payloads);
+            }
+          };
+      HeartbeatContextImpl ctx =
+          createHeartbeatContextWithStorage(
+              driver,
+              0,
+              true,
+              new CodecDataConverter(
+                  DefaultDataConverter.STANDARD_INSTANCE,
+                  Collections.singletonList(slowOnReferences)));
+
+      ctx.heartbeat("details");
+
+      ArgumentCaptor<RecordActivityTaskHeartbeatRequest> sent =
+          ArgumentCaptor.forClass(RecordActivityTaskHeartbeatRequest.class);
+      verify(blockingStub).recordActivityTaskHeartbeat(sent.capture());
+      assertTrue(
+          "the heartbeat should carry an encoded reference",
+          sent.getValue()
+              .getDetails()
+              .getPayloads(0)
+              .containsMetadata("__temporal_external_storage_reference"));
+      assertEquals(1, envelope.referenceEncodes.get());
+      // The first heartbeat is sent synchronously, so the calling thread is the heartbeat's.
+      assertSame(
+          "the reference codec should run on the heartbeat's thread, not the driver's",
+          Thread.currentThread(),
+          referenceEncodeThread.get());
+    } finally {
+      driverThread.shutdownNow();
+    }
+  }
+
   private HeartbeatContextImpl createHeartbeatContextWithStorage(StorageDriver driver) {
+    return createHeartbeatContextWithStorage(driver, 100, false, GlobalDataConverter.get());
+  }
+
+  private HeartbeatContextImpl createHeartbeatContextWithStorage(
+      StorageDriver driver, int threshold, boolean encodeReferences, DataConverter converter) {
+    ExternalStorage.Builder storage =
+        ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold);
     ExternalStorageRunner runner =
         ExternalStorageRunner.create(
-            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(100).build());
+            (encodeReferences ? encodingReferences(storage) : storage).build(), "default");
     return new HeartbeatContextImpl(
         service,
         "test-namespace",
         activityInfoWithHeartbeatTimeout(Duration.ZERO),
-        GlobalDataConverter.get(),
+        converter,
         heartbeatExecutor,
         new NoopScope(),
         "test-identity",
@@ -728,6 +830,68 @@ public class HeartbeatContextImplTest {
 
   private static String largeDetails(String tag) {
     return tag + String.join("", Collections.nCopies(20, "0123456789"));
+  }
+
+  private static void sleepUninterruptibly(long millis) {
+    try {
+      Thread.sleep(millis);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    }
+  }
+
+  /** Completes each store on {@code completer} after {@code delayMillis}. */
+  private static final class DelayedDriver implements StorageDriver {
+    private final StorageDriver delegate;
+    private final ScheduledExecutorService completer;
+    private final long delayMillis;
+    volatile CancellationToken<?> lastToken;
+
+    DelayedDriver(StorageDriver delegate, ScheduledExecutorService completer, long delayMillis) {
+      this.delegate = delegate;
+      this.completer = completer;
+      this.delayMillis = delayMillis;
+    }
+
+    @Override
+    public String getName() {
+      return delegate.getName();
+    }
+
+    @Override
+    public String getType() {
+      return delegate.getType();
+    }
+
+    @Override
+    public CompletableFuture<List<StorageDriverClaim>> store(
+        StorageDriverStoreContext context, List<Payload> payloads) {
+      lastToken = context.getCancellationToken();
+      CompletableFuture<List<StorageDriverClaim>> claims = new CompletableFuture<>();
+      completer.schedule(
+          () -> delegate.store(context, payloads).whenComplete(complete(claims)),
+          delayMillis,
+          TimeUnit.MILLISECONDS);
+      return claims;
+    }
+
+    @Override
+    public CompletableFuture<List<Payload>> retrieve(
+        StorageDriverRetrieveContext context, List<StorageDriverClaim> claims) {
+      return delegate.retrieve(context, claims);
+    }
+
+    private static <T> java.util.function.BiConsumer<T, Throwable> complete(
+        CompletableFuture<T> target) {
+      return (value, failure) -> {
+        if (failure != null) {
+          target.completeExceptionally(failure);
+        } else {
+          target.complete(value);
+        }
+      };
+    }
   }
 
   /** Never completes its first store, so the SDK has to abandon it. */
