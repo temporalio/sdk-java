@@ -52,10 +52,11 @@ The application owns the Google client; see [Configuration](#configuration).
 ## Configuration
 
 The adapter runs each blocking GCS call on its own thread pool of up to 400 threads, matching the
-worker's default 200 activity slots and 200 workflow task slots. Threads start on demand and stop
-after a minute without work; calls beyond the limit wait in a queue. If you raise the worker's
-slots, raise the pool with `setThreadPoolMaxSize(n)` to at least the activity slots plus workflow
-task slots. A smaller pool queues storage calls and slows workflow tasks under load.
+worker's default 200 activity slots and 200 workflow task slots. Idle threads are reused, new
+threads start only when none is idle, and threads stop after 10 seconds without work; calls beyond
+the limit wait in a queue. If you raise the worker's slots, raise the pool with
+`setThreadPoolMaxSize(n)` to at least the activity slots plus workflow task slots. A smaller pool
+queues storage calls and slows workflow tasks under load.
 
 To use your own executor instead, such as `Executors.newVirtualThreadPerTaskExecutor()` on
 Java 21+, call `setExecutor(...)`. Avoid an executor that rejects tasks, because a rejection fails
