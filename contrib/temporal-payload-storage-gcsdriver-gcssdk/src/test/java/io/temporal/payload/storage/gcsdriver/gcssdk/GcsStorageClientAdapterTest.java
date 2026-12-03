@@ -104,6 +104,36 @@ public class GcsStorageClientAdapterTest {
   }
 
   @Test
+  public void builtInPoolReusesIdleThreads() throws Exception {
+    List<Thread> threads = new CopyOnWriteArrayList<>();
+    when(storage.readAllBytes(any(BlobId.class)))
+        .thenAnswer(
+            invocation -> {
+              threads.add(Thread.currentThread());
+              return new byte[] {1};
+            });
+    try (GcsStorageClientAdapter pooled =
+        GcsStorageClientAdapter.newBuilder().setStorage(storage).build()) {
+      for (int i = 0; i < 20; i++) {
+        if (i > 0) {
+          awaitIdle(threads.get(0));
+        }
+        pooled.getObject("bucket", "object-" + i).get(5, TimeUnit.SECONDS);
+      }
+    }
+    assertEquals(Collections.nCopies(20, threads.get(0)), threads);
+  }
+
+  /** Waits until a pool thread is parked waiting for its next task. */
+  private static void awaitIdle(Thread thread) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (thread.getState() != Thread.State.TIMED_WAITING) {
+      assertTrue("pool thread did not become idle", System.nanoTime() < deadline);
+      Thread.sleep(1);
+    }
+  }
+
+  @Test
   public void builtInPoolQueuesCallsBeyondMaxSize() throws Exception {
     AtomicInteger running = new AtomicInteger();
     CountDownLatch twoRunning = new CountDownLatch(2);
