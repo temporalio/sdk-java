@@ -61,6 +61,9 @@ to docs, or any other relevant information.
   customization. `NexusClientInterceptor` beans are automatically registered for the root client.
 - **Experimental**: External storage in clients, activity workers, and Nexus workers can now read references that
   were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
+- Added experimental Google Cloud Storage external payload storage through the optional
+  `temporal-payload-storage-gcsdriver` and `temporal-payload-storage-gcsdriver-gcssdk` modules,
+  with conditional creation, SHA-256 integrity verification, and cancellable executor-backed I/O.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
@@ -107,9 +110,6 @@ to docs, or any other relevant information.
   `WorkflowServiceStubsOptions.Builder.setPayloadLimits`.
 
 ### Added
-- Added experimental Google Cloud Storage external payload storage through the optional
-  `temporal-payload-storage-gcsdriver` and `temporal-payload-storage-gcsdriver-gcssdk` modules,
-  with conditional creation, SHA-256 integrity verification, and cancellable executor-backed I/O.
 - Tracing options and `ContextPropagator.encodeHeaders()` can opt into header processing using
   the configured client's payload codec. Only opted-in producers' output is encoded, while
   application-supplied wire-ready headers are unchanged. Receiving consumers use private decoded
