@@ -355,6 +355,10 @@ final class ActivityWorker implements SuspendableWorker {
           taskFailed = true;
         }
       } catch (Exception e) {
+        if (isShutdownCancellation(e)) {
+          log.trace("Abandoned an activity task while the worker was shutting down", e);
+          return;
+        }
         taskFailed = true;
         throw e;
       } finally {
@@ -388,6 +392,7 @@ final class ActivityWorker implements SuspendableWorker {
       try {
         task = retrieveInboundPayloads(task);
       } catch (Exception e) {
+        throwIfShutdownCancellation(e);
         RespondActivityTaskFailedRequest sent =
             sendStorageFailure(
                 taskToken,
@@ -423,6 +428,7 @@ final class ActivityWorker implements SuspendableWorker {
         sendStorageFailure(taskToken, metricsScope, e);
         return result;
       } catch (Exception e) {
+        throwIfShutdownCancellation(e);
         Optional<PayloadLimitViolationException> violationException =
             PayloadLimitViolationException.find(e);
         if (violationException.isPresent()) {
@@ -586,8 +592,28 @@ final class ActivityWorker implements SuspendableWorker {
             codec(ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))),
             storageCancellation.token());
       } catch (Throwable e) {
+        throwIfShutdownCancellation(e);
         throw new ExternalStorageException("External storage store failed", e);
       }
+    }
+
+    /**
+     * Rethrows {@code e} if it is external storage aborting because this worker is shutting down,
+     * so that {@link TaskHandlerImpl#handle} abandons the task rather than failing it.
+     */
+    private void throwIfShutdownCancellation(Throwable e) {
+      if (isShutdownCancellation(e)) {
+        throw (CancellationException) e;
+      }
+    }
+
+    /**
+     * True when {@code e} is external storage aborting because this worker is shutting down. A
+     * storage driver that breaks at the same moment is still reported to the server.
+     */
+    private boolean isShutdownCancellation(Throwable e) {
+      return e instanceof CancellationException
+          && storageCancellation.token().isCancellationRequested();
     }
 
     private RespondActivityTaskFailedRequest sendStorageFailure(
