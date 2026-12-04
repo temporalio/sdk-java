@@ -6,6 +6,7 @@ import static org.junit.Assert.assertThrows;
 
 import com.google.protobuf.Any;
 import com.google.protobuf.Message;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.ActivityType;
 import io.temporal.api.common.v1.Header;
 import io.temporal.api.common.v1.Payload;
@@ -45,6 +46,7 @@ import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import java.util.Collections;
 import org.junit.Test;
 
@@ -72,7 +74,9 @@ public class WorkflowRunStorageTest {
           encodingReferences(
                   ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
               .build(),
-          NAMESPACE);
+          NAMESPACE,
+          PayloadCache.disabled(),
+          new NoopScope());
   private final SingleWorkerOptions options =
       SingleWorkerOptions.newBuilder()
           .setDataConverter(
@@ -80,7 +84,10 @@ public class WorkflowRunStorageTest {
                   DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec)))
           .setExternalStorageRunner(
               ExternalStorageRunner.create(
-                  ExternalStorage.newBuilder().setDriver(driver).build(), NAMESPACE))
+                  ExternalStorage.newBuilder().setDriver(driver).build(),
+                  NAMESPACE,
+                  PayloadCache.disabled(),
+                  new NoopScope()))
           .build();
 
   @Test

@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CommandOrBuilder;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
@@ -25,6 +26,7 @@ import io.temporal.common.CancellationToken;
 import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
@@ -281,7 +283,9 @@ public class ExternalStorageRunnerTest {
                 .setDriver(driver)
                 .setPayloadSizeThreshold(threshold)
                 .build(),
-            "default");
+            "default",
+            PayloadCache.disabled(),
+            new NoopScope());
     return new ExternalStorageRunner(payloadTransformer, 4, false);
   }
 
