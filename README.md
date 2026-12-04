@@ -47,6 +47,19 @@ The Temporal Java SDK currently supports `protobuf-java` 3.x and 4.x. To support
 Temporal strongly recommends using the latest `protobuf-java` 4.x library unless you absolutely cannot. 
 If you cannot use protobuf-java 3.25 >=, you can try `temporal-shaded` which includes a shaded version of the `protobuf-java` library.
 
+## Post-quantum TLS key exchange
+
+The SDK's bundled gRPC transport prefers `X25519MLKEM768`, a hybrid X25519/ML-KEM-768
+key-exchange group, when using native TLS with TLS 1.3 and a supporting server or TLS
+terminator. No application configuration change is needed for the default native TLS
+path. Custom TLS settings, overridden gRPC dependencies, or fallback to a Java TLS
+provider can change this behavior; Java-provider support depends on the runtime.
+
+SDK-managed channels log a warning once per channel if native TLS reports a negotiated
+key-exchange group different from the SDK's preferred group (currently `X25519MLKEM768`).
+
+**This transition does not add post-quantum server or mTLS client certificate authentication.**
+
 ## Contributing
 
 We'd love your help in improving the Temporal Java SDK. Please review our [contribution guidelines](CONTRIBUTING.md).
