@@ -21,7 +21,8 @@ allprojects {
 
 ext {
     // Platforms
-    grpcVersion = '1.76.0' // [1.38.0,) Needed for io.grpc.protobuf.services.HealthStatusManager
+    // Includes Netty's preference for X25519MLKEM768 when using native TLS.
+    grpcVersion = '1.86.0' // [1.38.0,) Needed for io.grpc.protobuf.services.HealthStatusManager
     jacksonVersion = '2.15.4' // [2.9.0,)
     jackson3Version = '3.0.4'
     nexusVersion = '0.6.0-alpha'
@@ -70,7 +71,7 @@ ext {
     // Edge Dependencies are used by tests to validate the SDK with the latest version of various libraries.
     // Not just the version of the library the SDK is built against.
     protoVersionEdge = '4.32.1'
-    grpcVersionEdge = '1.80.0'
+    grpcVersionEdge = '1.86.0'
 }
 
 apply from: "$rootDir/gradle/versioning.gradle"
