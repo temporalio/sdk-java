@@ -8,7 +8,7 @@ eventually consume these definitions from the API repo instead. Protobuf
 descriptors from
 `temporal-serviceclient:generateProto` validate the mappings during generation.
 
-Regenerate with nexgen 0.2.12 from temporalio/nexgen#245, built with its
+Regenerate with nexgen from temporalio/nexgen#245 (currently 0.2.14), built with its
 `advanced` feature, and `google-java-format` 1.24.0 on `PATH`:
 
 ```sh
@@ -66,5 +66,11 @@ Normal Java SDK builds do not require Rust or nex-gen.
 The SDK wraps any configured `DataConverter` in `SystemNexusDataConverter` for
 system operations. That wrapper handles the outer envelope and delegates nested
 user conversion; custom converters do not need to recognize system envelopes.
+
+The generated operation registry also exposes destination storage-target hooks.
+The worker unpacks the system request envelope and obtains its workflow identity
+before visiting nested payloads. Storage hooks receive the protobuf request, so
+routing never invokes argument decoders or user codecs. The storing namespace
+remains separate from the destination namespace.
 The shared payload visitor descends into marked envelopes for payload traversal.
 `CodecDataConverter` contains no system Nexus handling.
