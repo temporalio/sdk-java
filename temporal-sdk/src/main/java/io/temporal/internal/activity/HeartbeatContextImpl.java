@@ -28,6 +28,7 @@ import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ActivityStorageTargets;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
@@ -441,8 +442,8 @@ class HeartbeatContextImpl implements HeartbeatContext {
       store.get();
       // The interval bounds the storage calls, which can be cancelled. The details already went
       // through this codec untimed on this thread, and so do their references.
-      externalStorage.encodeReferences(
-          builder, HeaderUtils.resolveHeaderCodec(heartbeatDataConverter));
+      ExternalStorageOperations.encodeReferences(
+          externalStorage, builder, HeaderUtils.resolveHeaderCodec(heartbeatDataConverter));
     } catch (TimeoutException e) {
       offloadCancel.cancel();
       throw new CancellationException(

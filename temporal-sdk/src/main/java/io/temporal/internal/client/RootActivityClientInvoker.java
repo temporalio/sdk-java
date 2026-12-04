@@ -36,6 +36,7 @@ import io.temporal.internal.nexus.InternalNexusOperationContext;
 import io.temporal.internal.nexus.NexusOperationMetadata;
 import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
 import io.temporal.internal.payload.storage.ExternalStorageDataConverter;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.ActivitySerializationContext;
@@ -178,11 +179,12 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
     io.temporal.api.common.v1.Header.Builder grpcHeader =
         HeaderUtils.toHeaderGrpc(input.getHeader(), null, contextHeaderCodec).toBuilder();
     if (externalStorage != null && grpcHeader.getFieldsCount() > 0) {
-      externalStorage.storeHeader(
+      ExternalStorageOperations.store(
+          externalStorage,
           grpcHeader,
-          HeaderUtils.codecKeys(input.getHeader(), null),
-          contextHeaderCodec,
           storageTarget,
+          null,
+          contextHeaderCodec,
           CancellationToken.none());
     }
     request.setHeader(grpcHeader);
