@@ -144,7 +144,12 @@ public final class Worker {
             .build();
     this.cache = cache;
     this.storageDrivers = storageDriverInfos(clientOptions.getExternalStorage());
-    ExternalStorageRunner externalStorageRunner = clientInternal.getExternalStorageRunner();
+    // A worker does not share the client's limit, even when built from that client.
+    ExternalStorage externalStorage = clientOptions.getExternalStorage();
+    ExternalStorageRunner externalStorageRunner =
+        externalStorage == null
+            ? null
+            : ExternalStorageRunner.create(externalStorage, clientOptions.getNamespace());
     factoryOptions = WorkerFactoryOptions.newBuilder(factoryOptions).validateAndBuildWithDefaults();
     String namespace = clientOptions.getNamespace();
     this.namespace = namespace;
