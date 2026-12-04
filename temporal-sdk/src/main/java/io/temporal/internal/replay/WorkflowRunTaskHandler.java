@@ -43,5 +43,8 @@ public interface WorkflowRunTaskHandler {
    */
   void resetStartedEventId(Long eventId);
 
+  /** Retrieves the stored payloads of this run's tasks and history pages. */
+  WorkflowRunStorage getStorage();
+
   void close();
 }
