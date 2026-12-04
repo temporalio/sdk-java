@@ -1,6 +1,7 @@
 package io.temporal.internal.worker;
 
 import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS_CALL_OPTIONS_KEY;
 
 import com.google.protobuf.Timestamp;
 import com.uber.m3.tally.Scope;
@@ -12,6 +13,7 @@ import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.workflowservice.v1.GetSystemInfoResponse;
 import io.temporal.api.workflowservice.v1.PollNexusTaskQueueRequest;
 import io.temporal.api.workflowservice.v1.PollNexusTaskQueueResponse;
+import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
 import io.temporal.internal.common.GrpcUtils;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.serviceclient.MetricsTag;
@@ -32,13 +34,12 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
   private static final Logger log = LoggerFactory.getLogger(AsyncNexusPollTask.class);
 
   private final TrackingSlotSupplier<?> slotSupplier;
-  private final WorkflowServiceStubs service;
+  private final WorkflowServiceGrpc.WorkflowServiceFutureStub serviceStub;
   private final Scope metricsScope;
   private final PollNexusTaskQueueRequest pollRequest;
   private final Context.CancellableContext grpcContext = Context.ROOT.withCancellation();
   private final PollerTracker pollerTracker;
 
-  @SuppressWarnings("deprecation")
   public AsyncNexusPollTask(
       @Nonnull WorkflowServiceStubs service,
       @Nonnull String namespace,
@@ -58,6 +59,7 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
         workerInstanceKey,
         versioningOptions,
         metricsScope,
+        metricsScope,
         serverCapabilities,
         slotSupplier,
         pollerTracker,
@@ -73,11 +75,16 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
       @Nonnull String workerInstanceKey,
       @Nonnull WorkerVersioningOptions versioningOptions,
       @Nonnull Scope metricsScope,
+      @Nonnull Scope rpcMetricsScope,
       @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
       TrackingSlotSupplier<?> slotSupplier,
       @Nonnull PollerTracker pollerTracker,
       boolean workerCommandsTaskQueue) {
-    this.service = Objects.requireNonNull(service);
+    this.serviceStub =
+        Objects.requireNonNull(service)
+            .futureStub()
+            .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, Objects.requireNonNull(rpcMetricsScope))
+            .withOption(WORKER_COMMANDS_CALL_OPTIONS_KEY, workerCommandsTaskQueue);
     this.metricsScope = Objects.requireNonNull(metricsScope);
     this.slotSupplier = slotSupplier;
     this.pollerTracker = Objects.requireNonNull(pollerTracker);
@@ -151,12 +158,7 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
     try {
       response =
           grpcContext.call(
-              () ->
-                  GrpcUtils.toCompletableFuture(
-                      service
-                          .futureStub()
-                          .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
-                          .pollNexusTaskQueue(request)));
+              () -> GrpcUtils.toCompletableFuture(serviceStub.pollNexusTaskQueue(request)));
     } catch (Exception e) {
       MetricsTag.tagged(metricsScope, PollerTypeMetricsTag.PollerType.NEXUS_TASK)
           .gauge(MetricsType.NUM_POLLERS)

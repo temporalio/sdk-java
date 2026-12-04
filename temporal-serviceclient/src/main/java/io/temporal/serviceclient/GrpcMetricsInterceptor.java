@@ -2,6 +2,8 @@ package io.temporal.serviceclient;
 
 import static io.temporal.serviceclient.MetricsTag.OPERATION_NAME;
 import static io.temporal.serviceclient.MetricsTag.STATUS_CODE;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS_CALL_OPTIONS_KEY;
 
 import com.uber.m3.tally.Scope;
 import com.uber.m3.tally.Stopwatch;
@@ -36,8 +38,12 @@ class GrpcMetricsInterceptor implements ClientInterceptor {
     for (MethodDescriptor<?, ?> method : methods) {
       int beginIndex = serviceName.length() + 1;
       String name = method.getFullMethodName().substring(beginIndex);
+      // Prometheus registries require the same tag keys for all series in a metric family.
       Map<String, String> tags =
-          new ImmutableMap.Builder<String, String>(1).put(OPERATION_NAME, name).build();
+          new ImmutableMap.Builder<String, String>(2)
+              .put(OPERATION_NAME, name)
+              .put(WORKER_COMMANDS, "false")
+              .build();
       methodTags.put(method, tags);
     }
     this.methodTags = Collections.unmodifiableMap(methodTags);
@@ -52,6 +58,9 @@ class GrpcMetricsInterceptor implements ClientInterceptor {
     }
     Map<String, String> tags = methodTags.get(method);
     scope = scope.tagged(tags);
+    if (callOptions.getOption(WORKER_COMMANDS_CALL_OPTIONS_KEY)) {
+      scope = MetricsTag.tagged(scope, WORKER_COMMANDS, "true");
+    }
     return new MetricsClientCall<>(next, method, callOptions, scope);
   }
 
