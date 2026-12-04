@@ -12,6 +12,7 @@ import com.uber.m3.util.ImmutableMap;
 import io.temporal.activity.ActivityInfo;
 import io.temporal.api.command.v1.ScheduleActivityTaskCommandAttributesOrBuilder;
 import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.enums.v1.ActivityTaskFailedCause;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.activity.ActivityPollResponseToInfo;
@@ -27,6 +28,7 @@ import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ActivityStorageTargets;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.retryer.GrpcRetryer;
@@ -300,12 +302,6 @@ final class ActivityWorker implements SuspendableWorker {
         .build();
   }
 
-  private static final class ExternalStorageTaskFailure extends RuntimeException {
-    ExternalStorageTaskFailure(String message, Throwable cause) {
-      super(message, cause);
-    }
-  }
-
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<ActivityTask> {
 
     final ActivityTaskHandler handler;
@@ -392,7 +388,13 @@ final class ActivityWorker implements SuspendableWorker {
       try {
         task = retrieveInboundPayloads(task);
       } catch (Exception e) {
-        RespondActivityTaskFailedRequest sent = sendStorageFailure(taskToken, metricsScope, e);
+        RespondActivityTaskFailedRequest sent =
+            sendStorageFailure(
+                taskToken,
+                metricsScope,
+                e instanceof ExternalStorageException
+                    ? (ExternalStorageException) e
+                    : new ExternalStorageException("External storage retrieve failed", e));
         return new ActivityTaskHandler.Result(
             task.getResponse().getActivityId(),
             null,
@@ -417,8 +419,8 @@ final class ActivityWorker implements SuspendableWorker {
 
       try {
         sendReply(taskToken, result, metricsScope, pollResponse);
-      } catch (ExternalStorageTaskFailure e) {
-        sendStorageFailure(taskToken, metricsScope, e.getCause());
+      } catch (ExternalStorageException e) {
+        sendStorageFailure(taskToken, metricsScope, e);
         return result;
       } catch (Exception e) {
         Optional<PayloadLimitViolationException> violationException =
@@ -584,33 +586,39 @@ final class ActivityWorker implements SuspendableWorker {
             codec(ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))),
             storageCancellation.token());
       } catch (Throwable e) {
-        throw new ExternalStorageTaskFailure("External storage store failed", e);
+        throw new ExternalStorageException("External storage store failed", e);
       }
     }
 
-    @SuppressWarnings("deprecation")
     private RespondActivityTaskFailedRequest sendStorageFailure(
-        ByteString taskToken, Scope metricsScope, Throwable e) {
+        ByteString taskToken, Scope metricsScope, ExternalStorageException e) {
       log.warn("External storage failed for an activity task", e);
-      ApplicationFailure applicationFailure =
-          ApplicationFailure.newBuilder()
-              .setMessage("External storage failed: " + e.getMessage())
-              .setType(ExternalStorageTaskFailure.class.getSimpleName())
-              .build();
-      applicationFailure.setStackTrace(new StackTraceElement[0]);
-      return sendFailure(taskToken, metricsScope, applicationFailure);
+      MetricsUtils.countExternalStorageFailure(
+          metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
+      return sendFailure(
+          taskToken,
+          metricsScope,
+          FailureUtils.newExternalStorageFailure(null, e),
+          ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE);
     }
 
     private void sendPayloadsTooLargeFailure(
         ByteString taskToken, Scope metricsScope, PayloadLimitViolation violation) {
       MetricsUtils.countPayloadsTooLargeFailure(
           metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
-      sendFailure(taskToken, metricsScope, FailureUtils.newPayloadsTooLargeFailure(violation));
+      sendFailure(
+          taskToken,
+          metricsScope,
+          FailureUtils.newPayloadsTooLargeFailure(violation),
+          ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED);
     }
 
     @SuppressWarnings("deprecation")
     private RespondActivityTaskFailedRequest sendFailure(
-        ByteString taskToken, Scope metricsScope, ApplicationFailure applicationFailure) {
+        ByteString taskToken,
+        Scope metricsScope,
+        ApplicationFailure applicationFailure,
+        ActivityTaskFailedCause cause) {
       RespondActivityTaskFailedRequest request =
           RespondActivityTaskFailedRequest.newBuilder()
               .setTaskToken(taskToken)
@@ -618,6 +626,7 @@ final class ActivityWorker implements SuspendableWorker {
               .setNamespace(namespace)
               .setWorkerVersion(options.workerVersionStamp())
               .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
+              .setCause(cause)
               .build();
       grpcRetryer.retry(
           () ->
