@@ -119,14 +119,17 @@ public final class WorkflowRunStorage {
       if (message instanceof HistoryEvent.Builder) {
         return eventCodec((HistoryEvent.Builder) message);
       }
+      if (message instanceof UserMetadataOrBuilder && current instanceof EventCodec) {
+        return ((EventCodec) current).userMetadataCodec;
+      }
       if (message instanceof UserMetadataOrBuilder
           || message instanceof EventGroupMarkerOrBuilder
           || message instanceof io.temporal.api.update.v1.RequestOrBuilder) {
-        // Written in the workflow context, whatever event or message carries them.
+        // Written in the workflow context, whatever other event or message carries them.
         return codec(contexts.workflowContext());
       }
-      if (message instanceof HeaderOrBuilder && current instanceof ChildWorkflowCodec) {
-        return ((ChildWorkflowCodec) current).headerCodec;
+      if (message instanceof HeaderOrBuilder && current instanceof EventCodec) {
+        return ((EventCodec) current).headerCodec;
       }
       return current;
     }
@@ -140,12 +143,20 @@ public final class WorkflowRunStorage {
             contexts.localActivityContext(
                 localActivityType(event.getMarkerRecordedEventAttributesBuilder())));
       }
+      // A child workflow's and a Nexus operation's summaries are written in the same context as
+      // their input, unlike other events' user metadata.
       if (event.hasStartChildWorkflowExecutionInitiatedEventAttributes()) {
         StartChildWorkflowExecutionInitiatedEventAttributes child =
             event.getStartChildWorkflowExecutionInitiatedEventAttributes();
-        return new ChildWorkflowCodec(
-            codec(context),
-            codec(contexts.childHeaderContext(child.getNamespace(), child.getWorkflowId())));
+        PayloadCodec childCodec = codec(context);
+        return new EventCodec(
+            childCodec,
+            codec(contexts.childHeaderContext(child.getNamespace(), child.getWorkflowId())),
+            childCodec);
+      }
+      if (event.hasNexusOperationScheduledEventAttributes()) {
+        PayloadCodec nexusCodec = codec(context);
+        return new EventCodec(nexusCodec, nexusCodec, nexusCodec);
       }
       return codec(context);
     }
@@ -182,17 +193,20 @@ public final class WorkflowRunStorage {
   }
 
   /**
-   * Decodes a child workflow's initiated event's payloads with {@code payloadCodec}, and marks the
-   * event so that {@link CodecVisitor} switches to {@code headerCodec} for its header, which is
-   * scoped by the child's namespace rather than the parent's.
+   * Decodes an event's payloads with {@code payloadCodec}, and marks the event so that {@link
+   * CodecVisitor} switches to {@code headerCodec} for its header and to {@code userMetadataCodec}
+   * for its user metadata.
    */
-  private static final class ChildWorkflowCodec implements PayloadCodec {
+  private static final class EventCodec implements PayloadCodec {
     private final PayloadCodec payloadCodec;
     private final PayloadCodec headerCodec;
+    private final PayloadCodec userMetadataCodec;
 
-    ChildWorkflowCodec(PayloadCodec payloadCodec, PayloadCodec headerCodec) {
+    EventCodec(
+        PayloadCodec payloadCodec, PayloadCodec headerCodec, PayloadCodec userMetadataCodec) {
       this.payloadCodec = payloadCodec;
       this.headerCodec = headerCodec;
+      this.userMetadataCodec = userMetadataCodec;
     }
 
     @Override

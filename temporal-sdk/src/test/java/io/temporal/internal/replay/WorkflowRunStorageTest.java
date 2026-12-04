@@ -20,6 +20,7 @@ import io.temporal.api.history.v1.ActivityTaskScheduledEventAttributes;
 import io.temporal.api.history.v1.History;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.history.v1.MarkerRecordedEventAttributes;
+import io.temporal.api.history.v1.NexusOperationScheduledEventAttributes;
 import io.temporal.api.history.v1.StartChildWorkflowExecutionInitiatedEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionStartedEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionUpdateRejectedEventAttributes;
@@ -195,7 +196,65 @@ public class WorkflowRunStorageTest {
   }
 
   @Test
-  public void eventUserMetadataDecodesInTheWorkflowContext() {
+  public void aChildWorkflowsSummaryDecodesInTheChildsContext() {
+    StartChildWorkflowExecutionInitiatedEventAttributes.Builder child =
+        StartChildWorkflowExecutionInitiatedEventAttributes.newBuilder()
+            .setWorkflowId("child")
+            .setInput(stored(payloads("input").toBuilder(), workflow(NAMESPACE, "child")));
+    HistoryEvent event =
+        HistoryEvent.newBuilder()
+            .setEventId(5)
+            .setEventType(EventType.EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED)
+            .setStartChildWorkflowExecutionInitiatedEventAttributes(child)
+            .setUserMetadata(
+                stored(
+                    UserMetadata.newBuilder()
+                        .setSummary(payload("summary"))
+                        .setDetails(payload("details")),
+                    workflow(NAMESPACE, "child")))
+            .build();
+
+    PollWorkflowTaskQueueResponse.Builder task = task(started(), event);
+    storage().retrieveTask(task, null);
+
+    HistoryEvent retrieved = task.getHistory().getEvents(1);
+    assertEquals(payload("summary"), retrieved.getUserMetadata().getSummary());
+    assertEquals(payload("details"), retrieved.getUserMetadata().getDetails());
+    assertEquals(
+        payloads("input"),
+        retrieved.getStartChildWorkflowExecutionInitiatedEventAttributes().getInput());
+  }
+
+  @Test
+  public void aNexusOperationsSummaryDecodesInTheOperationsContext() {
+    NexusSerializationContext nexus = new NexusSerializationContext("endpoint", "svc", "op");
+    HistoryEvent event =
+        HistoryEvent.newBuilder()
+            .setEventId(5)
+            .setEventType(EventType.EVENT_TYPE_NEXUS_OPERATION_SCHEDULED)
+            .setNexusOperationScheduledEventAttributes(
+                stored(
+                    NexusOperationScheduledEventAttributes.newBuilder()
+                        .setEndpoint("endpoint")
+                        .setService("svc")
+                        .setOperation("op")
+                        .setInput(payload("input")),
+                    nexus))
+            .setUserMetadata(
+                stored(UserMetadata.newBuilder().setSummary(payload("summary")), nexus))
+            .build();
+
+    PollWorkflowTaskQueueResponse.Builder task = task(started(), event);
+    storage().retrieveTask(task, null);
+
+    HistoryEvent retrieved = task.getHistory().getEvents(1);
+    assertEquals(payload("summary"), retrieved.getUserMetadata().getSummary());
+    assertEquals(
+        payload("input"), retrieved.getNexusOperationScheduledEventAttributes().getInput());
+  }
+
+  @Test
+  public void anActivitysSummaryDecodesInTheWorkflowContext() {
     HistoryEvent event =
         activityScheduled().toBuilder()
             .setUserMetadata(
