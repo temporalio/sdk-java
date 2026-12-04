@@ -59,11 +59,37 @@ public class AsyncNexusPollTask implements AsyncPoller.PollTaskAsync<NexusTask> 
         workerInstanceKey,
         versioningOptions,
         metricsScope,
-        metricsScope,
         serverCapabilities,
         slotSupplier,
         pollerTracker,
         false);
+  }
+
+  public AsyncNexusPollTask(
+      @Nonnull WorkflowServiceStubs service,
+      @Nonnull String namespace,
+      @Nonnull String taskQueue,
+      @Nonnull String identity,
+      @Nonnull String workerInstanceKey,
+      @Nonnull WorkerVersioningOptions versioningOptions,
+      @Nonnull Scope metricsScope,
+      @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
+      TrackingSlotSupplier<?> slotSupplier,
+      @Nonnull PollerTracker pollerTracker,
+      boolean workerCommandsTaskQueue) {
+    this(
+        service,
+        namespace,
+        taskQueue,
+        identity,
+        workerInstanceKey,
+        versioningOptions,
+        metricsScope,
+        metricsScope,
+        serverCapabilities,
+        slotSupplier,
+        pollerTracker,
+        workerCommandsTaskQueue);
   }
 
   @SuppressWarnings("deprecation")
