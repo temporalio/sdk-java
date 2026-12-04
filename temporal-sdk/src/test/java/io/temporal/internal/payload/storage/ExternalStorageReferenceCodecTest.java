@@ -17,9 +17,7 @@ import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.codec.PayloadCodecException;
 import io.temporal.payload.storage.StorageDriverClaim;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -121,51 +119,28 @@ public class ExternalStorageReferenceCodecTest {
         () -> encode(Payloads.newBuilder().addPayloads(reference("a")), duplicating));
   }
 
-  /**
-   * Which header fields are encoded depends on their producer's opt-in, which a message walk can't
-   * see. A marked header reference shows that its writer opted in, so it is decoded on read.
-   */
   @Test
-  public void headerReferencesAreDecodedButNotEncoded() {
+  public void headerReferencesAreEncodedAndDecodedLikeAnyOther() {
     PollActivityTaskQueueResponse.Builder task =
         PollActivityTaskQueueResponse.newBuilder()
-            .setHeader(Header.newBuilder().putFields("h", reference("header")))
+            .setHeader(
+                Header.newBuilder()
+                    .putFields("h", reference("header"))
+                    .putFields("ordinary", ordinary("plain")))
             .setInput(Payloads.newBuilder().addPayloads(reference("input")));
 
     encode(task, codec);
 
-    assertEquals(reference("header"), task.getHeader().getFieldsOrThrow("h"));
-    assertTrue(ExternalStorageReferences.isMarked(task.getInput().getPayloads(0)));
-
-    Payload encodedHeader =
-        ExternalStorageReferences.mark(
-            codec.encode(Collections.singletonList(reference("header"))).get(0));
-    task.setHeader(Header.newBuilder().putFields("h", encodedHeader));
+    Payload encoded = task.getHeader().getFieldsOrThrow("h");
+    assertTrue(ExternalStorageReferences.isMarked(encoded));
+    assertFalse(ExternalStorageReferences.isReference(encoded));
+    assertEquals(reference("header").getExternalPayloadsList(), encoded.getExternalPayloadsList());
+    assertEquals(ordinary("plain"), task.getHeader().getFieldsOrThrow("ordinary"));
 
     assertTrue(decode(task, codec));
 
-    assertTrue(ExternalStorageReferences.isReference(task.getHeader().getFieldsOrThrow("h")));
+    assertEquals(reference("header"), task.getHeader().getFieldsOrThrow("h"));
     assertEquals(reference("input"), task.getInput().getPayloads(0));
-  }
-
-  @Test
-  public void headerEncodeOnlyEncodesTheNamedFields() {
-    Header.Builder header =
-        Header.newBuilder()
-            .putFields("opted-in", reference("a"))
-            .putFields("not-opted-in", reference("b"))
-            .putFields("ordinary", ordinary("plain"));
-
-    ExternalStorageReferenceCodec.encode(
-        header, new HashSet<>(Arrays.asList("opted-in", "ordinary", "absent")), codec);
-
-    Payload encoded = header.getFieldsOrThrow("opted-in");
-    assertTrue(ExternalStorageReferences.isMarked(encoded));
-    assertFalse(ExternalStorageReferences.isReference(encoded));
-    assertEquals(reference("a").getExternalPayloadsList(), encoded.getExternalPayloadsList());
-    assertEquals(reference("b"), header.getFieldsOrThrow("not-opted-in"));
-    assertEquals(ordinary("plain"), header.getFieldsOrThrow("ordinary"));
-    assertFalse(header.containsFields("absent"));
   }
 
   private static Payload reference(String key) {

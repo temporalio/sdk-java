@@ -1,8 +1,8 @@
 package io.temporal.internal.payload.storage;
 
 import com.google.protobuf.Message;
-import io.temporal.api.common.v1.Header;
 import io.temporal.api.common.v1.Payload;
+import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.payload.visitor.PayloadVisitorOptions;
 import io.temporal.internal.payload.visitor.PayloadVisitors;
 import io.temporal.payload.codec.PayloadCodec;
@@ -10,7 +10,6 @@ import io.temporal.payload.codec.PayloadCodecException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.annotation.Nullable;
@@ -28,47 +27,46 @@ final class ExternalStorageReferenceCodec {
 
   /**
    * Replaces every marked reference in {@code builder}, headers included, with the plain reference
-   * it encodes. Which header producers opted into the codec is only known once the header is read,
-   * after retrieval, but the marker shows that the writer's did.
+   * it encodes.
    *
    * @return whether the message holds any reference to retrieve
    */
   static CompletableFuture<Boolean> decode(Message.Builder builder, @Nullable PayloadCodec codec) {
+    return decode(builder, codec, null);
+  }
+
+  /**
+   * Like {@link #decode(Message.Builder, PayloadCodec)}, with {@code codecVisitor} choosing the
+   * codec for each message from the codec of the message that encloses it.
+   */
+  static CompletableFuture<Boolean> decode(
+      Message.Builder builder,
+      @Nullable PayloadCodec codec,
+      @Nullable MessageVisitor<PayloadCodec> codecVisitor) {
     AtomicBoolean found = new AtomicBoolean();
-    PayloadVisitorOptions<Void> options =
-        PayloadVisitorOptions.<Void>newBuilder(
-                (context, payloads) ->
-                    CompletableFuture.completedFuture(decode(payloads, codec, found)))
+    PayloadVisitorOptions<PayloadCodec> options =
+        PayloadVisitorOptions.<PayloadCodec>newBuilder(
+                (visitedCodec, payloads) ->
+                    CompletableFuture.completedFuture(decode(payloads, visitedCodec, found)))
+            .setInitialContext(codec)
+            .setMessageVisitor(codecVisitor)
             .setSkipSearchAttributes(true)
             .build();
     return PayloadVisitors.visit(builder, options).thenApply(v -> found.get());
   }
 
   /**
-   * Encodes and marks every plain reference in {@code builder}. Headers are skipped, since the
-   * codec encodes a header field only when its producer opted in; see {@link
-   * #encode(Header.Builder, Set, PayloadCodec)}.
+   * Encodes and marks every plain reference in {@code builder}, headers included. A header
+   * producer's opt-in decides whether the codec encodes its value, but once stored, what reaches
+   * history is a reference rather than the header, so the reference is encoded regardless.
    */
   static CompletableFuture<Void> encode(Message.Builder builder, @Nullable PayloadCodec codec) {
     PayloadVisitorOptions<Void> options =
         PayloadVisitorOptions.<Void>newBuilder(
                 (context, payloads) -> CompletableFuture.completedFuture(encode(payloads, codec)))
             .setSkipSearchAttributes(true)
-            .setSkipHeaders(true)
             .build();
     return PayloadVisitors.visit(builder, options);
-  }
-
-  /**
-   * Encodes and marks the plain references in the fields of {@code header} named by {@code keys}.
-   */
-  static void encode(Header.Builder header, Set<String> keys, @Nullable PayloadCodec codec) {
-    for (String key : keys) {
-      Payload value = header.getFieldsMap().get(key);
-      if (value != null && needsEncoding(value)) {
-        header.putFields(key, encode(value, codec));
-      }
-    }
   }
 
   private static List<Payload> decode(

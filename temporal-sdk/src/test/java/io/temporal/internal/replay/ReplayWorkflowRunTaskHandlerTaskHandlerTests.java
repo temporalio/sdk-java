@@ -125,7 +125,9 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             SingleWorkerOptions.newBuilder().build(),
             new NoopScope(),
             dispatcher,
-            GetSystemInfoResponse.Capabilities.newBuilder().build());
+            GetSystemInfoResponse.Capabilities.newBuilder().build(),
+            new WorkflowRunStorage(
+                "namespace", workflowTask, SingleWorkerOptions.newBuilder().build()));
     stateMachines.set(handler.getWorkflowStateMachines());
 
     WorkflowTaskResult result =

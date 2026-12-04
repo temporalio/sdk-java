@@ -2,7 +2,6 @@ package io.temporal.internal.client;
 
 import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -241,7 +240,7 @@ public class RootWorkflowClientInvokerStorageTargetTest {
   }
 
   @Test
-  public void headerReferencesAreEncodedOnlyWhereTheProducerOptedIn() {
+  public void everyHeaderReferenceIsEncodedButOnlyOptedInValuesAre() {
     CapturingDriver driver = new CapturingDriver();
     GenericWorkflowClient rpc = mock(GenericWorkflowClient.class);
     ArgumentCaptor<SignalWorkflowExecutionRequest> sent =
@@ -260,18 +259,21 @@ public class RootWorkflowClientInvokerStorageTargetTest {
 
     verify(rpc).signal(sent.capture());
     assertEncodedReference(sent.getValue().getHeader().getFieldsOrThrow("opted-in"));
-    assertPlainReference(sent.getValue().getHeader().getFieldsOrThrow("plain"));
+    assertEncodedReference(sent.getValue().getHeader().getFieldsOrThrow("plain"));
+    assertTrue(
+        "a value whose producer didn't opt in is stored without the codec",
+        driver.stored.contains(tracePayload("b")));
   }
 
   @Test
-  public void startEncodesTheHeaderReferenceOfAnOptedInPropagator() {
+  public void startEncodesTheHeaderReferenceOfAPropagatorThatDidNotOptIn() {
     CapturingDriver driver = new CapturingDriver();
     GenericWorkflowClient rpc = mock(GenericWorkflowClient.class);
     when(rpc.start(any())).thenReturn(StartWorkflowExecutionResponse.getDefaultInstance());
     ArgumentCaptor<StartWorkflowExecutionRequest> sent =
         ArgumentCaptor.forClass(StartWorkflowExecutionRequest.class);
     ContextPropagator propagator = mock(ContextPropagator.class);
-    when(propagator.encodeHeaders()).thenReturn(true);
+    when(propagator.encodeHeaders()).thenReturn(false);
     when(propagator.serializeContext(any()))
         .thenReturn(Collections.singletonMap("propagated", tracePayload("c")));
 
@@ -289,7 +291,8 @@ public class RootWorkflowClientInvokerStorageTargetTest {
 
     verify(rpc).start(sent.capture());
     assertEncodedReference(sent.getValue().getHeader().getFieldsOrThrow("propagated"));
-    assertPlainReference(sent.getValue().getHeader().getFieldsOrThrow("plain"));
+    assertEncodedReference(sent.getValue().getHeader().getFieldsOrThrow("plain"));
+    assertTrue(driver.stored.contains(tracePayload("c")));
   }
 
   /** An invoker whose codec prefixes payloads and whose storage encodes references with it. */
@@ -307,12 +310,6 @@ public class RootWorkflowClientInvokerStorageTargetTest {
   private static void assertEncodedReference(Payload payload) {
     assertTrue(payload.containsMetadata(REFERENCE_MARKER));
     assertTrue(payload.getData().startsWith(PrefixPayloadCodec.PREFIX));
-  }
-
-  private static void assertPlainReference(Payload payload) {
-    assertFalse(payload.containsMetadata(REFERENCE_MARKER));
-    assertEquals("json/protobuf", payload.getMetadataOrThrow("encoding").toStringUtf8());
-    assertFalse(payload.getData().startsWith(PrefixPayloadCodec.PREFIX));
   }
 
   private static Header headerWith(String key, String value) {

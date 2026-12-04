@@ -29,6 +29,7 @@ import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.codec.PayloadCodec;
@@ -703,7 +704,8 @@ final class NexusWorker implements SuspendableWorker {
         return task;
       }
       return new NexusTask(
-          externalStorageRunner.retrieve(
+          ExternalStorageOperations.retrieve(
+              externalStorageRunner,
               built,
               // The context the handler scopes its converter to once it runs.
               codec(NexusSerializationContexts.forRequest(built.getRequest())),
@@ -724,8 +726,13 @@ final class NexusWorker implements SuspendableWorker {
         return;
       }
       try {
-        externalStorageRunner.store(
-            builder, null, null, codec(serializationContext), storageCancellation.token());
+        ExternalStorageOperations.store(
+            externalStorageRunner,
+            builder,
+            null,
+            null,
+            codec(serializationContext),
+            storageCancellation.token());
       } catch (CancellationException e) {
         // A shutdown cancellation is not a task failure. Let it reach handle(), which abandons the
         // task rather than telling the server the handler failed.

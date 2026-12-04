@@ -144,8 +144,8 @@ public final class ExternalStorageDataConverter implements DataConverter, Payloa
       return payloads;
     }
     Payloads.Builder builder = payloads.toBuilder();
-    externalStorage.store(
-        builder, storageTarget, null, getPayloadCodec(), CancellationToken.none());
+    ExternalStorageOperations.store(
+        externalStorage, builder, storageTarget, null, getPayloadCodec(), CancellationToken.none());
     return builder.build();
   }
 
@@ -153,7 +153,8 @@ public final class ExternalStorageDataConverter implements DataConverter, Payloa
     if (externalStorage == null) {
       throw new ExternalStorageNotConfiguredException();
     }
-    return externalStorage.retrieve(message, getPayloadCodec(), CancellationToken.none());
+    return ExternalStorageOperations.retrieve(
+        externalStorage, message, getPayloadCodec(), CancellationToken.none());
   }
 
   private Failure storeMessage(Failure failure) {
@@ -161,8 +162,8 @@ public final class ExternalStorageDataConverter implements DataConverter, Payloa
       return failure;
     }
     Failure.Builder builder = failure.toBuilder();
-    externalStorage.store(
-        builder, storageTarget, null, getPayloadCodec(), CancellationToken.none());
+    ExternalStorageOperations.store(
+        externalStorage, builder, storageTarget, null, getPayloadCodec(), CancellationToken.none());
     return builder.build();
   }
 }
