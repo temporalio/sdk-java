@@ -285,7 +285,7 @@ final class ExternalStoragePayloadTransformer {
       }
       String cacheKey =
           isCachingEnabled()
-              ? PayloadCacheKeys.forClaim(reference.driverName, reference.claim)
+              ? PayloadCacheKeys.forClaim(namespace, reference.driverName, reference.claim)
               : null;
       items.add(new RetrieveItem(i, driver, reference.claim, cacheKey));
     }
@@ -331,7 +331,7 @@ final class ExternalStoragePayloadTransformer {
           ExternalStorageReferences.tryParseReference(referencePayload.value);
       writes.add(
           setInCache(
-              PayloadCacheKeys.forClaim(reference.driverName, reference.claim),
+              PayloadCacheKeys.forClaim(namespace, reference.driverName, reference.claim),
               payloads.get(referencePayload.originalIndex)));
     }
     return CompletableFuture.allOf(writes.toArray(new CompletableFuture<?>[0]));
