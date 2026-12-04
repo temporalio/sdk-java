@@ -35,7 +35,7 @@ public final class ExternalStorageRunner {
 
   /**
    * @param namespace namespace of the client or worker that will use this runner, exposed to
-   *     drivers and selectors on store.
+   *     drivers and selectors on store and included in every payload cache key.
    * @param payloadCache cache for stored and retrieved payloads, or {@link PayloadCache#disabled()}
    *     to turn caching off.
    * @param metricsScope scope that records the payload cache metrics.

@@ -8,10 +8,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Builds {@link io.temporal.payload.storage.PayloadCache} keys for external storage claims. The
- * format is shared by all Temporal SDKs, so it must stay byte-for-byte identical across them.
- */
+/** Builds {@link io.temporal.payload.storage.PayloadCache} keys for external storage claims. */
 final class PayloadCacheKeys {
   private static final String PREFIX = "v0/temporal/extstore/";
 
@@ -19,15 +16,17 @@ final class PayloadCacheKeys {
       UnsignedBytes.lexicographicalComparator();
 
   /**
-   * Returns {@code PREFIX + lengthPrefixed(driverName)} followed by {@code lengthPrefixed(key) +
-   * lengthPrefixed(value)} for each claim entry, ordered by the UTF-8 bytes of the key. {@code
-   * lengthPrefixed(s)} is the UTF-8 byte length of {@code s}, a colon, and {@code s}.
+   * Returns {@code PREFIX + lengthPrefixed(namespace) + lengthPrefixed(driverName)} followed by
+   * {@code lengthPrefixed(key) + lengthPrefixed(value)} for each claim entry, ordered by the UTF-8
+   * bytes of the key. {@code lengthPrefixed(s)} is the UTF-8 byte length of {@code s}, a colon, and
+   * {@code s}.
    */
-  static String forClaim(String driverName, StorageDriverClaim claim) {
+  static String forClaim(String namespace, String driverName, StorageDriverClaim claim) {
     List<Map.Entry<String, String>> claimEntries = new ArrayList<>(claim.getClaimData().entrySet());
     claimEntries.sort(
         (left, right) -> UTF8_BYTE_ORDER.compare(utf8(left.getKey()), utf8(right.getKey())));
     StringBuilder key = new StringBuilder(PREFIX);
+    appendLengthPrefixed(key, namespace);
     appendLengthPrefixed(key, driverName);
     for (Map.Entry<String, String> claimEntry : claimEntries) {
       appendLengthPrefixed(key, claimEntry.getKey());

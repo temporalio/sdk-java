@@ -138,6 +138,17 @@ public class ExternalStoragePayloadCacheTest {
     assertTrue(error.getCause() instanceof IllegalStateException);
   }
 
+  @Test
+  public void aPayloadCachedInOneNamespaceIsNotFoundFromAnother() throws Exception {
+    TestStorageDriver driver = TestStorageDriver.named("d1");
+    PayloadCache cache = new InMemoryPayloadCache();
+    List<Payload> input = singletonPayload("a");
+    List<Payload> stored = store(transformer(driver, cache, "namespace-a"), input);
+
+    assertEquals(input, retrieve(transformer(driver, cache, "namespace-b"), stored));
+    assertEquals(1, driver.retrieves.get());
+  }
+
   private static void assertCacheFailuresAreIgnored(PayloadCache cache) throws Exception {
     TestStorageDriver driver = TestStorageDriver.named("d1");
     ExternalStoragePayloadTransformer transformer = transformer(driver, cache);
@@ -151,9 +162,14 @@ public class ExternalStoragePayloadCacheTest {
 
   private static ExternalStoragePayloadTransformer transformer(
       TestStorageDriver driver, PayloadCache cache) {
+    return transformer(driver, cache, "default");
+  }
+
+  private static ExternalStoragePayloadTransformer transformer(
+      TestStorageDriver driver, PayloadCache cache, String namespace) {
     return ExternalStoragePayloadTransformer.fromOptions(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-        "default",
+        namespace,
         cache,
         new NoopScope());
   }
