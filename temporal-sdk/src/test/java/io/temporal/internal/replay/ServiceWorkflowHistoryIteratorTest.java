@@ -155,6 +155,8 @@ public class ServiceWorkflowHistoryIteratorTest {
         PollWorkflowTaskQueueResponse.newBuilder().setNextPageToken(NEXT_PAGE_TOKEN).build();
     WorkflowRunStorage runStorage =
         new WorkflowRunStorage(
+            "default",
+            workflowTask,
             SingleWorkerOptions.newBuilder()
                 .setExternalStorageRunner(storage)
                 .setStorageCancellation(storageCancellation)

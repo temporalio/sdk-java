@@ -2,6 +2,7 @@ package io.temporal.internal.payload.storage;
 
 import com.google.protobuf.Message;
 import io.temporal.api.common.v1.Payload;
+import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.payload.visitor.PayloadVisitorOptions;
 import io.temporal.internal.payload.visitor.PayloadVisitors;
 import io.temporal.payload.codec.PayloadCodec;
@@ -31,11 +32,24 @@ final class ExternalStorageReferenceCodec {
    * @return whether the message holds any reference to retrieve
    */
   static CompletableFuture<Boolean> decode(Message.Builder builder, @Nullable PayloadCodec codec) {
+    return decode(builder, codec, null);
+  }
+
+  /**
+   * Like {@link #decode(Message.Builder, PayloadCodec)}, with {@code codecVisitor} choosing the
+   * codec for each message from the codec of the message that encloses it.
+   */
+  static CompletableFuture<Boolean> decode(
+      Message.Builder builder,
+      @Nullable PayloadCodec codec,
+      @Nullable MessageVisitor<PayloadCodec> codecVisitor) {
     AtomicBoolean found = new AtomicBoolean();
-    PayloadVisitorOptions<Void> options =
-        PayloadVisitorOptions.<Void>newBuilder(
-                (context, payloads) ->
-                    CompletableFuture.completedFuture(decode(payloads, codec, found)))
+    PayloadVisitorOptions<PayloadCodec> options =
+        PayloadVisitorOptions.<PayloadCodec>newBuilder(
+                (visitedCodec, payloads) ->
+                    CompletableFuture.completedFuture(decode(payloads, visitedCodec, found)))
+            .setInitialContext(codec)
+            .setMessageVisitor(codecVisitor)
             .setSkipSearchAttributes(true)
             .build();
     return PayloadVisitors.visit(builder, options).thenApply(v -> found.get());

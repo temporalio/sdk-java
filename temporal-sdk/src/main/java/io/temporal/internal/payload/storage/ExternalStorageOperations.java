@@ -58,14 +58,47 @@ public final class ExternalStorageOperations {
       T message,
       @Nullable PayloadCodec codec,
       CancellationToken<CancellationException> cancellationToken) {
+    return retrieve(runner, message, codec, null, cancellationToken, null);
+  }
+
+  /**
+   * Decodes the references in {@code message} that were encoded with the payload codec, then
+   * retrieves every reference.
+   *
+   * @param codec the codec to decode the payloads of {@code message} with, or null if there is none
+   * @param codecVisitor chooses the codec for each message from the codec of the message that
+   *     encloses it, or null to decode every payload with {@code codec}
+   */
+  public static <T extends Message> T retrieve(
+      ExternalStorageRunner runner,
+      T message,
+      @Nullable PayloadCodec codec,
+      @Nullable MessageVisitor<PayloadCodec> codecVisitor,
+      CancellationToken<CancellationException> cancellationToken,
+      @Nullable StorageOperationMetrics metrics) {
     Message.Builder builder = message.toBuilder();
     if (!ExternalStorageRunner.getOrThrowIfCancelled(
-        ExternalStorageReferenceCodec.decode(builder, codec), cancellationToken)) {
+        ExternalStorageReferenceCodec.decode(builder, codec, codecVisitor), cancellationToken)) {
       return message;
     }
     @SuppressWarnings("unchecked")
     T decoded = (T) builder.build();
-    return runner.retrieve(decoded, cancellationToken);
+    return runner.retrieve(decoded, cancellationToken, metrics);
+  }
+
+  /**
+   * Decodes the references in {@code builder} that were encoded with the payload codec, leaving
+   * them plain for a later retrieve.
+   *
+   * @param codec the codec to decode the payloads of {@code builder} with, or null if there is none
+   * @return whether {@code builder} holds any reference
+   */
+  public static boolean decodeReferences(
+      Message.Builder builder,
+      @Nullable PayloadCodec codec,
+      CancellationToken<CancellationException> cancellationToken) {
+    return ExternalStorageRunner.getOrThrowIfCancelled(
+        ExternalStorageReferenceCodec.decode(builder, codec), cancellationToken);
   }
 
   private ExternalStorageOperations() {}

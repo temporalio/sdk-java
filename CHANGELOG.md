@@ -59,8 +59,8 @@ to docs, or any other relevant information.
 - Spring Boot now provides singleton `NexusClient` beans for the root and configured non-root namespaces,
   with namespace-specific data converters and `TemporalOptionsCustomizer<NexusClientOptions.Builder>`
   customization. `NexusClientInterceptor` beans are automatically registered for the root client.
-- **Experimental**: External storage in clients, activity workers, and Nexus workers can now read references that
-  were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
+- **Experimental**: External storage in clients and in workflow, activity, and Nexus workers can now read references
+  that were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
 - Added experimental Google Cloud Storage external payload storage through the optional
   `temporal-payload-storage-gcsdriver` and `temporal-payload-storage-gcsdriver-gcssdk` modules.
   Uploads skip objects that already exist and never overwrite them, buckets can be chosen per
