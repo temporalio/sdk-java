@@ -73,7 +73,7 @@ to docs, or any other relevant information.
   group when supported by the server. **This does not add post-quantum certificate authentication.**
 - SDK-managed channels now log a warning once per channel when native TLS reports a
   negotiated key-exchange group different from the SDK's preferred group (currently
-  `X25519MLKEM768`), including both groups in the warning.
+  `X25519MLKEM768`).
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
   project-scoped custom roles, and caller rate limits.
 

@@ -57,7 +57,6 @@ provider can change this behavior; Java-provider support depends on the runtime.
 
 SDK-managed channels log a warning once per channel if native TLS reports a negotiated
 key-exchange group different from the SDK's preferred group (currently `X25519MLKEM768`).
-The warning includes both the negotiated and preferred groups.
 
 **This transition does not add post-quantum server or mTLS client certificate authentication.**
 
