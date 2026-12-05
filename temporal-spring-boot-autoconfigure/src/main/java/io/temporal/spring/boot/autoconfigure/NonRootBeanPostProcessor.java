@@ -214,6 +214,9 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
         beanPrefix + ActivityClient.class.getSimpleName(), activityClient);
     beanFactory.registerSingleton(beanPrefix + NexusClient.class.getSimpleName(), nexusClient);
     beanFactory.registerSingleton(beanPrefix + WorkerFactory.class.getSimpleName(), workerFactory);
+    beanFactory.registerSingleton(
+        beanPrefix + WorkerFactoryLifecycle.class.getSimpleName(),
+        new WorkerFactoryLifecycle(workerFactory));
   }
 
   @Override
