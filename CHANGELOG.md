@@ -66,6 +66,7 @@ to docs, or any other relevant information.
   Uploads skip objects that already exist and never overwrite them, buckets can be chosen per
   payload, and downloads are verified against their SHA-256 hash. The Google client adapter runs
   calls on its own thread pool or on an application-supplied executor.
+- `workflowcheck check` can load a rules file from `TEMPORAL_WORKFLOWCHECK_CONFIG`.
 
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
