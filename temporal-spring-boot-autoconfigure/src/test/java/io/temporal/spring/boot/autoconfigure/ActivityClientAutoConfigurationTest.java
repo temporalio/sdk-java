@@ -16,7 +16,9 @@ import io.temporal.common.interceptors.ActivityClientInterceptorBase;
 import io.temporal.opentracing.OpenTracingActivityClientInterceptor;
 import io.temporal.spring.boot.TemporalOptionsCustomizer;
 import io.temporal.spring.boot.autoconfigure.template.ClientTemplate;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +26,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.Ordered;
+import org.springframework.core.PriorityOrdered;
 import org.springframework.core.annotation.Order;
 
 class ActivityClientAutoConfigurationTest {
@@ -103,6 +107,39 @@ class ActivityClientAutoConfigurationTest {
             });
   }
 
+  @Test
+  void appliesCustomizersThatImplementOrderedInAscendingOrder() {
+    List<Integer> invocationOrder = new ArrayList<>();
+    contextRunner
+        .withBean(
+            "later", OrderedCustomizer.class, () -> new OrderedCustomizer(20, invocationOrder))
+        .withBean(
+            "earlier", OrderedCustomizer.class, () -> new OrderedCustomizer(10, invocationOrder))
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed().hasSingleBean(ActivityClient.class);
+              assertThat(invocationOrder).containsExactly(10, 20);
+            });
+  }
+
+  @Test
+  void appliesCustomizersInSpringOrder() {
+    contextRunner
+        .withUserConfiguration(CustomizerOrderingConfiguration.class)
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed().hasSingleBean(ActivityClient.class);
+              List<Integer> springOrder = new ArrayList<>();
+              context
+                  .getBeanProvider(OrderedCustomizer.class)
+                  .orderedStream()
+                  .forEach(customizer -> springOrder.add(customizer.getOrder()));
+              assertThat(springOrder).containsExactly(40, 50, 20, 30);
+              CustomizerOrder order = context.getBean(CustomizerOrder.class);
+              assertThat(order.invoked).containsExactlyElementsOf(springOrder);
+            });
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {false, true})
   void registersTracingBeforeExplicitInterceptors(boolean testServer) {
@@ -158,6 +195,73 @@ class ActivityClientAutoConfigurationTest {
               verify(context.getBean(ActivityClientInterceptor.class))
                   .activityClientCallsInterceptor(any());
             });
+  }
+
+  private static class OrderedCustomizer
+      implements TemporalOptionsCustomizer<ActivityClientOptions.Builder>, Ordered {
+    private final int order;
+    private final List<Integer> invocationOrder;
+
+    OrderedCustomizer(int order, List<Integer> invocationOrder) {
+      this.order = order;
+      this.invocationOrder = invocationOrder;
+    }
+
+    @Override
+    public int getOrder() {
+      return order;
+    }
+
+    @Override
+    public ActivityClientOptions.Builder customize(ActivityClientOptions.Builder builder) {
+      invocationOrder.add(order);
+      return builder;
+    }
+  }
+
+  @Order(0)
+  static class AnnotatedOrderedCustomizer extends OrderedCustomizer {
+    AnnotatedOrderedCustomizer(int order, List<Integer> invocationOrder) {
+      super(order, invocationOrder);
+    }
+  }
+
+  static class PriorityOrderedCustomizer extends OrderedCustomizer implements PriorityOrdered {
+    PriorityOrderedCustomizer(int order, List<Integer> invocationOrder) {
+      super(order, invocationOrder);
+    }
+  }
+
+  static class CustomizerOrder {
+    final List<Integer> invoked = new ArrayList<>();
+  }
+
+  static class CustomizerOrderingConfiguration {
+    @Bean
+    CustomizerOrder customizerOrder() {
+      return new CustomizerOrder();
+    }
+
+    @Bean
+    AnnotatedOrderedCustomizer classAnnotatedCustomizer(CustomizerOrder order) {
+      return new AnnotatedOrderedCustomizer(30, order.invoked);
+    }
+
+    @Bean
+    PriorityOrderedCustomizer priorityOrderedCustomizer(CustomizerOrder order) {
+      return new PriorityOrderedCustomizer(40, order.invoked);
+    }
+
+    @Bean
+    @Order(10)
+    AnnotatedOrderedCustomizer methodAnnotatedCustomizer(CustomizerOrder order) {
+      return new AnnotatedOrderedCustomizer(50, order.invoked);
+    }
+
+    @Bean
+    OrderedCustomizer plainOrderedCustomizer(CustomizerOrder order) {
+      return new OrderedCustomizer(20, order.invoked);
+    }
   }
 
   static class ActivityClientConsumer {
