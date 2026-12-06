@@ -36,6 +36,8 @@ to docs, or any other relevant information.
   in cancel handlers).
   Request headers remain available to interceptors. Callbacks and Nexus links are no longer exposed
   to Temporal operation handlers.
+- **Update Prometheus queries that rely on exact RPC metric label sets.** Adding `worker_commands`
+  changes series identity.
 
 ### Added
 - Experimental Event Groups associate related workflow commands so their history events can be
@@ -72,6 +74,10 @@ to docs, or any other relevant information.
   project-scoped custom roles, and caller rate limits.
 
 ### Fixed
+- Application worker and Nexus task metrics exclude the internal worker-command worker.
+  Standard RPC metrics distinguish command traffic with `worker_commands=true` and report
+  `worker_commands=false` for other calls. Worker-command poll and reply failure logs include the
+  control queue.
 - Autoscaling workflow pollers now prioritize meaningful sticky backlog up to the sticky pool's
   target and use advertised slot capacity to balance sticky and non-sticky admission. Without an
   advertised maximum, additional polls of one queue type wait until the other has an active poll.

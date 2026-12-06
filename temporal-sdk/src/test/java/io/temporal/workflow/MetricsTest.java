@@ -269,6 +269,7 @@ public class MetricsTest {
         new ImmutableMap.Builder<String, String>()
             .putAll(TAGS_ACTIVITY_WORKER)
             .put(MetricsTag.OPERATION_NAME, "PollActivityTaskQueue")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
 
     reporter.assertCounter(TEMPORAL_LONG_REQUEST, pollActivityTaskQueueTag);
@@ -277,6 +278,7 @@ public class MetricsTest {
         new ImmutableMap.Builder<String, String>()
             .putAll(TAGS_WORKFLOW_WORKER)
             .put(MetricsTag.OPERATION_NAME, "PollWorkflowTaskQueue")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
 
     reporter.assertCounter(TEMPORAL_LONG_REQUEST, pollWorkflowTaskQueueTag);
@@ -298,11 +300,13 @@ public class MetricsTest {
             .put(MetricsTag.ACTIVITY_TYPE, "Execute")
             .put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow")
             .put(MetricsTag.OPERATION_NAME, "RespondActivityTaskCompleted")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
     reporter.assertCounter(TEMPORAL_REQUEST, activityCompletionTags, 1);
 
     workflowTags.put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow");
     workflowTags.put(MetricsTag.OPERATION_NAME, "StartWorkflowExecution");
+    workflowTags.put(MetricsTag.WORKER_COMMANDS, "false");
 
     reporter.assertCounter(TEMPORAL_REQUEST, workflowTags, 1);
     reporter.assertTimer(TEMPORAL_REQUEST_LATENCY, workflowTags);
@@ -324,6 +328,7 @@ public class MetricsTest {
             .putAll(TAGS_WORKFLOW_WORKER)
             .put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow")
             .put(MetricsTag.OPERATION_NAME, "RespondWorkflowTaskCompleted")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
     reporter.assertCounter(TEMPORAL_REQUEST, workflowTaskCompletionTags, 4);
   }
@@ -425,6 +430,7 @@ public class MetricsTest {
 
     Map<String, String> tags = new HashMap<>(MetricsTag.defaultTags(MetricsTag.DEFAULT_VALUE));
     tags.put(MetricsTag.OPERATION_NAME, "DescribeNamespace");
+    tags.put(MetricsTag.WORKER_COMMANDS, "false");
     reporter.assertCounter(TEMPORAL_REQUEST, tags, 1);
     tags.put(MetricsTag.STATUS_CODE, "INVALID_ARGUMENT");
     reporter.assertCounter(TEMPORAL_REQUEST_FAILURE, tags, 1);
@@ -496,6 +502,7 @@ public class MetricsTest {
 
     Map<String, String> tags = new HashMap<>(MetricsTag.defaultTags(MetricsTag.DEFAULT_VALUE));
     tags.put(MetricsTag.OPERATION_NAME, "StartWorkflowExecution");
+    tags.put(MetricsTag.WORKER_COMMANDS, "false");
     reporter.assertCounter(TEMPORAL_REQUEST, tags, 1);
     tags.put(MetricsTag.STATUS_CODE, "INVALID_ARGUMENT");
     reporter.assertCounter(TEMPORAL_REQUEST_FAILURE, tags, 1);
