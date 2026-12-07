@@ -1,17 +1,22 @@
 package io.temporal.internal.worker;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
 import com.google.protobuf.ByteString;
 import com.uber.m3.tally.RootScopeBuilder;
 import com.uber.m3.tally.Scope;
 import com.uber.m3.util.ImmutableMap;
+import io.grpc.Status;
 import io.temporal.api.common.v1.ActivityType;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
@@ -26,6 +31,7 @@ import io.temporal.api.workflowservice.v1.RespondActivityTaskCompletedRequest;
 import io.temporal.api.workflowservice.v1.RespondActivityTaskFailedRequest;
 import io.temporal.api.workflowservice.v1.RespondActivityTaskFailedResponse;
 import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
+import io.temporal.client.ActivityWorkerShutdownException;
 import io.temporal.common.CancellationToken;
 import io.temporal.common.reporter.TestStatsReporter;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
@@ -37,12 +43,14 @@ import io.temporal.worker.MetricsType;
 import io.temporal.worker.tuning.FixedSizeSlotSupplier;
 import io.temporal.worker.tuning.PollerBehaviorSimpleMaximum;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import org.junit.Test;
-import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
 
 public class ActivityWorkerExternalStorageCauseTest {
@@ -65,12 +73,76 @@ public class ActivityWorkerExternalStorageCauseTest {
 
   @Test
   public void aFailedInputRetrieveIsReportedAsAStorageFailure() throws Exception {
-    PollActivityTaskQueueResponse.Builder task =
-        activityTask().toBuilder().setInput(Payloads.newBuilder().addPayloads(payload("input")));
-    storage.store(task, null, null, CancellationToken.none());
+    PollActivityTaskQueueResponse task = activityTaskWithStoredInput();
     driver.failRetrieves(1);
 
-    RespondActivityTaskFailedRequest sent = runOneActivityTask(task.build());
+    RespondActivityTaskFailedRequest sent = runOneActivityTask(task);
+
+    assertStorageFailure(sent);
+  }
+
+  /**
+   * A forced shutdown cancels in-flight external storage. The task is failed as a worker shutdown,
+   * not as a storage failure, so that it is retried without waiting for its timeout.
+   */
+  @Test
+  public void aRetrieveCancelledByAForcedShutdownIsReportedAsAWorkerShutdown() throws Exception {
+    PollActivityTaskQueueResponse task = activityTaskWithStoredInput();
+    driver.neverAnswers();
+    RunningWorker running = new RunningWorker(task).start();
+
+    awaitTrue("the retrieve must be reached", () -> driver.retrieves.get() > 0);
+    running.shutdown(true);
+
+    verify(running.handler, never()).handle(any(), any(), anyBoolean());
+    assertWorkerShutdownFailure(running);
+  }
+
+  @Test
+  public void aStoreCancelledByAForcedShutdownIsReportedAsAWorkerShutdown() throws Exception {
+    driver.neverAnswers();
+    RunningWorker running = new RunningWorker(activityTask()).start();
+
+    awaitTrue("the store must be reached", () -> driver.stores.get() > 0);
+    running.shutdown(true);
+
+    assertWorkerShutdownFailure(running);
+  }
+
+  /**
+   * The shutdown's interrupt also cancels a reply that does not involve storage, which must not
+   * turn the activity's result into a worker shutdown.
+   */
+  @Test
+  public void aReplyCancelledByAForcedShutdownIsNotReportedAsAWorkerShutdown() throws Exception {
+    RunningWorker running = new RunningWorker(activityTask(), null);
+    CountDownLatch replied = new CountDownLatch(1);
+    when(running.blockingStub.respondActivityTaskCompleted(
+            any(RespondActivityTaskCompletedRequest.class)))
+        .thenAnswer(
+            invocation -> {
+              replied.countDown();
+              throw Status.CANCELLED.withDescription("Thread interrupted").asRuntimeException();
+            });
+    running.worker.storageCancellation.cancel();
+
+    running.start();
+    assertTrue("the result must be replied", replied.await(10, TimeUnit.SECONDS));
+    running.shutdown(false);
+
+    verify(running.futureStub, never()).respondActivityTaskFailed(any());
+    verify(running.blockingStub, never()).respondActivityTaskFailed(any());
+  }
+
+  /** Storage breaking while the worker shuts down is still a storage failure. */
+  @Test
+  public void aRetrieveFailingDuringAForcedShutdownIsStillReported() throws Exception {
+    PollActivityTaskQueueResponse task = activityTaskWithStoredInput();
+    driver.failRetrieves(1);
+    RunningWorker running = new RunningWorker(task);
+    running.worker.storageCancellation.cancel();
+
+    RespondActivityTaskFailedRequest sent = running.start().awaitFailure();
 
     assertStorageFailure(sent);
   }
@@ -88,12 +160,7 @@ public class ActivityWorkerExternalStorageCauseTest {
     assertEquals("ExternalStorageException", failure.getApplicationFailureInfo().getType());
     awaitCounter(
         MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
-        new ImmutableMap.Builder<String, String>()
-            .put("worker_type", "ActivityWorker")
-            .put("workflow_type", "Workflow")
-            .put("activity_type", "Activity")
-            .put(MetricsTag.TASK_FAILURE_TYPE, MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR)
-            .build());
+        failureTags(MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR));
   }
 
   /** Waits for the reporter to receive a count of one, as it reports on an interval. */
@@ -110,6 +177,51 @@ public class ActivityWorkerExternalStorageCauseTest {
         Thread.sleep(20);
       }
     }
+  }
+
+  private void assertWorkerShutdownFailure(RunningWorker running) throws InterruptedException {
+    RespondActivityTaskFailedRequest sent = running.reportedFailure();
+    assertEquals(ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED, sent.getCause());
+    Failure failure = sent.getFailure();
+    assertEquals(
+        ActivityWorkerShutdownException.class.getName(),
+        failure.getApplicationFailureInfo().getType());
+    assertFalse(failure.getApplicationFailureInfo().getNonRetryable());
+    verify(running.blockingStub, never()).respondActivityTaskCompleted(any());
+    awaitCounter(
+        MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
+        new ImmutableMap.Builder<String, String>()
+            .putAll(failureTags(MetricsTag.TASK_FAILURE_VALUE_ACTIVITY_ERROR))
+            .put(MetricsTag.EXCEPTION, "ActivityWorkerShutdownException")
+            .build());
+    reporter.assertNoMetric(
+        MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
+        failureTags(MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR));
+  }
+
+  private static Map<String, String> failureTags(String failureReason) {
+    return new ImmutableMap.Builder<String, String>()
+        .put("worker_type", "ActivityWorker")
+        .put("workflow_type", "Workflow")
+        .put("activity_type", "Activity")
+        .put(MetricsTag.TASK_FAILURE_TYPE, failureReason)
+        .build();
+  }
+
+  private static void awaitTrue(String message, BooleanSupplier condition)
+      throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (!condition.getAsBoolean()) {
+      assertTrue(message, System.nanoTime() < deadline);
+      Thread.sleep(10);
+    }
+  }
+
+  private PollActivityTaskQueueResponse activityTaskWithStoredInput() {
+    PollActivityTaskQueueResponse.Builder task =
+        activityTask().toBuilder().setInput(Payloads.newBuilder().addPayloads(payload("input")));
+    storage.store(task, null, null, CancellationToken.none());
+    return task.build();
   }
 
   private static PollActivityTaskQueueResponse activityTask() {
@@ -133,77 +245,128 @@ public class ActivityWorkerExternalStorageCauseTest {
    */
   private RespondActivityTaskFailedRequest runOneActivityTask(PollActivityTaskQueueResponse task)
       throws Exception {
-    WorkflowServiceStubs service = mock(WorkflowServiceStubs.class);
-    when(service.getServerCapabilities())
-        .thenReturn(() -> GetSystemInfoResponse.Capabilities.getDefaultInstance());
-    WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub =
+    return new RunningWorker(task).start().awaitFailure();
+  }
+
+  /** A worker that polls {@code task} once, and whose handler completes it with a result. */
+  private final class RunningWorker {
+    final WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub =
         mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
-    when(service.blockingStub()).thenReturn(blockingStub);
-    when(blockingStub.withOption(any(), any())).thenReturn(blockingStub);
+    final WorkflowServiceGrpc.WorkflowServiceFutureStub futureStub =
+        mock(WorkflowServiceGrpc.WorkflowServiceFutureStub.class);
+    final ActivityTaskHandler handler = mock(ActivityTaskHandler.class);
+    final ActivityWorker worker;
+    private final CountDownLatch blockPolls = new CountDownLatch(1);
+    private final CountDownLatch failed = new CountDownLatch(1);
+    private final List<RespondActivityTaskFailedRequest> reported = new CopyOnWriteArrayList<>();
 
-    CountDownLatch blockPolls = new CountDownLatch(1);
-    when(blockingStub.pollActivityTaskQueue(any(PollActivityTaskQueueRequest.class)))
-        .thenReturn(task)
-        .thenAnswer(
-            (Answer<PollActivityTaskQueueResponse>)
-                invocation -> {
-                  blockPolls.await();
-                  return null;
-                });
-    CountDownLatch failed = new CountDownLatch(1);
-    when(blockingStub.respondActivityTaskFailed(any(RespondActivityTaskFailedRequest.class)))
-        .thenAnswer(
-            (Answer<RespondActivityTaskFailedResponse>)
-                invocation -> {
-                  failed.countDown();
-                  return RespondActivityTaskFailedResponse.getDefaultInstance();
-                });
+    RunningWorker(PollActivityTaskQueueResponse task) {
+      this(task, storage);
+    }
 
-    ActivityTaskHandler handler = mock(ActivityTaskHandler.class);
-    when(handler.isAnyTypeSupported()).thenReturn(true);
-    when(handler.handle(any(ActivityTask.class), any(Scope.class), anyBoolean()))
-        .thenReturn(
-            new ActivityTaskHandler.Result(
-                "activity-id",
-                RespondActivityTaskCompletedRequest.newBuilder()
-                    .setResult(Payloads.newBuilder().addPayloads(payload("result")))
-                    .build(),
-                null,
-                null,
-                false));
+    RunningWorker(PollActivityTaskQueueResponse task, ExternalStorageRunner storageRunner) {
+      WorkflowServiceStubs service = mock(WorkflowServiceStubs.class);
+      when(service.getServerCapabilities())
+          .thenReturn(() -> GetSystemInfoResponse.Capabilities.getDefaultInstance());
+      when(service.blockingStub()).thenReturn(blockingStub);
+      when(blockingStub.withOption(any(), any())).thenReturn(blockingStub);
+      when(blockingStub.pollActivityTaskQueue(any(PollActivityTaskQueueRequest.class)))
+          .thenReturn(task)
+          .thenAnswer(
+              (Answer<PollActivityTaskQueueResponse>)
+                  invocation -> {
+                    blockPolls.await();
+                    return null;
+                  });
+      when(blockingStub.respondActivityTaskFailed(any(RespondActivityTaskFailedRequest.class)))
+          .thenAnswer(
+              (Answer<RespondActivityTaskFailedResponse>)
+                  invocation -> {
+                    // Like a real blocking call, which an interrupt cancels.
+                    if (Thread.currentThread().isInterrupted()) {
+                      throw Status.CANCELLED
+                          .withDescription("Thread interrupted")
+                          .asRuntimeException();
+                    }
+                    record(invocation.getArgument(0));
+                    return RespondActivityTaskFailedResponse.getDefaultInstance();
+                  });
+      when(service.futureStub()).thenReturn(futureStub);
+      when(futureStub.withOption(any(), any())).thenReturn(futureStub);
+      when(futureStub.respondActivityTaskFailed(any(RespondActivityTaskFailedRequest.class)))
+          .thenAnswer(
+              (Answer<ListenableFuture<RespondActivityTaskFailedResponse>>)
+                  invocation -> {
+                    record(invocation.getArgument(0));
+                    return Futures.immediateFuture(
+                        RespondActivityTaskFailedResponse.getDefaultInstance());
+                  });
 
-    Scope metricsScope =
-        new RootScopeBuilder()
-            .reporter(reporter)
-            .reportEvery(com.uber.m3.util.Duration.ofMillis(1));
-    ActivityWorker worker =
-        new ActivityWorker(
-            service,
-            "default",
-            "task_queue",
-            1.0,
-            SingleWorkerOptions.newBuilder()
-                .setIdentity("test_identity")
-                .setBuildId(UUID.randomUUID().toString())
-                .setWorkerInstanceKey(UUID.randomUUID().toString())
-                .setPollerOptions(
-                    PollerOptions.newBuilder()
-                        .setPollerBehavior(new PollerBehaviorSimpleMaximum(1))
-                        .build())
-                .setMetricsScope(metricsScope)
-                .setExternalStorageRunner(storage)
-                .build(),
-            handler,
-            new FixedSizeSlotSupplier<>(10),
-            new NamespaceCapabilities());
+      when(handler.isAnyTypeSupported()).thenReturn(true);
+      when(handler.handle(any(ActivityTask.class), any(Scope.class), anyBoolean()))
+          .thenReturn(
+              new ActivityTaskHandler.Result(
+                  "activity-id",
+                  RespondActivityTaskCompletedRequest.newBuilder()
+                      .setResult(Payloads.newBuilder().addPayloads(payload("result")))
+                      .build(),
+                  null,
+                  null,
+                  false));
 
-    assertTrue(worker.start());
-    assertTrue(failed.await(10, TimeUnit.SECONDS));
-    worker.shutdown(new ShutdownManager(), false).get();
-    blockPolls.countDown();
-    ArgumentCaptor<RespondActivityTaskFailedRequest> sent =
-        ArgumentCaptor.forClass(RespondActivityTaskFailedRequest.class);
-    verify(blockingStub).respondActivityTaskFailed(sent.capture());
-    return sent.getValue();
+      Scope metricsScope =
+          new RootScopeBuilder()
+              .reporter(reporter)
+              .reportEvery(com.uber.m3.util.Duration.ofMillis(1));
+      worker =
+          new ActivityWorker(
+              service,
+              "default",
+              "task_queue",
+              1.0,
+              SingleWorkerOptions.newBuilder()
+                  .setIdentity("test_identity")
+                  .setBuildId(UUID.randomUUID().toString())
+                  .setWorkerInstanceKey(UUID.randomUUID().toString())
+                  .setPollerOptions(
+                      PollerOptions.newBuilder()
+                          .setPollerBehavior(new PollerBehaviorSimpleMaximum(1))
+                          .build())
+                  .setMetricsScope(metricsScope)
+                  .setExternalStorageRunner(storageRunner)
+                  .build(),
+              handler,
+              new FixedSizeSlotSupplier<>(10),
+              new NamespaceCapabilities());
+    }
+
+    RunningWorker start() {
+      assertTrue(worker.start());
+      return this;
+    }
+
+    void shutdown(boolean interruptTasks) throws Exception {
+      worker.shutdown(new ShutdownManager(), interruptTasks).get();
+      blockPolls.countDown();
+    }
+
+    /** Waits for the worker to report the task failed, then shuts it down. */
+    RespondActivityTaskFailedRequest awaitFailure() throws Exception {
+      RespondActivityTaskFailedRequest sent = reportedFailure();
+      shutdown(false);
+      return sent;
+    }
+
+    /** Waits for the worker to report the task failed, and returns the one failure it reported. */
+    RespondActivityTaskFailedRequest reportedFailure() throws InterruptedException {
+      assertTrue("the task must be reported failed", failed.await(10, TimeUnit.SECONDS));
+      assertEquals(1, reported.size());
+      return reported.get(0);
+    }
+
+    private void record(RespondActivityTaskFailedRequest request) {
+      reported.add(request);
+      failed.countDown();
+    }
   }
 }

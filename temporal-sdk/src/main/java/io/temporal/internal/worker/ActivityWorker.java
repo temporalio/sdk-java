@@ -3,6 +3,7 @@ package io.temporal.internal.worker;
 import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY;
 
 import com.google.common.base.Strings;
+import com.google.common.util.concurrent.Uninterruptibles;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
 import com.uber.m3.tally.Scope;
@@ -14,9 +15,11 @@ import io.temporal.api.command.v1.ScheduleActivityTaskCommandAttributesOrBuilder
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.ActivityTaskFailedCause;
 import io.temporal.api.workflowservice.v1.*;
+import io.temporal.client.ActivityWorkerShutdownException;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.activity.ActivityPollResponseToInfo;
 import io.temporal.internal.activity.ActivitySerializationContexts;
+import io.temporal.internal.activity.ActivityTaskHandlerImpl;
 import io.temporal.internal.common.FailureUtils;
 import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.MetricsUtils;
@@ -47,6 +50,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -388,6 +392,9 @@ final class ActivityWorker implements SuspendableWorker {
       try {
         task = retrieveInboundPayloads(task);
       } catch (Exception e) {
+        if (isShutdownCancellation(e)) {
+          return reportWorkerShutdown(task.getResponse(), metricsScope, e);
+        }
         RespondActivityTaskFailedRequest sent =
             sendStorageFailure(
                 taskToken,
@@ -422,6 +429,8 @@ final class ActivityWorker implements SuspendableWorker {
       } catch (ExternalStorageException e) {
         sendStorageFailure(taskToken, metricsScope, e);
         return result;
+      } catch (StoreCancelledByShutdown e) {
+        return reportWorkerShutdown(pollResponse, metricsScope, e.getCause());
       } catch (Exception e) {
         Optional<PayloadLimitViolationException> violationException =
             PayloadLimitViolationException.find(e);
@@ -586,8 +595,64 @@ final class ActivityWorker implements SuspendableWorker {
             codec(ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))),
             storageCancellation.token());
       } catch (Throwable e) {
+        if (isShutdownCancellation(e)) {
+          throw new StoreCancelledByShutdown(e);
+        }
         throw new ExternalStorageException("External storage store failed", e);
       }
+    }
+
+    /**
+     * True when {@code e} is external storage aborting because this worker is shutting down. A
+     * storage driver that breaks at the same moment is still reported to the server.
+     */
+    private boolean isShutdownCancellation(Throwable e) {
+      return e instanceof CancellationException
+          && storageCancellation.token().isCancellationRequested();
+    }
+
+    /**
+     * Fails a task that a forced worker shutdown interrupted, as an activity that the shutdown
+     * interrupts fails. The failure is retryable, so the server retries the activity now rather
+     * than after its timeout.
+     */
+    @SuppressWarnings("deprecation")
+    private ActivityTaskHandler.Result reportWorkerShutdown(
+        PollActivityTaskQueueResponseOrBuilder pollResponse, Scope metricsScope, Throwable e) {
+      log.debug("A forced worker shutdown interrupted an activity task", e);
+      ActivityInfo info = activityInfo(pollResponse);
+      ActivityTaskHandler.Result result =
+          ActivityTaskHandlerImpl.mapToActivityFailure(
+              new ActivityWorkerShutdownException(info),
+              pollResponse.getActivityId(),
+              null,
+              metricsScope,
+              false,
+              options
+                  .getDataConverter()
+                  .withContext(ActivitySerializationContexts.result(namespace, info)));
+      RespondActivityTaskFailedRequest sent =
+          result.getTaskFailed().getTaskFailedRequest().toBuilder()
+              .setTaskToken(pollResponse.getTaskToken())
+              .setIdentity(options.getIdentity())
+              .setNamespace(namespace)
+              .setWorkerVersion(options.workerVersionStamp())
+              .build();
+      // The shutdown interrupts this thread, possibly more than once, and an interrupt cancels a
+      // blocking call. A future stub's call does not depend on the waiting thread.
+      try {
+        Uninterruptibles.getUninterruptibly(
+            service
+                .futureStub()
+                .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                .respondActivityTaskFailed(sent));
+      } catch (ExecutionException reportFailure) {
+        log.warn(
+            "Could not report an activity task interrupted by worker shutdown; it is retried after"
+                + " its timeout",
+            reportFailure.getCause());
+      }
+      return result;
     }
 
     private RespondActivityTaskFailedRequest sendStorageFailure(
@@ -613,21 +678,13 @@ final class ActivityWorker implements SuspendableWorker {
           ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED);
     }
 
-    @SuppressWarnings("deprecation")
     private RespondActivityTaskFailedRequest sendFailure(
         ByteString taskToken,
         Scope metricsScope,
         ApplicationFailure applicationFailure,
         ActivityTaskFailedCause cause) {
       RespondActivityTaskFailedRequest request =
-          RespondActivityTaskFailedRequest.newBuilder()
-              .setTaskToken(taskToken)
-              .setIdentity(options.getIdentity())
-              .setNamespace(namespace)
-              .setWorkerVersion(options.workerVersionStamp())
-              .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
-              .setCause(cause)
-              .build();
+          failureRequest(taskToken, applicationFailure, cause);
       grpcRetryer.retry(
           () ->
               service
@@ -636,6 +693,21 @@ final class ActivityWorker implements SuspendableWorker {
                   .respondActivityTaskFailed(request),
           replyGrpcRetryerOptions);
       return request;
+    }
+
+    @SuppressWarnings("deprecation")
+    private RespondActivityTaskFailedRequest failureRequest(
+        ByteString taskToken,
+        ApplicationFailure applicationFailure,
+        ActivityTaskFailedCause cause) {
+      return RespondActivityTaskFailedRequest.newBuilder()
+          .setTaskToken(taskToken)
+          .setIdentity(options.getIdentity())
+          .setNamespace(namespace)
+          .setWorkerVersion(options.workerVersionStamp())
+          .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
+          .setCause(cause)
+          .build();
     }
 
     private ActivityInfo activityInfo(PollActivityTaskQueueResponseOrBuilder pollResponse) {
@@ -712,6 +784,16 @@ final class ActivityWorker implements SuspendableWorker {
               () ->
                   ActivityWorker.this.slotSupplier.releaseSlot(
                       SlotReleaseReason.taskComplete(), permit)));
+    }
+  }
+
+  /**
+   * A result store that a forced shutdown cancelled. A reply that the shutdown's interrupt cancels
+   * is a {@link CancellationException} too, and must still be reported as is.
+   */
+  private static final class StoreCancelledByShutdown extends RuntimeException {
+    StoreCancelledByShutdown(Throwable cancellation) {
+      super(cancellation);
     }
   }
 }
