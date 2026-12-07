@@ -248,7 +248,7 @@ class LocalActivityExecutionContext {
    * taken. Used by timeout abandonment where the attempt holding the permit may be unknown.
    */
   @Nullable
-  public SlotPermit takePermit() {
+  SlotPermit takePermit() {
     AttemptPermit holder = permit.getAndSet(null);
     return holder == null ? null : holder.take();
   }

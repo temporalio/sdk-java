@@ -62,7 +62,6 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
 
   private void processQueue() {
     while (running || !requestQueue.isEmpty()) {
-      SlotPermit slotPermit = null;
       QueuedLARequest request = null;
       try {
         request = requestQueue.take();
@@ -113,10 +112,9 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
         }
 
         // If the execution is not completed, the reservation is guaranteed to be done here.
-        slotPermit = future.join();
         // The task carries the permit granted for this attempt, so the attempt never has to read
         // the mutable context reference that a newer attempt may have replaced.
-        request.task.setAttemptPermit(executionContext.setPermit(slotPermit));
+        request.task.setAttemptPermit(executionContext.setPermit(future.join()));
         afterReservedCallback.apply(request.task);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();

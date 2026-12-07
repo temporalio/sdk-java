@@ -488,7 +488,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
               handler.handle(
                   new ActivityTask(
                       activityTask,
-                      attemptPermit == null ? null : attemptPermit.permit,
+                      attemptPermit.permit,
                       () -> {},
                       executionContext.getArguments()),
                   metricsScope,
