@@ -16,6 +16,7 @@ import io.temporal.api.workflowservice.v1.PollWorkflowTaskQueueResponseOrBuilder
 import io.temporal.common.CancellationToken;
 import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.history.LocalActivityMarkerUtils;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.StorageOperationMetrics;
@@ -76,8 +77,23 @@ public final class WorkflowRunStorage {
     }
   }
 
-  /** Retrieves the payloads of {@code message}, a task or a history page of the run. */
+  /**
+   * Retrieves the payloads of {@code message}, a task or a history page of the run.
+   *
+   * @throws ExternalStorageException if retrieval fails for any reason other than cancellation
+   */
   <T extends Message> T retrieve(T message, @Nullable StorageOperationMetrics metrics) {
+    try {
+      return retrieveOrThrow(message, metrics);
+    } catch (CancellationException | ExternalStorageException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw new ExternalStorageException("External storage retrieve failed", e);
+    }
+  }
+
+  private <T extends Message> T retrieveOrThrow(
+      T message, @Nullable StorageOperationMetrics metrics) {
     if (runner == null) {
       ExternalStorageRunner.throwIfContainsReference(message);
       return message;

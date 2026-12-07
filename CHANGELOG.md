@@ -70,8 +70,17 @@ to docs, or any other relevant information.
   calls on its own thread pool or on an application-supplied executor.
 
 ### Changed
+- Upgraded gRPC Java from 1.76.0 to 1.86.0. The bundled BoringSSL provider prefers the
+  hybrid post-quantum `X25519MLKEM768` key-exchange group for TLS 1.3. Negotiation depends
+  on the active TLS provider, runtime, client configuration, and server or TLS terminator.
+  **This does not add post-quantum certificate authentication.**
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
   project-scoped custom roles, and caller rate limits.
+- **Experimental**: Workflow and Activity tasks that fail because of external storage now report the
+  `EXTERNAL_STORAGE_FAILURE` cause, are counted with `failure_reason="ExternalStorageError"`, and fail with an
+  `ExternalStorageException` application failure whose cause is the driver's error.
+- **Experimental**: The TMPRL1105 error (an external storage reference with no external storage configured) is now a
+  `TemporalException` instead of a `DataConverterException`.
 
 ### Fixed
 - Worker, poller, and Nexus task metrics exclude the internal worker-command worker by default.
@@ -80,6 +89,9 @@ to docs, or any other relevant information.
   Standard RPC metrics distinguish command traffic with `worker_commands=true` and report
   `worker_commands=false` for other calls. Worker-command poll and reply failure logs include the
   control queue.
+- **Experimental**: An Activity task whose external storage a forced worker shutdown interrupts now fails with
+  `ActivityWorkerShutdownException`, as an Activity that the shutdown interrupts does, instead of an external storage
+  failure, and is no longer counted with `failure_reason="ExternalStorageError"`.
 - Autoscaling workflow pollers now prioritize meaningful sticky backlog up to the sticky pool's
   target and use advertised slot capacity to balance sticky and non-sticky admission. Without an
   advertised maximum, additional polls of one queue type wait until the other has an active poll.

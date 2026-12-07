@@ -31,6 +31,7 @@ import io.temporal.internal.nexus.NexusSerializationContexts;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
@@ -321,12 +322,6 @@ final class NexusWorker implements SuspendableWorker {
         options.getIdentity(), namespace, taskQueue);
   }
 
-  private static final class ExternalStorageTaskFailure extends RuntimeException {
-    ExternalStorageTaskFailure(String message, Throwable cause) {
-      super(message, cause);
-    }
-  }
-
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<NexusTask> {
 
     final NexusTaskHandler handler;
@@ -491,7 +486,7 @@ final class NexusWorker implements SuspendableWorker {
 
       try {
         sendReply(taskToken, supportsTemporalFailure(pollResponse), result, metricsScope, true);
-      } catch (ExternalStorageTaskFailure e) {
+      } catch (ExternalStorageException e) {
         if (!failed) {
           recordStorageFailure(metricsScope);
         }
@@ -761,7 +756,7 @@ final class NexusWorker implements SuspendableWorker {
         // task rather than telling the server the handler failed.
         throw e;
       } catch (Exception e) {
-        throw new ExternalStorageTaskFailure("External storage store failed", e);
+        throw new ExternalStorageException("External storage store failed", e);
       }
     }
   }

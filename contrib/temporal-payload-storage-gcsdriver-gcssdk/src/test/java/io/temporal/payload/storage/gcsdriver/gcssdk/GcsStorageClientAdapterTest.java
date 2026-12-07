@@ -19,7 +19,9 @@ import io.temporal.payload.storage.gcsdriver.GcsStorageException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -28,7 +30,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.After;
 import org.junit.Before;
@@ -104,6 +108,36 @@ public class GcsStorageClientAdapterTest {
   }
 
   @Test
+  public void builtInPoolReusesIdleThreads() throws Exception {
+    List<Thread> threads = new CopyOnWriteArrayList<>();
+    when(storage.readAllBytes(any(BlobId.class)))
+        .thenAnswer(
+            invocation -> {
+              threads.add(Thread.currentThread());
+              return new byte[] {1};
+            });
+    try (GcsStorageClientAdapter pooled =
+        GcsStorageClientAdapter.newBuilder().setStorage(storage).build()) {
+      for (int i = 0; i < 20; i++) {
+        if (i > 0) {
+          awaitIdle(threads.get(0));
+        }
+        pooled.getObject("bucket", "object-" + i).get(5, TimeUnit.SECONDS);
+      }
+    }
+    assertEquals(Collections.nCopies(20, threads.get(0)), threads);
+  }
+
+  /** Waits until a pool thread is parked waiting for its next task. */
+  private static void awaitIdle(Thread thread) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (thread.getState() != Thread.State.TIMED_WAITING) {
+      assertTrue("pool thread did not become idle", System.nanoTime() < deadline);
+      Thread.sleep(1);
+    }
+  }
+
+  @Test
   public void builtInPoolQueuesCallsBeyondMaxSize() throws Exception {
     AtomicInteger running = new AtomicInteger();
     CountDownLatch twoRunning = new CountDownLatch(2);
@@ -132,6 +166,107 @@ public class GcsStorageClientAdapterTest {
       }
       assertEquals(3, running.get());
     }
+  }
+
+  @Test
+  public void builtInPoolGrowsOnlyToConcurrentCalls() throws Exception {
+    ThreadPoolExecutor pool = GcsStorageClientAdapter.newThreadPool(10, 10, TimeUnit.SECONDS);
+    try {
+      Set<Thread> first = runConcurrently(pool, 3);
+      assertEquals(3, first.size());
+      for (Thread thread : first) {
+        awaitIdle(thread);
+      }
+      Set<Thread> second = runConcurrently(pool, 3);
+      assertEquals(first, second);
+      assertEquals(3, pool.getPoolSize());
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  public void builtInPoolThreadsStopWhenIdle() throws Exception {
+    ThreadPoolExecutor pool = GcsStorageClientAdapter.newThreadPool(10, 50, TimeUnit.MILLISECONDS);
+    try {
+      runConcurrently(pool, 3);
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (pool.getPoolSize() > 0) {
+        assertTrue("idle pool threads did not stop", System.nanoTime() < deadline);
+        Thread.sleep(10);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  @Test
+  public void callQueuedAsCloseBeginsIsRejected() throws Exception {
+    AtomicBoolean closeAfterCheck = new AtomicBoolean(true);
+    ThreadPoolExecutor pool =
+        new ThreadPoolExecutor(
+            0,
+            1,
+            10,
+            TimeUnit.SECONDS,
+            new GcsStorageClientAdapter.HandOffQueue(),
+            new GcsStorageClientAdapter.QueueWhenFull()) {
+          @Override
+          public boolean isShutdown() {
+            // close() lands just after the handler's first check.
+            if (closeAfterCheck.getAndSet(false)) {
+              shutdown();
+              return false;
+            }
+            return super.isShutdown();
+          }
+        };
+    AtomicBoolean ran = new AtomicBoolean();
+    assertThrows(
+        RejectedExecutionException.class,
+        () -> pool.getRejectedExecutionHandler().rejectedExecution(() -> ran.set(true), pool));
+    assertTrue(pool.getQueue().isEmpty());
+    assertTrue(pool.awaitTermination(5, TimeUnit.SECONDS));
+    assertFalse(ran.get());
+  }
+
+  @Test
+  public void callQueuedAsLastThreadStopsStillRuns() throws Exception {
+    ThreadPoolExecutor pool = GcsStorageClientAdapter.newThreadPool(1, 10, TimeUnit.SECONDS);
+    try {
+      CountDownLatch ran = new CountDownLatch(1);
+      // The pool has no threads, as if its last thread stopped after the pool chose to queue.
+      pool.getRejectedExecutionHandler().rejectedExecution(ran::countDown, pool);
+      assertTrue(ran.await(5, TimeUnit.SECONDS));
+    } finally {
+      pool.shutdownNow();
+    }
+  }
+
+  /** Runs {@code count} tasks at once on {@code pool} and returns the threads that ran them. */
+  private static Set<Thread> runConcurrently(ThreadPoolExecutor pool, int count)
+      throws InterruptedException {
+    Set<Thread> threads = ConcurrentHashMap.newKeySet();
+    CountDownLatch allRunning = new CountDownLatch(count);
+    CountDownLatch release = new CountDownLatch(1);
+    CountDownLatch finished = new CountDownLatch(count);
+    for (int i = 0; i < count; i++) {
+      pool.execute(
+          () -> {
+            threads.add(Thread.currentThread());
+            allRunning.countDown();
+            try {
+              release.await();
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            finished.countDown();
+          });
+    }
+    assertTrue(allRunning.await(5, TimeUnit.SECONDS));
+    release.countDown();
+    assertTrue(finished.await(5, TimeUnit.SECONDS));
+    return threads;
   }
 
   @Test
