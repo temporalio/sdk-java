@@ -60,6 +60,7 @@ final class NexusWorker implements SuspendableWorker {
   private static final Logger log = LoggerFactory.getLogger(NexusWorker.class);
   private static final String ENABLE_WORKER_COMMAND_METRICS =
       "TEMPORAL_ENABLE_WORKER_COMMAND_METRICS";
+  private static final String WORKER_COMMAND_METRICS_TASK_QUEUE = "temporal-sys-worker-commands";
 
   private SuspendableWorker poller = new NoopWorker();
   private PollTaskExecutor<NexusTask> pollTaskExecutor;
@@ -125,11 +126,16 @@ final class NexusWorker implements SuspendableWorker {
     this.pollerOptions = getPollerOptions(options);
     this.rpcMetricsScope =
         MetricsTag.tagged(options.getMetricsScope(), WorkerMetricsTag.WorkerType.NEXUS_WORKER);
-    boolean suppressWorkerMetrics =
-        workerCommandsTaskQueue
-            && !Boolean.parseBoolean(
-                EnvironmentVariableUtils.readString(ENABLE_WORKER_COMMAND_METRICS));
-    this.workerMetricsScope = suppressWorkerMetrics ? new NoopScope() : rpcMetricsScope;
+    if (!workerCommandsTaskQueue) {
+      this.workerMetricsScope = rpcMetricsScope;
+    } else if (Boolean.parseBoolean(
+        EnvironmentVariableUtils.readString(ENABLE_WORKER_COMMAND_METRICS))) {
+      this.workerMetricsScope =
+          MetricsTag.tagged(
+              rpcMetricsScope, MetricsTag.TASK_QUEUE, WORKER_COMMAND_METRICS_TASK_QUEUE);
+    } else {
+      this.workerMetricsScope = new NoopScope();
+    }
     this.grpcRetryer = new GrpcRetryer(service.getServerCapabilities());
     this.replyGrpcRetryerOptions =
         new GrpcRetryer.GrpcRetryerOptions(

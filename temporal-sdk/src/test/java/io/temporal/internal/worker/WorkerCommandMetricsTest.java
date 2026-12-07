@@ -40,8 +40,10 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.worker.MetricsType;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -232,30 +234,27 @@ public class WorkerCommandMetricsTest {
             Duration.ofSeconds(5),
             () -> {
               assertNotNull(registry.find(TEMPORAL_LONG_REQUEST).counter());
-              assertEquals(
-                  "Available slot metric",
-                  metricsEnvValue != null,
-                  registry.find(MetricsType.WORKER_TASK_SLOTS_AVAILABLE).gauge() != null);
-              assertEquals(
-                  metricsEnvValue != null,
-                  registry.find(MetricsType.WORKER_TASK_SLOTS_USED).gauge() != null);
-              assertEquals(
-                  metricsEnvValue != null,
-                  registry.find(MetricsType.WORKER_START_COUNTER).counter() != null);
-              assertEquals(
-                  metricsEnvValue != null,
-                  registry.find(MetricsType.POLLER_START_COUNTER).counter() != null);
-              assertEquals(
-                  metricsEnvValue != null, registry.find(MetricsType.NUM_POLLERS).gauge() != null);
-              assertEquals(
-                  metricsEnvValue != null,
-                  registry.find(MetricsType.NEXUS_SCHEDULE_TO_START_LATENCY).timer() != null);
-              assertEquals(
-                  metricsEnvValue != null,
-                  registry.find(MetricsType.NEXUS_EXEC_LATENCY).timer() != null);
-              assertEquals(
-                  metricsEnvValue != null,
-                  registry.find(MetricsType.NEXUS_TASK_E2E_LATENCY).timer() != null);
+              Set<String> expectedWorkerTaskQueues =
+                  metricsEnvValue != null
+                      ? Collections.singleton("temporal-sys-worker-commands")
+                      : Collections.emptySet();
+              for (String metric :
+                  Arrays.asList(
+                      MetricsType.WORKER_TASK_SLOTS_AVAILABLE,
+                      MetricsType.WORKER_TASK_SLOTS_USED,
+                      MetricsType.WORKER_START_COUNTER,
+                      MetricsType.POLLER_START_COUNTER,
+                      MetricsType.NUM_POLLERS,
+                      MetricsType.NEXUS_SCHEDULE_TO_START_LATENCY,
+                      MetricsType.NEXUS_EXEC_LATENCY,
+                      MetricsType.NEXUS_TASK_E2E_LATENCY)) {
+                assertEquals(
+                    metric,
+                    expectedWorkerTaskQueues,
+                    registry.find(metric).meters().stream()
+                        .map(meter -> meter.getId().getTag(MetricsTag.TASK_QUEUE))
+                        .collect(Collectors.toSet()));
+              }
               assertNotNull(
                   registry
                       .find(TEMPORAL_LONG_REQUEST)
@@ -268,7 +267,11 @@ public class WorkerCommandMetricsTest {
               assertNotNull(
                   registry
                       .find(TEMPORAL_LONG_REQUEST_LATENCY)
-                      .tag(MetricsTag.WORKER_COMMANDS, "true")
+                      .tags(
+                          MetricsTag.WORKER_COMMANDS,
+                          "true",
+                          MetricsTag.TASK_QUEUE,
+                          MetricsTag.DEFAULT_VALUE)
                       .timer());
               Counter commandReply =
                   registry
@@ -329,7 +332,9 @@ public class WorkerCommandMetricsTest {
                           MetricsTag.WORKER_COMMANDS,
                           "true",
                           MetricsTag.OPERATION_NAME,
-                          "RespondNexusTaskCompleted")
+                          "RespondNexusTaskCompleted",
+                          MetricsTag.TASK_QUEUE,
+                          MetricsTag.DEFAULT_VALUE)
                       .timer());
               assertFalse(
                   registry.getMeters().stream()
