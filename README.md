@@ -55,6 +55,10 @@ Actual negotiation depends on the active TLS provider, runtime, client configura
 and server or TLS terminator. Applications using a Java TLS provider instead depend
 on that provider's post-quantum support.
 
+SDK-managed channels log a warning once per channel if the bundled BoringSSL provider
+reports a negotiated key-exchange group different from the SDK's preferred group
+(currently `X25519MLKEM768`).
+
 **This transition does not add post-quantum server or mTLS client certificate authentication.**
 
 ## Contributing
