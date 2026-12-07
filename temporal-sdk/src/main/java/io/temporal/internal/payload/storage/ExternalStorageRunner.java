@@ -5,6 +5,7 @@ import com.google.protobuf.Message;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.sdk.v1.ExternalStorageReference;
 import io.temporal.common.CancellationToken;
+import io.temporal.internal.common.AsyncSemaphore;
 import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.payload.visitor.PayloadVisitorOptions;
 import io.temporal.internal.payload.visitor.PayloadVisitors;
@@ -28,27 +29,40 @@ import javax.annotation.Nullable;
  */
 public final class ExternalStorageRunner {
   private final ExternalStoragePayloadTransformer payloadTransformer;
-  private final int payloadVisitConcurrency;
+  private final int maxOperationsPerMessage;
   private final boolean encodeReferences;
 
+  /** Limits the operations of the client or worker that owns this runner. */
+  private final AsyncSemaphore driverOperationSemaphore;
+
   /**
+   * Returns a runner with its own MaxDriverOperations limit.
+   *
    * @param namespace namespace of the client or worker that will use this runner, exposed to
    *     drivers and selectors on store.
    */
   public static ExternalStorageRunner create(ExternalStorage options, String namespace) {
     return new ExternalStorageRunner(
         ExternalStoragePayloadTransformer.fromOptions(options, namespace),
-        options.getMaxConcurrentPayloadVisits(),
+        options.getConcurrency().getMaxOperationsPerMessage(),
+        new AsyncSemaphore(options.getConcurrency().getMaxDriverOperations()),
         options.isEncodeReferences());
   }
 
   ExternalStorageRunner(
       ExternalStoragePayloadTransformer payloadTransformer,
-      int payloadVisitConcurrency,
+      int maxOperationsPerMessage,
+      AsyncSemaphore driverOperationSemaphore,
       boolean encodeReferences) {
     this.payloadTransformer = payloadTransformer;
-    this.payloadVisitConcurrency = payloadVisitConcurrency;
+    this.maxOperationsPerMessage = maxOperationsPerMessage;
+    this.driverOperationSemaphore = driverOperationSemaphore;
     this.encodeReferences = encodeReferences;
+  }
+
+  /** Returns limits scoped to a single message. */
+  private MessageStorageLimits newMessageLimits() {
+    return new MessageStorageLimits(maxOperationsPerMessage, driverOperationSemaphore);
   }
 
   /** Whether the references that replace stored payloads are encoded with the payload codec. */
@@ -90,7 +104,8 @@ public final class ExternalStorageRunner {
       CancellationToken<CancellationException> cancellationToken,
       @Nullable StorageOperationMetrics metrics) {
     return PayloadVisitors.visit(
-        builder, storeOptions(target, targetVisitor, cancellationToken, metrics));
+        builder,
+        storeOptions(target, targetVisitor, cancellationToken, newMessageLimits(), metrics));
   }
 
   /**
@@ -114,7 +129,8 @@ public final class ExternalStorageRunner {
       T message,
       CancellationToken<CancellationException> cancellationToken,
       @Nullable StorageOperationMetrics metrics) {
-    return PayloadVisitors.visit(message, retrieveOptions(cancellationToken, metrics));
+    return PayloadVisitors.visit(
+        message, retrieveOptions(cancellationToken, newMessageLimits(), metrics));
   }
 
   /**
@@ -173,24 +189,27 @@ public final class ExternalStorageRunner {
       @Nullable StorageDriverTargetInfo target,
       @Nullable MessageVisitor<StorageDriverTargetInfo> targetVisitor,
       CancellationToken<CancellationException> cancellationToken,
+      MessageStorageLimits limits,
       @Nullable StorageOperationMetrics metrics) {
     return PayloadVisitorOptions.<StorageDriverTargetInfo>newBuilder(
             (visitedTarget, payloads) ->
-                payloadTransformer.store(payloads, visitedTarget, cancellationToken, metrics))
+                payloadTransformer.store(
+                    payloads, visitedTarget, cancellationToken, limits, metrics))
         .setInitialContext(target)
         .setMessageVisitor(targetVisitor)
-        .setConcurrency(payloadVisitConcurrency)
+        .setConcurrency(limits.maxOperationsPerMessage())
         .setSkipSearchAttributes(true)
         .build();
   }
 
   private PayloadVisitorOptions<Void> retrieveOptions(
       CancellationToken<CancellationException> cancellationToken,
+      MessageStorageLimits limits,
       @Nullable StorageOperationMetrics metrics) {
     return PayloadVisitorOptions.<Void>newBuilder(
             (context, payloads) ->
-                payloadTransformer.retrieve(payloads, cancellationToken, metrics))
-        .setConcurrency(payloadVisitConcurrency)
+                payloadTransformer.retrieve(payloads, cancellationToken, limits, metrics))
+        .setConcurrency(limits.maxOperationsPerMessage())
         .setSkipSearchAttributes(true)
         .build();
   }
