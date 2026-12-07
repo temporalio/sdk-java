@@ -40,6 +40,11 @@ public final class SystemNexusOperations {
 
   public static io.temporal.payload.storage.StorageDriverTargetInfo storageTarget(
       String service, String operation, Object request) {
+    if ("temporal.api.workflowservice.v1.WorkflowService".equals(service)
+        && "SignalWithStartWorkflowExecution".equals(operation))
+      return io.temporal.internal.nexus.system.TemporalModelConverters
+          .signalWithStartWorkflowStorageTarget(
+              (io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest) request);
     return null;
   }
 }
