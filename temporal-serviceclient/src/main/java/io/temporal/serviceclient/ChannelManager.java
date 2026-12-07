@@ -207,7 +207,6 @@ final class ChannelManager {
   private ManagedChannel prepareChannel() {
     NettyChannelBuilder builder =
         NettyChannelBuilder.forTarget(options.getTarget())
-            .addTransportFilter(new TlsKeyExchangeWarning())
             .defaultLoadBalancingPolicy("round_robin")
             .maxInboundMessageSize(MAX_INBOUND_MESSAGE_SIZE)
             .maxInboundMetadataSize(MAX_INBOUND_METADATA_SIZE);
