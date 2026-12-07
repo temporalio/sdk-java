@@ -1,17 +1,17 @@
 # System Nexus bindings
 
-The WIT definitions here are a temporary copy of the shared multi-language
-definitions in nex-gen's `advanced/samples/inputs/workflow-service.wit` and
-`deps/nexus-temporal-types/model.wit`. Keep the copies identical; Java directives
-belong in the shared source alongside the other languages. The SDK will
-eventually consume these definitions from the API repo instead. Protobuf
-descriptors from
-`temporal-serviceclient:generateProto` validate the mappings during generation.
+The canonical WIT definitions come from `nexus/` in the existing API submodule,
+`temporal-serviceclient/src/main/proto`. The same pinned API revision supplies
+both WIT and protobuf sources. Change shared definitions in the API repository,
+then update that submodule pointer; do not copy or patch WIT in the SDK.
+`temporal-serviceclient:generateProto` compiles the protobufs and emits the
+descriptor set that nexgen uses to validate the WIT mappings.
 
-Regenerate with nexgen 0.2.12 from temporalio/nexgen#245, built with its
+Regenerate with nexgen from temporalio/nexgen#245 (currently 0.2.14), built with its
 `advanced` feature, and `google-java-format` 1.24.0 on `PATH`:
 
 ```sh
+git submodule update --init --recursive
 ./gradlew :temporal-sdk:generateNexusSystemApi \
   -PnexgenBinary=/path/to/nexgen
 ./gradlew --offline spotlessApply
