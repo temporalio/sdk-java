@@ -51,10 +51,10 @@ final class LocalActivityWorker implements Startable, Shutdownable {
   private final TaskCounter taskCounter = new TaskCounter();
 
   /**
-   * Number of abandoned attempts whose user code is still running on an executor thread. Bounded by
-   * {@link SingleWorkerOptions#getLocalActivityMaxAbandonedExecutions()}; when the bound is reached
-   * further abandonment is refused and timed-out attempts keep their permits, as if abandonment was
-   * disabled.
+   * Number of abandoned attempts whose user code is still running on an executor thread.
+   * Informational: physical growth of abandoned threads is bounded by the executor's maximum size
+   * (slot capacity plus {@link SingleWorkerOptions#getLocalActivityMaxAbandonedExecutions()}
+   * headroom); abandonment itself is not refused at a bound.
    */
   private final AtomicInteger abandonedRunningExecutions = new AtomicInteger();
 
@@ -658,9 +658,10 @@ final class LocalActivityWorker implements Startable, Shutdownable {
    * <p>An attempt that never entered user code is released for free: its task discards itself in
    * {@code handle()} and no thread is left running. An attempt that already entered user code
    * becomes an abandoned execution whose thread keeps running after its permit is released; each
-   * such attempt consumes one unit of the bounded abandoned-running allowance. When the allowance
-   * is exhausted the permit is left in place and the attempt keeps counting towards the concurrency
-   * limit, as if abandonment was disabled.
+   * such attempt is counted in {@link #abandonedRunningExecutions} until its user code returns.
+   * Physical growth of abandoned threads is bounded by the executor's maximum size (slot capacity
+   * plus abandoned-executions headroom): once all executor threads are occupied, new attempts fail
+   * through the bounded-offer rejection rather than waiting for capacity.
    *
    * @param expectedAttempt if non-null, only abandons when the context still holds this exact
    *     attempt's permit, so a stale timeout cannot release a newer attempt's permit. When null,
