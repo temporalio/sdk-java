@@ -49,14 +49,15 @@ If you cannot use protobuf-java 3.25 >=, you can try `temporal-shaded` which inc
 
 ## Post-quantum TLS key exchange
 
-The SDK's bundled gRPC transport prefers `X25519MLKEM768`, a hybrid X25519/ML-KEM-768
-key-exchange group, when using native TLS with TLS 1.3 and a supporting server or TLS
-terminator. No application configuration change is needed for the default native TLS
-path. Custom TLS settings, overridden gRPC dependencies, or fallback to a Java TLS
-provider can change this behavior; Java-provider support depends on the runtime.
+The SDK's bundled BoringSSL provider, accessed through Netty/tcnative, prefers
+`X25519MLKEM768`, a hybrid X25519/ML-KEM-768 key-exchange group, for TLS 1.3.
+Actual negotiation depends on the active TLS provider, runtime, client configuration,
+and server or TLS terminator. Applications using a Java TLS provider instead depend
+on that provider's post-quantum support.
 
-SDK-managed channels log a warning once per channel if native TLS reports a negotiated
-key-exchange group different from the SDK's preferred group (currently `X25519MLKEM768`).
+SDK-managed channels log a warning once per channel if the bundled BoringSSL provider
+reports a negotiated key-exchange group different from the SDK's preferred group
+(currently `X25519MLKEM768`).
 
 **This transition does not add post-quantum server or mTLS client certificate authentication.**
 
