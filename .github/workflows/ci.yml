@@ -10,6 +10,9 @@ on:
 jobs:
   unit_test_edge:
     name: Unit test with in-memory test service [Edge]
+    permissions:
+      contents: read
+      checks: write
     runs-on: ubuntu-latest-16-cores
     timeout-minutes: 30
     steps:
@@ -58,9 +61,15 @@ jobs:
         if: success() || failure() # always run even if the previous step fails
         with:
           report_paths: "**/build/test-results/test/TEST-*.xml"
+          # Fork PRs and Dependabot have read-only tokens; retain annotations and the job summary.
+          annotate_only: ${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+          job_summary: true
 
   unit_test_jdk8:
     name: Unit test with CLI
+    permissions:
+      contents: read
+      checks: write
     runs-on: ubuntu-latest-16-cores
     timeout-minutes: 30
     steps:
@@ -110,9 +119,15 @@ jobs:
         if: success() || failure() # always run even if the previous step fails
         with:
           report_paths: "**/build/test-results/test/TEST-*.xml"
+          # Fork PRs and Dependabot have read-only tokens; retain annotations and the job summary.
+          annotate_only: ${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+          job_summary: true
 
   unit_test_cloud:
     name: Unit test with cloud
+    permissions:
+      contents: read
+      checks: write
     # Eight forks run about 1,428 eligible tests; the previous runner timed out before completion.
     runs-on: ubuntu-latest-16-cores
     timeout-minutes: 35
@@ -200,6 +215,9 @@ jobs:
         if: success() || failure() # always run even if the previous step fails
         with:
           report_paths: "**/build/test-results/testCloud/TEST-*.xml"
+          # Fork PRs and Dependabot have read-only tokens; retain annotations and the job summary.
+          annotate_only: ${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+          job_summary: true
 
   code_format:
     name: Code format
