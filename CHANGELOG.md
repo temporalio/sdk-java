@@ -58,6 +58,9 @@ to docs, or any other relevant information.
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
+- **Experimental**: Clients and workers with external storage configured no longer hang on a
+  message with thousands of payloads queued behind slower store or retrieve calls. Until now these
+  could overflow the stack, and the operation never completed.
 
 ## [1.42.0] - 2026-12-08
 
