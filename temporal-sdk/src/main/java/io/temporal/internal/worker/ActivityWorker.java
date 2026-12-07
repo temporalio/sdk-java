@@ -3,6 +3,7 @@ package io.temporal.internal.worker;
 import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY;
 
 import com.google.common.base.Strings;
+import com.google.common.util.concurrent.Uninterruptibles;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
 import com.uber.m3.tally.Scope;
@@ -47,6 +48,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -355,10 +357,6 @@ final class ActivityWorker implements SuspendableWorker {
           taskFailed = true;
         }
       } catch (Exception e) {
-        if (isShutdownCancellation(e)) {
-          log.trace("Abandoned an activity task while the worker was shutting down", e);
-          return;
-        }
         taskFailed = true;
         throw e;
       } finally {
@@ -392,7 +390,9 @@ final class ActivityWorker implements SuspendableWorker {
       try {
         task = retrieveInboundPayloads(task);
       } catch (Exception e) {
-        throwIfShutdownCancellation(e);
+        if (isShutdownCancellation(e)) {
+          return reportWorkerShutdown(task.getResponse(), metricsScope, e);
+        }
         RespondActivityTaskFailedRequest sent =
             sendStorageFailure(
                 taskToken,
@@ -428,7 +428,9 @@ final class ActivityWorker implements SuspendableWorker {
         sendStorageFailure(taskToken, metricsScope, e);
         return result;
       } catch (Exception e) {
-        throwIfShutdownCancellation(e);
+        if (isShutdownCancellation(e)) {
+          return reportWorkerShutdown(pollResponse, metricsScope, e);
+        }
         Optional<PayloadLimitViolationException> violationException =
             PayloadLimitViolationException.find(e);
         if (violationException.isPresent()) {
@@ -599,7 +601,7 @@ final class ActivityWorker implements SuspendableWorker {
 
     /**
      * Rethrows {@code e} if it is external storage aborting because this worker is shutting down,
-     * so that {@link TaskHandlerImpl#handle} abandons the task rather than failing it.
+     * so that it is reported as a worker shutdown rather than as a storage failure.
      */
     private void throwIfShutdownCancellation(Throwable e) {
       if (isShutdownCancellation(e)) {
@@ -614,6 +616,43 @@ final class ActivityWorker implements SuspendableWorker {
     private boolean isShutdownCancellation(Throwable e) {
       return e instanceof CancellationException
           && storageCancellation.token().isCancellationRequested();
+    }
+
+    /**
+     * Fails a task that a forced worker shutdown interrupted. The failure is retryable, so the
+     * server retries the activity now rather than after its timeout.
+     */
+    private ActivityTaskHandler.Result reportWorkerShutdown(
+        PollActivityTaskQueueResponseOrBuilder pollResponse, Scope metricsScope, Exception e) {
+      log.debug("A forced worker shutdown interrupted an activity task", e);
+      MetricsUtils.countActivityError(metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
+      RespondActivityTaskFailedRequest sent =
+          failureRequest(
+              pollResponse.getTaskToken(),
+              ApplicationFailure.newFailure(
+                  "Worker is shutting down and this activity did not complete in time",
+                  "WorkerShutdown"),
+              ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_ACTIVITY_WORKER_UNHANDLED_FAILURE);
+      // The shutdown interrupts this thread, possibly more than once, and an interrupt cancels a
+      // blocking call. A future stub's call does not depend on the waiting thread.
+      try {
+        Uninterruptibles.getUninterruptibly(
+            service
+                .futureStub()
+                .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                .respondActivityTaskFailed(sent));
+      } catch (ExecutionException reportFailure) {
+        log.warn(
+            "Could not report an activity task interrupted by worker shutdown; it is retried after"
+                + " its timeout",
+            reportFailure.getCause());
+      }
+      return new ActivityTaskHandler.Result(
+          pollResponse.getActivityId(),
+          null,
+          new ActivityTaskHandler.Result.TaskFailedResult(sent, e),
+          null,
+          false);
     }
 
     private RespondActivityTaskFailedRequest sendStorageFailure(
@@ -639,21 +678,13 @@ final class ActivityWorker implements SuspendableWorker {
           ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED);
     }
 
-    @SuppressWarnings("deprecation")
     private RespondActivityTaskFailedRequest sendFailure(
         ByteString taskToken,
         Scope metricsScope,
         ApplicationFailure applicationFailure,
         ActivityTaskFailedCause cause) {
       RespondActivityTaskFailedRequest request =
-          RespondActivityTaskFailedRequest.newBuilder()
-              .setTaskToken(taskToken)
-              .setIdentity(options.getIdentity())
-              .setNamespace(namespace)
-              .setWorkerVersion(options.workerVersionStamp())
-              .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
-              .setCause(cause)
-              .build();
+          failureRequest(taskToken, applicationFailure, cause);
       grpcRetryer.retry(
           () ->
               service
@@ -662,6 +693,21 @@ final class ActivityWorker implements SuspendableWorker {
                   .respondActivityTaskFailed(request),
           replyGrpcRetryerOptions);
       return request;
+    }
+
+    @SuppressWarnings("deprecation")
+    private RespondActivityTaskFailedRequest failureRequest(
+        ByteString taskToken,
+        ApplicationFailure applicationFailure,
+        ActivityTaskFailedCause cause) {
+      return RespondActivityTaskFailedRequest.newBuilder()
+          .setTaskToken(taskToken)
+          .setIdentity(options.getIdentity())
+          .setNamespace(namespace)
+          .setWorkerVersion(options.workerVersionStamp())
+          .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
+          .setCause(cause)
+          .build();
     }
 
     private ActivityInfo activityInfo(PollActivityTaskQueueResponseOrBuilder pollResponse) {

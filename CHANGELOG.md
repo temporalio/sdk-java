@@ -77,8 +77,9 @@ to docs, or any other relevant information.
   `TemporalException` instead of a `DataConverterException`.
 
 ### Fixed
-- **Experimental**: A forced worker shutdown that interrupts an Activity task's external storage now abandons the
-  task instead of failing it.
+- **Experimental**: An Activity task whose external storage a forced worker shutdown interrupts now fails with a
+  retryable `WorkerShutdown` application failure instead of an external storage failure, and is no longer counted
+  with `failure_reason="ExternalStorageError"`.
 - Autoscaling workflow pollers now prioritize meaningful sticky backlog up to the sticky pool's
   target and use advertised slot capacity to balance sticky and non-sticky admission. Without an
   advertised maximum, additional polls of one queue type wait until the other has an active poll.

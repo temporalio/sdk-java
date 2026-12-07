@@ -16,6 +16,11 @@ public final class MetricsUtils {
     countTaskFailure(metricsScope, counter, MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR);
   }
 
+  /** Counts one activity task failure that has no more specific reason on {@code counter}. */
+  public static void countActivityError(Scope metricsScope, String counter) {
+    countTaskFailure(metricsScope, counter, MetricsTag.TASK_FAILURE_VALUE_ACTIVITY_ERROR);
+  }
+
   private static void countTaskFailure(Scope metricsScope, String counter, String failureType) {
     MetricsTag.tagged(metricsScope, MetricsTag.TASK_FAILURE_TYPE, failureType)
         .counter(counter)
