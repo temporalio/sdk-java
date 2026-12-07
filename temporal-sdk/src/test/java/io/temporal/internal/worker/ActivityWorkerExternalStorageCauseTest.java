@@ -31,6 +31,7 @@ import io.temporal.api.workflowservice.v1.RespondActivityTaskCompletedRequest;
 import io.temporal.api.workflowservice.v1.RespondActivityTaskFailedRequest;
 import io.temporal.api.workflowservice.v1.RespondActivityTaskFailedResponse;
 import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
+import io.temporal.client.ActivityWorkerShutdownException;
 import io.temporal.common.CancellationToken;
 import io.temporal.common.reporter.TestStatsReporter;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
@@ -108,6 +109,31 @@ public class ActivityWorkerExternalStorageCauseTest {
     assertWorkerShutdownFailure(running);
   }
 
+  /**
+   * The shutdown's interrupt also cancels a reply that does not involve storage, which must not
+   * turn the activity's result into a worker shutdown.
+   */
+  @Test
+  public void aReplyCancelledByAForcedShutdownIsNotReportedAsAWorkerShutdown() throws Exception {
+    RunningWorker running = new RunningWorker(activityTask(), null);
+    CountDownLatch replied = new CountDownLatch(1);
+    when(running.blockingStub.respondActivityTaskCompleted(
+            any(RespondActivityTaskCompletedRequest.class)))
+        .thenAnswer(
+            invocation -> {
+              replied.countDown();
+              throw Status.CANCELLED.withDescription("Thread interrupted").asRuntimeException();
+            });
+    running.worker.storageCancellation.cancel();
+
+    running.start();
+    assertTrue("the result must be replied", replied.await(10, TimeUnit.SECONDS));
+    running.shutdown(false);
+
+    verify(running.futureStub, never()).respondActivityTaskFailed(any());
+    verify(running.blockingStub, never()).respondActivityTaskFailed(any());
+  }
+
   /** Storage breaking while the worker shuts down is still a storage failure. */
   @Test
   public void aRetrieveFailingDuringAForcedShutdownIsStillReported() throws Exception {
@@ -155,16 +181,19 @@ public class ActivityWorkerExternalStorageCauseTest {
 
   private void assertWorkerShutdownFailure(RunningWorker running) throws InterruptedException {
     RespondActivityTaskFailedRequest sent = running.reportedFailure();
-    assertEquals(
-        ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_ACTIVITY_WORKER_UNHANDLED_FAILURE,
-        sent.getCause());
+    assertEquals(ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED, sent.getCause());
     Failure failure = sent.getFailure();
-    assertEquals("WorkerShutdown", failure.getApplicationFailureInfo().getType());
+    assertEquals(
+        ActivityWorkerShutdownException.class.getName(),
+        failure.getApplicationFailureInfo().getType());
     assertFalse(failure.getApplicationFailureInfo().getNonRetryable());
     verify(running.blockingStub, never()).respondActivityTaskCompleted(any());
     awaitCounter(
         MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
-        failureTags(MetricsTag.TASK_FAILURE_VALUE_ACTIVITY_ERROR));
+        new ImmutableMap.Builder<String, String>()
+            .putAll(failureTags(MetricsTag.TASK_FAILURE_VALUE_ACTIVITY_ERROR))
+            .put(MetricsTag.EXCEPTION, "ActivityWorkerShutdownException")
+            .build());
     reporter.assertNoMetric(
         MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
         failureTags(MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR));
@@ -232,6 +261,10 @@ public class ActivityWorkerExternalStorageCauseTest {
     private final List<RespondActivityTaskFailedRequest> reported = new CopyOnWriteArrayList<>();
 
     RunningWorker(PollActivityTaskQueueResponse task) {
+      this(task, storage);
+    }
+
+    RunningWorker(PollActivityTaskQueueResponse task, ExternalStorageRunner storageRunner) {
       WorkflowServiceStubs service = mock(WorkflowServiceStubs.class);
       when(service.getServerCapabilities())
           .thenReturn(() -> GetSystemInfoResponse.Capabilities.getDefaultInstance());
@@ -300,7 +333,7 @@ public class ActivityWorkerExternalStorageCauseTest {
                           .setPollerBehavior(new PollerBehaviorSimpleMaximum(1))
                           .build())
                   .setMetricsScope(metricsScope)
-                  .setExternalStorageRunner(storage)
+                  .setExternalStorageRunner(storageRunner)
                   .build(),
               handler,
               new FixedSizeSlotSupplier<>(10),
