@@ -70,6 +70,11 @@ to docs, or any other relevant information.
 ### Changed
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
   project-scoped custom roles, and caller rate limits.
+- **Experimental**: Workflow and Activity tasks that fail because of external storage now report the
+  `EXTERNAL_STORAGE_FAILURE` cause, are counted with `failure_reason="ExternalStorageError"`, and fail with an
+  `ExternalStorageException` application failure whose cause is the driver's error.
+- **Experimental**: The TMPRL1105 error (an external storage reference with no external storage configured) is now a
+  `TemporalException` instead of a `DataConverterException`.
 
 ### Fixed
 - Autoscaling workflow pollers now prioritize meaningful sticky backlog up to the sticky pool's

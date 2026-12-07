@@ -21,8 +21,10 @@ import io.temporal.api.taskqueue.v1.StickyExecutionAttributes;
 import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.common.converter.DataConverter;
+import io.temporal.internal.common.FailureUtils;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.common.WorkflowExecutionUtils;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.StorageOperationMetrics;
 import io.temporal.internal.worker.*;
 import io.temporal.payload.context.WorkflowSerializationContext;
@@ -318,7 +320,11 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
       throw (Exception) e;
     }
 
-    Failure failure = dc.exceptionToFailure(e);
+    Failure failure =
+        dc.exceptionToFailure(
+            e instanceof ExternalStorageException
+                ? FailureUtils.newExternalStorageFailure(null, (ExternalStorageException) e)
+                : e);
     RespondWorkflowTaskFailedRequest.Builder failedRequest =
         RespondWorkflowTaskFailedRequest.newBuilder()
             .setTaskToken(workflowTask.getTaskToken())
@@ -326,6 +332,9 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
     if (e instanceof NonDeterministicException) {
       failedRequest.setCause(
           WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINISTIC_ERROR);
+    } else if (e instanceof ExternalStorageException) {
+      failedRequest.setCause(
+          WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE);
     } else {
       // Default task failure cause to "workflow worker unhandled failure"
       failedRequest.setCause(
