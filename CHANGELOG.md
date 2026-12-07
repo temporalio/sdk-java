@@ -72,6 +72,9 @@ to docs, or any other relevant information.
   hybrid post-quantum `X25519MLKEM768` key-exchange group for TLS 1.3. Negotiation depends
   on the active TLS provider, runtime, client configuration, and server or TLS terminator.
   **This does not add post-quantum certificate authentication.**
+- SDK-managed channels now log a warning once per channel when the bundled BoringSSL
+  provider reports a negotiated key-exchange group different from the SDK's preferred
+  group (currently `X25519MLKEM768`).
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
   project-scoped custom roles, and caller rate limits.
 
