@@ -7,15 +7,18 @@ then update that submodule pointer; do not copy or patch WIT in the SDK.
 `temporal-serviceclient:generateProto` compiles the protobufs and emits the
 descriptor set that nexgen uses to validate the WIT mappings.
 
-Regenerate with nexgen from temporalio/nexgen#245 (currently 0.2.14), built with its
+Regenerate with the published nexgen 0.2.15 release, installed with its
 `advanced` feature, and `google-java-format` 1.24.0 on `PATH`:
 
 ```sh
 git submodule update --init --recursive
-./gradlew :temporal-sdk:generateNexusSystemApi \
-  -PnexgenBinary=/path/to/nexgen
+cargo install nexgen --version '=0.2.15' --locked --features advanced
+./gradlew :temporal-sdk:generateNexusSystemApi
 ./gradlew --offline spotlessApply
 ```
+
+`-PnexgenBinary=/path/to/nexgen` is an optional override for testing generator
+development; normal regeneration uses the pinned release on `PATH`.
 
 Generated Java and `system-nexus-roots.txt` are checked in under
 `src/main/generated/io/temporal/workflow`, an isolated main Java source root.
