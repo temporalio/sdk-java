@@ -114,7 +114,9 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
 
         // If the execution is not completed, the reservation is guaranteed to be done here.
         slotPermit = future.join();
-        executionContext.setPermit(slotPermit);
+        // The task carries the permit granted for this attempt, so the attempt never has to read
+        // the mutable context reference that a newer attempt may have replaced.
+        request.task.setAttemptPermit(executionContext.setPermit(slotPermit));
         afterReservedCallback.apply(request.task);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
@@ -123,15 +125,18 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
         // Fail the workflow task if something went wrong executing the local activity (at the
         // executor level, otherwise, the LA handler itself should be handling errors)
         log.error("Unexpected error submitting local activity task to worker", e);
-        if (slotPermit != null) {
+        LocalActivityExecutionContext.AttemptPermit attemptPermit =
+            request == null ? null : request.task.getAttemptPermit();
+        if (attemptPermit != null) {
           LocalActivityExecutionContext executionContext = request.task.getExecutionContext();
-          // Take the permit back through the context so this release cannot interleave with a
-          // markSlotUsed check in the dispatched attempt or race a concurrent permit abandonment,
-          // either of which would release the same permit twice. A null return means another
-          // owner already released it.
+          // Take the permit back through this attempt's owner, under the context monitor, so this
+          // release cannot interleave with a markSlotUsed check in the dispatched attempt or race
+          // a concurrent permit abandonment, either of which would release the same permit twice.
+          // A null return means another owner already released it.
           synchronized (executionContext) {
-            SlotPermit ownedPermit = executionContext.takePermit(slotPermit);
+            SlotPermit ownedPermit = attemptPermit.take();
             if (ownedPermit != null) {
+              executionContext.clearPermit(attemptPermit);
               slotSupplier.releaseSlot(
                   SlotReleaseReason.error(new RuntimeException(e)), ownedPermit);
             }

@@ -274,6 +274,39 @@ public class WorkerOptionsTest {
   }
 
   @Test
+  public void rejectsNegativeDefaultLocalActivityScheduleToStartTimeout() {
+    IllegalStateException exception =
+        assertThrows(
+            IllegalStateException.class,
+            () ->
+                WorkerOptions.newBuilder()
+                    .setDefaultLocalActivityScheduleToStartTimeout(Duration.ofMillis(-1))
+                    .validateAndBuildWithDefaults());
+    assertEquals("negative defaultLocalActivityScheduleToStartTimeout", exception.getMessage());
+  }
+
+  @Test
+  public void acceptsUnsetZeroAndPositiveDefaultLocalActivityScheduleToStartTimeout() {
+    assertNull(
+        WorkerOptions.newBuilder()
+            .validateAndBuildWithDefaults()
+            .getDefaultLocalActivityScheduleToStartTimeout());
+    assertNull(
+        WorkerOptions.newBuilder()
+            .setDefaultLocalActivityScheduleToStartTimeout(null)
+            .validateAndBuildWithDefaults()
+            .getDefaultLocalActivityScheduleToStartTimeout());
+    for (Duration timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(5)}) {
+      assertEquals(
+          timeout,
+          WorkerOptions.newBuilder()
+              .setDefaultLocalActivityScheduleToStartTimeout(timeout)
+              .validateAndBuildWithDefaults()
+              .getDefaultLocalActivityScheduleToStartTimeout());
+    }
+  }
+
+  @Test
   public void rejectsNonPositiveMaxEagerActivityReservationsPerWorkflowTask() {
     for (int value : new int[] {0, -1}) {
       IllegalStateException exception =

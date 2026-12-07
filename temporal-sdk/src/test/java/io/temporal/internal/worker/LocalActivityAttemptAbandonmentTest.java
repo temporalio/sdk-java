@@ -14,6 +14,7 @@ import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.statemachines.ExecuteLocalActivityParameters;
 import io.temporal.testUtils.CountingSlotSupplier;
 import io.temporal.worker.tuning.LocalActivitySlotInfo;
+import io.temporal.worker.tuning.SlotPermit;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -373,6 +374,71 @@ public class LocalActivityAttemptAbandonmentTest {
       worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
       saturated.shutdownNow();
     }
+  }
+
+  /**
+   * A delayed task of an older attempt reaches {@code handle()} only after a newer attempt's permit
+   * became the execution context's current permit. The older task must use the permit it carries:
+   * it must not enter user code under the newer attempt's permit, must not mark or release that
+   * permit, and must release only its own. The newer attempt then runs normally on its own permit.
+   *
+   * <p>The interleaving is constructed directly on the attempt task handler, the worker's dispatch
+   * paths do not produce it on their own.
+   */
+  @Test(timeout = 60_000)
+  public void delayedOlderAttemptTaskCannotUseOrReleaseNewerAttemptPermit() throws Exception {
+    RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
+    CountingSlotSupplier<LocalActivitySlotInfo> twoSlots = new CountingSlotSupplier<>(2);
+    LocalActivityWorker worker =
+        newWorker(handler, new PrefixedMdc(null), 0, twoSlots, PollerOptions.newBuilder().build());
+    LocalActivityWorker.AttemptTaskHandlerImpl attemptHandler =
+        worker.new AttemptTaskHandlerImpl(handler);
+
+    List<LocalActivityResult> results = new CopyOnWriteArrayList<>();
+    ExecuteLocalActivityParameters params = params(null, null, 2);
+    LocalActivityExecutionContext context =
+        new LocalActivityExecutionContext(params, results::add, null);
+
+    SlotPermit olderSlot = twoSlots.tryReserveSlot(null).get();
+    SlotPermit newerSlot = twoSlots.tryReserveSlot(null).get();
+
+    // The older attempt was granted its permit and its task is delayed before handle().
+    LocalActivityAttemptTask olderTask =
+        new LocalActivityAttemptTask(context, context.getInitialTask(), null);
+    LocalActivityExecutionContext.AttemptPermit olderPermit = context.setPermit(olderSlot);
+    olderTask.setAttemptPermit(olderPermit);
+
+    // A newer attempt's permit supersedes the context reference meanwhile.
+    LocalActivityAttemptTask newerTask =
+        new LocalActivityAttemptTask(context, context.getNextAttemptActivityTask(null), null);
+    LocalActivityExecutionContext.AttemptPermit newerPermit = context.setPermit(newerSlot);
+    newerTask.setAttemptPermit(newerPermit);
+
+    attemptHandler.handle(olderTask);
+
+    assertEquals("the stale attempt must not enter user code", 0, handler.invocations.get());
+    assertEquals("the stale attempt must not mark any slot used", 0, twoSlots.usedCount.get());
+    assertFalse("the newer attempt's permit must not be started", newerPermit.isStarted());
+    assertSame(
+        "the newer attempt's permit must remain the current permit",
+        newerPermit,
+        context.getPermitHolder());
+    assertEquals(
+        "the stale attempt must release exactly its own permit", 1, twoSlots.releasedCount.get());
+    assertNull("the stale attempt's own permit must be released", olderPermit.take());
+    assertTrue(results.isEmpty());
+
+    attemptHandler.handle(newerTask);
+
+    assertEquals(1, handler.invocations.get());
+    assertEquals(1, twoSlots.usedCount.get());
+    assertEquals(1, results.size());
+    assertNotNull(results.get(0).getExecutionCompleted());
+    assertEquals(2, results.get(0).getLastAttempt());
+    assertEquals("each permit must be released exactly once", 2, twoSlots.releasedCount.get());
+    assertNull(newerPermit.take());
+    assertTrue(twoSlots.currentUsedSet.isEmpty());
+    assertEquals(0, worker.getAbandonedRunningExecutions());
   }
 
   /**

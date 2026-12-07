@@ -803,6 +803,10 @@ public final class WorkerOptions {
           stickyQueueScheduleToStartTimeout == null
               || !stickyQueueScheduleToStartTimeout.isNegative(),
           "negative stickyQueueScheduleToStartTimeout");
+      Preconditions.checkState(
+          defaultLocalActivityScheduleToStartTimeout == null
+              || !defaultLocalActivityScheduleToStartTimeout.isNegative(),
+          "negative defaultLocalActivityScheduleToStartTimeout");
       if (useBuildIdForVersioning) {
         Preconditions.checkState(
             buildId != null && !buildId.isEmpty(),

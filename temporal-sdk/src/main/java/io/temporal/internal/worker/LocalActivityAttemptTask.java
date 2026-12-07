@@ -9,6 +9,9 @@ class LocalActivityAttemptTask {
   private final @Nonnull LocalActivityExecutionContext executionContext;
   private final @Nonnull PollActivityTaskQueueResponse.Builder attemptTask;
   private final @Nullable ScheduledFuture<?> scheduleToStartFuture;
+  // The permit granted for this specific attempt. Set by the LocalActivitySlotSupplierQueue thread
+  // before the task is handed to the attempt executor, null until then.
+  private volatile @Nullable LocalActivityExecutionContext.AttemptPermit attemptPermit;
 
   public LocalActivityAttemptTask(
       @Nonnull LocalActivityExecutionContext executionContext,
@@ -36,5 +39,14 @@ class LocalActivityAttemptTask {
   @Nullable
   public ScheduledFuture<?> getScheduleToStartFuture() {
     return scheduleToStartFuture;
+  }
+
+  @Nullable
+  LocalActivityExecutionContext.AttemptPermit getAttemptPermit() {
+    return attemptPermit;
+  }
+
+  void setAttemptPermit(@Nonnull LocalActivityExecutionContext.AttemptPermit attemptPermit) {
+    this.attemptPermit = attemptPermit;
   }
 }

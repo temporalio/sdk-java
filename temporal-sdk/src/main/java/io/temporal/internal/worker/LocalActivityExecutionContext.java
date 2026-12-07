@@ -34,7 +34,7 @@ class LocalActivityExecutionContext {
    * exactly-once release across completion, timeout abandonment and error paths — including when a
    * newer attempt's permit supersedes this reference while an older attempt is still running.
    * Ownership transitions happen in two ways: atomic take operations ({@link #takePermit()} and
-   * {@link #takePermit(SlotPermit)}), and blocks synchronized on this execution context which
+   * {@link #takePermit(AttemptPermit)}), and blocks synchronized on this execution context which
    * coordinate permit tracking (markSlotUsed) with permit release so a released permit is never
    * re-added to used-slots accounting.
    */
@@ -220,8 +220,17 @@ class LocalActivityExecutionContext {
     }
   }
 
-  public void setPermit(SlotPermit permit) {
-    this.permit.set(new AttemptPermit(permit));
+  /**
+   * Makes {@code permit} the current permit of this execution.
+   *
+   * @return the attempt-scoped owner of the permit, to be carried by the attempt task it was
+   *     granted for
+   */
+  @Nonnull
+  public AttemptPermit setPermit(SlotPermit permit) {
+    AttemptPermit holder = new AttemptPermit(permit);
+    this.permit.set(holder);
+    return holder;
   }
 
   @Nullable
@@ -242,20 +251,6 @@ class LocalActivityExecutionContext {
   public SlotPermit takePermit() {
     AttemptPermit holder = permit.getAndSet(null);
     return holder == null ? null : holder.take();
-  }
-
-  /**
-   * Atomically takes ownership of {@code expected} permit only if it is still the current permit.
-   * Returns the released permit, or null if the context holds a different permit (for example a
-   * newer retry attempt's permit) or the permit was already taken.
-   */
-  @Nullable
-  public SlotPermit takePermit(@Nonnull SlotPermit expected) {
-    AttemptPermit holder = permit.get();
-    if (holder == null || holder.permit != expected || !permit.compareAndSet(holder, null)) {
-      return null;
-    }
-    return holder.take();
   }
 
   /**

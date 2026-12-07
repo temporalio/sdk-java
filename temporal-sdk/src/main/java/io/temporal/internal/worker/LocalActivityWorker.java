@@ -390,12 +390,12 @@ final class LocalActivityWorker implements Startable, Shutdownable {
     }
   }
 
-  private class AttemptTaskHandlerImpl
-      implements PollTaskExecutor.TaskHandler<LocalActivityAttemptTask> {
+  // Package-private so tests can drive an attempt task through handle() directly.
+  class AttemptTaskHandlerImpl implements PollTaskExecutor.TaskHandler<LocalActivityAttemptTask> {
 
     private final ActivityTaskHandler handler;
 
-    private AttemptTaskHandlerImpl(ActivityTaskHandler handler) {
+    AttemptTaskHandlerImpl(ActivityTaskHandler handler) {
       this.handler = handler;
     }
 
@@ -414,10 +414,11 @@ final class LocalActivityWorker implements Startable, Shutdownable {
       boolean taskFailed = false;
       boolean taskExecuted = false;
       PrefixedMdc mdc = options.getLoggerMdc();
-      // The permit owner this attempt was dispatched with. It must be captured so a late-returning
-      // stale attempt releases only its own permit and never a newer attempt's.
+      // The permit owner this attempt was dispatched with. It is carried by the task rather than
+      // read from the execution context, whose reference may already point to a newer attempt's
+      // permit, so a stale attempt can only ever use and release its own permit.
       final LocalActivityExecutionContext.AttemptPermit attemptPermit =
-          executionContext.getPermitHolder();
+          attemptTask.getAttemptPermit();
 
       try {
         // if an activity was already completed by any mean like scheduleToClose or scheduleToStart,
