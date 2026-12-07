@@ -8,6 +8,8 @@ import static io.temporal.serviceclient.MetricsType.TEMPORAL_REQUEST_FAILURE;
 import static io.temporal.serviceclient.MetricsType.TEMPORAL_REQUEST_LATENCY;
 import static io.temporal.testUtils.Eventually.assertEventually;
 import static org.junit.Assert.*;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -29,6 +31,7 @@ import io.temporal.api.nexus.v1.StartOperationRequest;
 import io.temporal.api.nexusservices.workerservice.v1.ExecuteCommandsRequest;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.common.reporter.MicrometerClientStatsReporter;
+import io.temporal.internal.common.env.EnvironmentVariableUtils;
 import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.internal.testservice.InProcessGRPCServer;
@@ -44,6 +47,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import org.junit.Test;
+import org.mockito.MockedStatic;
 import org.slf4j.LoggerFactory;
 
 public class WorkerCommandMetricsTest {
@@ -55,20 +59,25 @@ public class WorkerCommandMetricsTest {
 
   @Test
   public void commandWorkerReportsRpcMetricsWithoutApplicationWorkerMetrics() throws Exception {
-    runCommandWorker(RpcOutcome.SUCCESS);
+    runCommandWorker(RpcOutcome.SUCCESS, null);
+  }
+
+  @Test
+  public void commandWorkerReportsApplicationWorkerMetricsWhenEnabled() throws Exception {
+    runCommandWorker(RpcOutcome.SUCCESS, "true");
   }
 
   @Test
   public void commandWorkerFailureLogsIdentifyControlQueue() throws Exception {
-    runCommandWorker(RpcOutcome.TERMINAL_FAILURE);
+    runCommandWorker(RpcOutcome.TERMINAL_FAILURE, null);
   }
 
   @Test
   public void commandWorkerRetryLogsIdentifyControlQueue() throws Exception {
-    runCommandWorker(RpcOutcome.RETRY_SUCCESS);
+    runCommandWorker(RpcOutcome.RETRY_SUCCESS, null);
   }
 
-  private void runCommandWorker(RpcOutcome outcome) throws Exception {
+  private void runCommandWorker(RpcOutcome outcome, String metricsEnvValue) throws Exception {
     boolean failRpcs = outcome != RpcOutcome.SUCCESS;
     String namespace = "test-namespace";
     String queue = "temporal-sys/worker-commands/test-namespace/test-group";
@@ -176,16 +185,22 @@ public class WorkerCommandMetricsTest {
                 .setChannel(server.getChannel())
                 .setMetricsScope(scope)
                 .build());
-    SuspendableWorker worker =
-        WorkerCommandTaskHandler.newWorkerCommandWorker(
-            stubs,
-            namespace,
-            "test-worker",
-            "test-group",
-            ignored -> true,
-            scope.tagged(MetricsTag.defaultTags(namespace)),
-            new NamespaceCapabilities(),
-            new PrefixedMdc(null));
+    SuspendableWorker worker;
+    try (MockedStatic<EnvironmentVariableUtils> env =
+        mockStatic(EnvironmentVariableUtils.class, CALLS_REAL_METHODS)) {
+      env.when(() -> EnvironmentVariableUtils.readString("TEMPORAL_ENABLE_WORKER_COMMAND_METRICS"))
+          .thenReturn(metricsEnvValue);
+      worker =
+          WorkerCommandTaskHandler.newWorkerCommandWorker(
+              stubs,
+              namespace,
+              "test-worker",
+              "test-group",
+              ignored -> true,
+              scope.tagged(MetricsTag.defaultTags(namespace)),
+              new NamespaceCapabilities(),
+              new PrefixedMdc(null));
+    }
 
     if (failRpcs) {
       appender.start();
@@ -217,14 +232,30 @@ public class WorkerCommandMetricsTest {
             Duration.ofSeconds(5),
             () -> {
               assertNotNull(registry.find(TEMPORAL_LONG_REQUEST).counter());
-              assertNull(registry.find(MetricsType.WORKER_TASK_SLOTS_AVAILABLE).gauge());
-              assertNull(registry.find(MetricsType.WORKER_TASK_SLOTS_USED).gauge());
-              assertNull(registry.find(MetricsType.WORKER_START_COUNTER).counter());
-              assertNull(registry.find(MetricsType.POLLER_START_COUNTER).counter());
-              assertNull(registry.find(MetricsType.NUM_POLLERS).gauge());
-              assertNull(registry.find(MetricsType.NEXUS_SCHEDULE_TO_START_LATENCY).timer());
-              assertNull(registry.find(MetricsType.NEXUS_EXEC_LATENCY).timer());
-              assertNull(registry.find(MetricsType.NEXUS_TASK_E2E_LATENCY).timer());
+              assertEquals(
+                  "Available slot metric",
+                  metricsEnvValue != null,
+                  registry.find(MetricsType.WORKER_TASK_SLOTS_AVAILABLE).gauge() != null);
+              assertEquals(
+                  metricsEnvValue != null,
+                  registry.find(MetricsType.WORKER_TASK_SLOTS_USED).gauge() != null);
+              assertEquals(
+                  metricsEnvValue != null,
+                  registry.find(MetricsType.WORKER_START_COUNTER).counter() != null);
+              assertEquals(
+                  metricsEnvValue != null,
+                  registry.find(MetricsType.POLLER_START_COUNTER).counter() != null);
+              assertEquals(
+                  metricsEnvValue != null, registry.find(MetricsType.NUM_POLLERS).gauge() != null);
+              assertEquals(
+                  metricsEnvValue != null,
+                  registry.find(MetricsType.NEXUS_SCHEDULE_TO_START_LATENCY).timer() != null);
+              assertEquals(
+                  metricsEnvValue != null,
+                  registry.find(MetricsType.NEXUS_EXEC_LATENCY).timer() != null);
+              assertEquals(
+                  metricsEnvValue != null,
+                  registry.find(MetricsType.NEXUS_TASK_E2E_LATENCY).timer() != null);
               assertNotNull(
                   registry
                       .find(TEMPORAL_LONG_REQUEST)
@@ -300,6 +331,10 @@ public class WorkerCommandMetricsTest {
                           MetricsTag.OPERATION_NAME,
                           "RespondNexusTaskCompleted")
                       .timer());
+              assertFalse(
+                  registry.getMeters().stream()
+                      .flatMap(meter -> meter.getId().getTags().stream())
+                      .anyMatch(tag -> queue.equals(tag.getValue())));
             });
       } finally {
         worker.shutdown(shutdownManager, true).get(5, TimeUnit.SECONDS);

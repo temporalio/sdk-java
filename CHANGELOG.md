@@ -74,7 +74,8 @@ to docs, or any other relevant information.
   project-scoped custom roles, and caller rate limits.
 
 ### Fixed
-- Application worker and Nexus task metrics exclude the internal worker-command worker.
+- Worker, poller, and Nexus task metrics exclude the internal worker-command worker by default.
+  Set `TEMPORAL_ENABLE_WORKER_COMMAND_METRICS=true` to include its metrics.
   Standard RPC metrics distinguish command traffic with `worker_commands=true` and report
   `worker_commands=false` for other calls. Worker-command poll and reply failure logs include the
   control queue.

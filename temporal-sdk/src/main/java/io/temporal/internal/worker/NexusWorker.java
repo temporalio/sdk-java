@@ -23,6 +23,7 @@ import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.MetricsUtils;
 import io.temporal.internal.common.NexusUtil;
 import io.temporal.internal.common.ProtobufTimeUtils;
+import io.temporal.internal.common.env.EnvironmentVariableUtils;
 import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.internal.logging.LoggerTag;
 import io.temporal.internal.logging.PrefixedMdc;
@@ -57,6 +58,8 @@ import org.slf4j.LoggerFactory;
 
 final class NexusWorker implements SuspendableWorker {
   private static final Logger log = LoggerFactory.getLogger(NexusWorker.class);
+  private static final String ENABLE_WORKER_COMMAND_METRICS =
+      "TEMPORAL_ENABLE_WORKER_COMMAND_METRICS";
 
   private SuspendableWorker poller = new NoopWorker();
   private PollTaskExecutor<NexusTask> pollTaskExecutor;
@@ -122,7 +125,11 @@ final class NexusWorker implements SuspendableWorker {
     this.pollerOptions = getPollerOptions(options);
     this.rpcMetricsScope =
         MetricsTag.tagged(options.getMetricsScope(), WorkerMetricsTag.WorkerType.NEXUS_WORKER);
-    this.workerMetricsScope = workerCommandsTaskQueue ? new NoopScope() : rpcMetricsScope;
+    boolean suppressWorkerMetrics =
+        workerCommandsTaskQueue
+            && !Boolean.parseBoolean(
+                EnvironmentVariableUtils.readString(ENABLE_WORKER_COMMAND_METRICS));
+    this.workerMetricsScope = suppressWorkerMetrics ? new NoopScope() : rpcMetricsScope;
     this.grpcRetryer = new GrpcRetryer(service.getServerCapabilities());
     this.replyGrpcRetryerOptions =
         new GrpcRetryer.GrpcRetryerOptions(
