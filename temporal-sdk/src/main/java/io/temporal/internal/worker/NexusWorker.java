@@ -2,9 +2,11 @@ package io.temporal.internal.worker;
 
 import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY;
 import static io.temporal.serviceclient.MetricsTag.TASK_FAILURE_TYPE;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS_CALL_OPTIONS_KEY;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
+import com.uber.m3.tally.NoopScope;
 import com.uber.m3.tally.Scope;
 import com.uber.m3.tally.Stopwatch;
 import com.uber.m3.util.Duration;
@@ -21,6 +23,7 @@ import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.MetricsUtils;
 import io.temporal.internal.common.NexusUtil;
 import io.temporal.internal.common.ProtobufTimeUtils;
+import io.temporal.internal.common.env.EnvironmentVariableUtils;
 import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.internal.logging.LoggerTag;
 import io.temporal.internal.logging.PrefixedMdc;
@@ -56,6 +59,9 @@ import org.slf4j.LoggerFactory;
 
 final class NexusWorker implements SuspendableWorker {
   private static final Logger log = LoggerFactory.getLogger(NexusWorker.class);
+  private static final String ENABLE_WORKER_COMMAND_METRICS =
+      "TEMPORAL_ENABLE_WORKER_COMMAND_METRICS";
+  private static final String WORKER_COMMAND_METRICS_TASK_QUEUE = "temporal-sys-worker-commands";
 
   private SuspendableWorker poller = new NoopWorker();
   private PollTaskExecutor<NexusTask> pollTaskExecutor;
@@ -67,6 +73,7 @@ final class NexusWorker implements SuspendableWorker {
   private final SingleWorkerOptions options;
   private PollerOptions pollerOptions;
   private final Scope workerMetricsScope;
+  private final Scope rpcMetricsScope;
   private final DataConverter dataConverter;
   private final GrpcRetryer grpcRetryer;
   private final GrpcRetryer.GrpcRetryerOptions replyGrpcRetryerOptions;
@@ -118,12 +125,24 @@ final class NexusWorker implements SuspendableWorker {
     this.dataConverter = Objects.requireNonNull(dataConverter);
     this.options = Objects.requireNonNull(options);
     this.pollerOptions = getPollerOptions(options);
-    this.workerMetricsScope =
+    this.rpcMetricsScope =
         MetricsTag.tagged(options.getMetricsScope(), WorkerMetricsTag.WorkerType.NEXUS_WORKER);
+    if (!workerCommandsTaskQueue) {
+      this.workerMetricsScope = rpcMetricsScope;
+    } else if (Boolean.parseBoolean(
+        EnvironmentVariableUtils.readString(ENABLE_WORKER_COMMAND_METRICS))) {
+      this.workerMetricsScope =
+          MetricsTag.tagged(
+              rpcMetricsScope, MetricsTag.TASK_QUEUE, WORKER_COMMAND_METRICS_TASK_QUEUE);
+    } else {
+      this.workerMetricsScope = new NoopScope();
+    }
     this.grpcRetryer = new GrpcRetryer(service.getServerCapabilities());
     this.replyGrpcRetryerOptions =
         new GrpcRetryer.GrpcRetryerOptions(
-            DefaultStubServiceOperationRpcRetryOptions.INSTANCE, null);
+            DefaultStubServiceOperationRpcRetryOptions.INSTANCE,
+            null,
+            workerCommandsTaskQueue ? taskQueue : null);
 
     this.slotSupplier = new TrackingSlotSupplier<>(slotSupplier, this.workerMetricsScope);
     this.namespaceCapabilities = namespaceCapabilities;
@@ -166,6 +185,7 @@ final class NexusWorker implements SuspendableWorker {
                     options.getWorkerInstanceKey(),
                     options.getWorkerVersioningOptions(),
                     workerMetricsScope,
+                    rpcMetricsScope,
                     service.getServerCapabilities(),
                     this.slotSupplier,
                     pollerTracker,
@@ -187,6 +207,7 @@ final class NexusWorker implements SuspendableWorker {
                     options.getWorkerVersioningOptions(),
                     this.slotSupplier,
                     workerMetricsScope,
+                    rpcMetricsScope,
                     service.getServerCapabilities(),
                     pollerTracker,
                     pollerOptions.getFixedPollerCount(),
@@ -482,7 +503,7 @@ final class NexusWorker implements SuspendableWorker {
         Optional<PayloadLimitViolationException> violationException =
             PayloadLimitViolationException.find(e);
         if (!violationException.isPresent()) {
-          logExceptionDuringResultReporting(e, pollResponse, result);
+          logExceptionDuringResultReporting(e, result);
           throw e;
         }
         // The validator already logged the violation.
@@ -497,7 +518,7 @@ final class NexusWorker implements SuspendableWorker {
             violationException.get().getViolation());
         return true;
       } catch (Exception e) {
-        logExceptionDuringResultReporting(e, pollResponse, result);
+        logExceptionDuringResultReporting(e, result);
         throw e;
       }
 
@@ -507,17 +528,17 @@ final class NexusWorker implements SuspendableWorker {
       return failed;
     }
 
-    private void logExceptionDuringResultReporting(
-        Exception e,
-        PollNexusTaskQueueResponseOrBuilder pollResponse,
-        NexusTaskHandler.Result result) {
+    private void logExceptionDuringResultReporting(Exception e, NexusTaskHandler.Result result) {
+      String taskQueueContext = workerCommandsTaskQueue ? " TaskQueue=" + taskQueue : "";
       if (log.isDebugEnabled()) {
         log.debug(
-            "Failure during reporting of nexus task result to the server. TaskResult={}",
+            "Failure during reporting of nexus task result to the server.{} TaskResult={}",
+            taskQueueContext,
             result,
             e);
       } else {
-        log.warn("Failure during reporting of nexus task result to the server.", e);
+        log.warn(
+            "Failure during reporting of nexus task result to the server.{}", taskQueueContext, e);
       }
     }
 
@@ -550,6 +571,12 @@ final class NexusWorker implements SuspendableWorker {
         NexusTaskHandler.Result response,
         Scope metricsScope,
         boolean useExternalStorage) {
+      Scope replyMetricsScope = workerCommandsTaskQueue ? rpcMetricsScope : metricsScope;
+      WorkflowServiceGrpc.WorkflowServiceBlockingStub replyStub =
+          service
+              .blockingStub()
+              .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, replyMetricsScope)
+              .withOption(WORKER_COMMANDS_CALL_OPTIONS_KEY, workerCommandsTaskQueue);
       Response taskResponse = response.getResponse();
       if (taskResponse != null) {
         // For old servers that do not support TemporalFailure in Failure proto,
@@ -570,9 +597,7 @@ final class NexusWorker implements SuspendableWorker {
 
         grpcRetryer.retry(
             () ->
-                service
-                    .blockingStub()
-                    .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                replyStub
                     .withOption(
                         PayloadErrorLimits.CALL_OPTIONS_KEY,
                         options.payloadErrorLimits(namespaceCapabilities))
@@ -606,9 +631,7 @@ final class NexusWorker implements SuspendableWorker {
           RespondNexusTaskFailedRequest failedRequest = request.build();
           grpcRetryer.retry(
               () ->
-                  service
-                      .blockingStub()
-                      .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                  replyStub
                       .withOption(
                           PayloadErrorLimits.CALL_OPTIONS_KEY,
                           options.payloadErrorLimits(namespaceCapabilities))

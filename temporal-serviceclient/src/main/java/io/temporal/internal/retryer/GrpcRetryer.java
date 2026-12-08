@@ -52,6 +52,7 @@ public final class GrpcRetryer {
   public static class GrpcRetryerOptions {
     @Nonnull private final RpcRetryOptions options;
     @Nullable private final Deadline deadline;
+    @Nullable private final String taskQueue;
 
     /**
      * @param options allows partially built options without an expiration without an expiration or
@@ -59,8 +60,14 @@ public final class GrpcRetryer {
      * @param deadline an absolute deadline for the retries
      */
     public GrpcRetryerOptions(@Nonnull RpcRetryOptions options, @Nullable Deadline deadline) {
+      this(options, deadline, null);
+    }
+
+    public GrpcRetryerOptions(
+        @Nonnull RpcRetryOptions options, @Nullable Deadline deadline, @Nullable String taskQueue) {
       this.options = options;
       this.deadline = deadline;
+      this.taskQueue = taskQueue;
     }
 
     @Nonnull
@@ -71,6 +78,11 @@ public final class GrpcRetryer {
     @Nullable
     public Deadline getDeadline() {
       return deadline;
+    }
+
+    @Nullable
+    String getTaskQueue() {
+      return taskQueue;
     }
 
     public void validate() {

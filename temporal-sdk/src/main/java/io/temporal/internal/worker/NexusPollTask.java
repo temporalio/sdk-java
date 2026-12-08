@@ -1,6 +1,7 @@
 package io.temporal.internal.worker;
 
 import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS_CALL_OPTIONS_KEY;
 
 import com.google.protobuf.Timestamp;
 import com.uber.m3.tally.Scope;
@@ -24,7 +25,7 @@ import org.slf4j.LoggerFactory;
 final class NexusPollTask implements MultiThreadedPoller.PollTask<NexusTask> {
   private static final Logger log = LoggerFactory.getLogger(NexusPollTask.class);
 
-  private final WorkflowServiceStubs service;
+  private final WorkflowServiceGrpc.WorkflowServiceBlockingStub serviceStub;
   private final TrackingSlotSupplier<NexusSlotInfo> slotSupplier;
   private final Scope metricsScope;
   private final PollNexusTaskQueueRequest pollRequest;
@@ -40,39 +41,16 @@ final class NexusPollTask implements MultiThreadedPoller.PollTask<NexusTask> {
       @Nonnull WorkerVersioningOptions versioningOptions,
       @Nonnull TrackingSlotSupplier<NexusSlotInfo> slotSupplier,
       @Nonnull Scope metricsScope,
-      @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
-      @Nonnull PollerTracker pollerTracker,
-      int targetPollers) {
-    this(
-        service,
-        namespace,
-        taskQueue,
-        identity,
-        workerInstanceKey,
-        versioningOptions,
-        slotSupplier,
-        metricsScope,
-        serverCapabilities,
-        pollerTracker,
-        targetPollers,
-        false);
-  }
-
-  @SuppressWarnings("deprecation")
-  public NexusPollTask(
-      @Nonnull WorkflowServiceStubs service,
-      @Nonnull String namespace,
-      @Nonnull String taskQueue,
-      @Nonnull String identity,
-      @Nonnull String workerInstanceKey,
-      @Nonnull WorkerVersioningOptions versioningOptions,
-      @Nonnull TrackingSlotSupplier<NexusSlotInfo> slotSupplier,
-      @Nonnull Scope metricsScope,
+      @Nonnull Scope rpcMetricsScope,
       @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
       @Nonnull PollerTracker pollerTracker,
       int targetPollers,
       boolean workerCommandsTaskQueue) {
-    this.service = Objects.requireNonNull(service);
+    this.serviceStub =
+        Objects.requireNonNull(service)
+            .blockingStub()
+            .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, Objects.requireNonNull(rpcMetricsScope))
+            .withOption(WORKER_COMMANDS_CALL_OPTIONS_KEY, workerCommandsTaskQueue);
     this.slotSupplier = slotSupplier;
     this.metricsScope = Objects.requireNonNull(metricsScope);
     this.pollerTracker = Objects.requireNonNull(pollerTracker);
@@ -140,11 +118,7 @@ final class NexusPollTask implements MultiThreadedPoller.PollTask<NexusTask> {
         .update(pollerTracker.pollStarted());
 
     try {
-      response =
-          service
-              .blockingStub()
-              .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
-              .pollNexusTaskQueue(pollRequest);
+      response = serviceStub.pollNexusTaskQueue(pollRequest);
 
       if (response == null || response.getTaskToken().isEmpty()) {
         metricsScope.counter(MetricsType.NEXUS_POLL_NO_TASK_COUNTER).inc(1);

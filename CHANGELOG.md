@@ -36,6 +36,8 @@ to docs, or any other relevant information.
   in cancel handlers).
   Request headers remain available to interceptors. Callbacks and Nexus links are no longer exposed
   to Temporal operation handlers.
+- **Update Prometheus queries that rely on exact RPC metric label sets.** Adding `worker_commands`
+  changes series identity.
 
 ### Added
 - Experimental Event Groups associate related workflow commands so their history events can be
@@ -81,6 +83,12 @@ to docs, or any other relevant information.
   `TemporalException` instead of a `DataConverterException`.
 
 ### Fixed
+- Worker, poller, and Nexus task metrics exclude the internal worker-command worker by default.
+  Set `TEMPORAL_ENABLE_WORKER_COMMAND_METRICS=true` at startup to include its metrics with
+  `task_queue=temporal-sys-worker-commands`.
+  Standard RPC metrics distinguish command traffic with `worker_commands=true` and report
+  `worker_commands=false` for other calls. Worker-command poll and reply failure logs include the
+  control queue.
 - **Experimental**: An Activity task whose external storage a forced worker shutdown interrupts now fails with
   `ActivityWorkerShutdownException`, as an Activity that the shutdown interrupts does, instead of an external storage
   failure, and is no longer counted with `failure_reason="ExternalStorageError"`.
