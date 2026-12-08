@@ -142,7 +142,11 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
         }
         if (request != null) {
           LocalActivityExecutionContext executionContext = request.task.getExecutionContext();
-          if (e instanceof RejectedExecutionException) {
+          // An interrupt (the queue thread is interrupted on shutdown) or a worker that is shutting
+          // down says nothing about executor capacity, it must not become a terminal result.
+          if (e instanceof RejectedExecutionException
+              && running
+              && !(e.getCause() instanceof InterruptedException)) {
             // The attempt never entered user code because the executor could not accept it within
             // the bounded offer window — all workers, including abandoned ones, are busy. Complete
             // the execution with a scheduleToStart timeout, a terminal result the workflow observes
@@ -154,7 +158,8 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
                     request.task.getAttemptTask().getAttempt(),
                     RetryState.RETRY_STATE_TIMEOUT,
                     LocalActivityWorker.newTimeoutFailure(
-                        TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START, null),
+                        TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START,
+                        executionContext.getLastAttemptFailure()),
                     null));
           } else {
             executionContext.callback(

@@ -8,6 +8,8 @@ import com.uber.m3.tally.Scope;
 import io.temporal.api.common.v1.ActivityType;
 import io.temporal.api.common.v1.RetryPolicy;
 import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.enums.v1.TimeoutType;
+import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.workflowservice.v1.PollActivityTaskQueueResponse;
 import io.temporal.api.workflowservice.v1.RespondActivityTaskCompletedRequest;
 import io.temporal.internal.logging.PrefixedMdc;
@@ -18,6 +20,7 @@ import io.temporal.worker.tuning.SlotPermit;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedTransferQueue;
@@ -305,6 +308,15 @@ public class LocalActivityAttemptAbandonmentTest {
       await(() -> !results.isEmpty(), 30);
       assertNotNull(results.get(0).getExecutionFailed());
       assertTrue(results.get(0).getExecutionFailed().isTimeout());
+      Failure failure = results.get(0).getExecutionFailed().getFailure();
+      assertEquals(
+          TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START,
+          failure.getTimeoutFailureInfo().getTimeoutType());
+      assertTrue("the previous attempt's failure must be the cause", failure.hasCause());
+      assertEquals(
+          "the cause is the startToClose timeout of the abandoned attempt",
+          TimeoutType.TIMEOUT_TYPE_START_TO_CLOSE,
+          failure.getCause().getTimeoutFailureInfo().getTimeoutType());
       assertEquals("the retry never enters user code", 1, handler.invocations.get());
       assertEquals(
           "the released permit is returned exactly once, not claimed by the rejected retry",
@@ -315,6 +327,62 @@ public class LocalActivityAttemptAbandonmentTest {
       handler.userCodeRelease.countDown();
       worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
     }
+  }
+
+  /**
+   * Shutdown interrupts the queue thread while it waits in the bounded offer for executor capacity.
+   * That interruption says nothing about capacity, so it must not become a terminal scheduleToStart
+   * failure the workflow would record. The attempt is reported as a processing failure instead and
+   * its permit is still released exactly once.
+   */
+  @Test(timeout = 60_000)
+  public void shutdownInterruptingBoundedOfferIsNotTerminalScheduleToStart() throws Exception {
+    RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
+    handler.blockFirstInvocation.set(true);
+    LocalActivityWorker worker = newWorker(handler, new PrefixedMdc(null), 0);
+    assertTrue(worker.start());
+    try {
+      List<LocalActivityResult> results = new CopyOnWriteArrayList<>();
+      assertTrue(
+          worker
+              .getLocalActivityScheduler()
+              .dispatch(
+                  params(Duration.ofSeconds(30), Duration.ofMillis(500), 2), results::add, null));
+      assertTrue(handler.userCodeEntered.await(10, TimeUnit.SECONDS));
+
+      // startToClose abandons the first attempt, freeing its permit but not its executor thread,
+      // so the retry holds a permit and parks the queue thread in the bounded offer.
+      await(() -> slotSupplier.releasedCount.get() == 1, 15);
+      await(LocalActivityAttemptAbandonmentTest::queueThreadIsInBoundedOffer, 4);
+      assertTrue("the retry must still be pending", results.isEmpty());
+
+      worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
+
+      await(() -> !results.isEmpty(), 10);
+      assertNull(
+          "an interrupted offer must not be a terminal scheduleToStart failure",
+          results.get(0).getExecutionFailed());
+      assertNotNull(results.get(0).getProcessingError());
+      assertEquals("the permit must be released exactly once", 2, slotSupplier.releasedCount.get());
+      assertEquals(2, slotSupplier.reservedCount.get());
+    } finally {
+      handler.userCodeRelease.countDown();
+      worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
+    }
+  }
+
+  private static boolean queueThreadIsInBoundedOffer() {
+    for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+      if (!"LocalActivitySlotSupplierQueue".equals(entry.getKey().getName())) {
+        continue;
+      }
+      for (StackTraceElement frame : entry.getValue()) {
+        if (frame.getClassName().contains("BoundedOfferPolicy")) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /**
