@@ -20,6 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedTransferQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -96,6 +97,19 @@ public class LocalActivityAttemptAbandonmentTest {
     @Override
     public boolean isTypeSupported(String activityType) {
       return true;
+    }
+  }
+
+  /**
+   * Work queue with {@link java.util.concurrent.SynchronousQueue} hand-off semantics: an offer only
+   * succeeds when a worker is already parked waiting for work. Unlike a {@code SynchronousQueue} it
+   * exposes {@link #hasWaitingConsumer()}, which tells a test exactly when a submission will be
+   * accepted.
+   */
+  private static final class HandOffQueue extends LinkedTransferQueue<Runnable> {
+    @Override
+    public boolean offer(Runnable task) {
+      return tryTransfer(task);
     }
   }
 
@@ -318,6 +332,7 @@ public class LocalActivityAttemptAbandonmentTest {
     // queue's rejection cleanup path; the production BoundedOfferPolicy covers the microsecond
     // worker-return window and is verified separately by boundedOfferCoversWorkerReturnHandoff.
     CountingSlotSupplier<LocalActivitySlotInfo> twoSlots = new CountingSlotSupplier<>(2);
+    HandOffQueue handOffQueue = new HandOffQueue();
     ThreadPoolExecutor saturated =
         new ThreadPoolExecutor(
             0,
@@ -327,7 +342,7 @@ public class LocalActivityAttemptAbandonmentTest {
             // would make even post-release submissions flaky.
             60,
             TimeUnit.SECONDS,
-            new java.util.concurrent.SynchronousQueue<>(),
+            handOffQueue,
             new ThreadPoolExecutor.AbortPolicy());
     PollerOptions pollerOptions =
         PollerOptions.newBuilder().setPollerTaskExecutorOverride(saturated).build();
@@ -365,6 +380,9 @@ public class LocalActivityAttemptAbandonmentTest {
 
       // After the worker frees, a new execution is processed normally.
       handler.userCodeRelease.countDown();
+      // The worker is still finishing the released attempt (permit release, cleanup). A submission
+      // is only accepted once it is parked in the hand-off queue, so wait for exactly that.
+      await(handOffQueue::hasWaitingConsumer, 10);
       List<LocalActivityResult> results4 = new CopyOnWriteArrayList<>();
       assertTrue(scheduler.dispatch(params(Duration.ofSeconds(30), null, 1), results4::add, null));
       await(() -> !results4.isEmpty(), 10);
