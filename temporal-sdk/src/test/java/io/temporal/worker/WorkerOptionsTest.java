@@ -273,20 +273,38 @@ public class WorkerOptionsTest {
     assertEquals(0, options.getLocalActivityMaxAbandonedExecutions());
   }
 
-  @Test
-  public void rejectsNegativeDefaultLocalActivityScheduleToStartTimeout() {
+  private static void assertDefaultLocalActivityScheduleToStartTimeoutRejected(Duration timeout) {
     IllegalStateException exception =
         assertThrows(
             IllegalStateException.class,
             () ->
                 WorkerOptions.newBuilder()
-                    .setDefaultLocalActivityScheduleToStartTimeout(Duration.ofMillis(-1))
+                    .setDefaultLocalActivityScheduleToStartTimeout(timeout)
                     .validateAndBuildWithDefaults());
-    assertEquals("negative defaultLocalActivityScheduleToStartTimeout", exception.getMessage());
+    assertEquals(
+        "defaultLocalActivityScheduleToStartTimeout must be at least one millisecond",
+        exception.getMessage());
   }
 
   @Test
-  public void acceptsUnsetZeroAndPositiveDefaultLocalActivityScheduleToStartTimeout() {
+  public void rejectsNegativeDefaultLocalActivityScheduleToStartTimeout() {
+    assertDefaultLocalActivityScheduleToStartTimeoutRejected(Duration.ofMillis(-1));
+  }
+
+  @Test
+  public void rejectsZeroDefaultLocalActivityScheduleToStartTimeout() {
+    assertDefaultLocalActivityScheduleToStartTimeoutRejected(Duration.ZERO);
+  }
+
+  /** The runtime timer uses {@code toMillis()}, which turns a sub-millisecond duration into 0. */
+  @Test
+  public void rejectsSubMillisecondDefaultLocalActivityScheduleToStartTimeout() {
+    assertDefaultLocalActivityScheduleToStartTimeoutRejected(Duration.ofNanos(1));
+    assertDefaultLocalActivityScheduleToStartTimeoutRejected(Duration.ofNanos(999_999));
+  }
+
+  @Test
+  public void acceptsUnsetAndPositiveDefaultLocalActivityScheduleToStartTimeout() {
     assertNull(
         WorkerOptions.newBuilder()
             .validateAndBuildWithDefaults()
@@ -296,7 +314,7 @@ public class WorkerOptionsTest {
             .setDefaultLocalActivityScheduleToStartTimeout(null)
             .validateAndBuildWithDefaults()
             .getDefaultLocalActivityScheduleToStartTimeout());
-    for (Duration timeout : new Duration[] {Duration.ZERO, Duration.ofSeconds(5)}) {
+    for (Duration timeout : new Duration[] {Duration.ofMillis(1), Duration.ofSeconds(5)}) {
       assertEquals(
           timeout,
           WorkerOptions.newBuilder()

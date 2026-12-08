@@ -405,7 +405,8 @@ public final class WorkerOptions {
      * exhausted.
      *
      * <p>If unset or null, Local Activities without an explicit ScheduleToStart timeout wait for an
-     * executor slot indefinitely, preserving previous behaviour.
+     * executor slot indefinitely, preserving previous behaviour. When set, the value must be at
+     * least one millisecond.
      *
      * <p>Experimental. This API may change in a future release.
      */
@@ -805,8 +806,8 @@ public final class WorkerOptions {
           "negative stickyQueueScheduleToStartTimeout");
       Preconditions.checkState(
           defaultLocalActivityScheduleToStartTimeout == null
-              || !defaultLocalActivityScheduleToStartTimeout.isNegative(),
-          "negative defaultLocalActivityScheduleToStartTimeout");
+              || defaultLocalActivityScheduleToStartTimeout.compareTo(Duration.ofMillis(1)) >= 0,
+          "defaultLocalActivityScheduleToStartTimeout must be at least one millisecond");
       if (useBuildIdForVersioning) {
         Preconditions.checkState(
             buildId != null && !buildId.isEmpty(),
