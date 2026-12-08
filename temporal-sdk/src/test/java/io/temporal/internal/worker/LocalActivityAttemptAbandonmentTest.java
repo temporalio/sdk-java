@@ -2,6 +2,9 @@ package io.temporal.internal.worker;
 
 import static org.junit.Assert.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.google.protobuf.util.Durations;
 import com.google.protobuf.util.Timestamps;
 import com.uber.m3.tally.Scope;
@@ -17,7 +20,10 @@ import io.temporal.internal.statemachines.ExecuteLocalActivityParameters;
 import io.temporal.testUtils.CountingSlotSupplier;
 import io.temporal.worker.tuning.LocalActivitySlotInfo;
 import io.temporal.worker.tuning.SlotPermit;
+import io.temporal.worker.tuning.SlotReleaseContext;
+import io.temporal.worker.tuning.SlotReleaseReason;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nullable;
 import org.junit.Test;
+import org.slf4j.LoggerFactory;
 
 /**
  * Focused tests for the local activity attempt lifecycle: permit ownership at the discard-to-start
@@ -459,6 +466,95 @@ public class LocalActivityAttemptAbandonmentTest {
       handler.userCodeRelease.countDown();
       worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
       saturated.shutdownNow();
+    }
+  }
+
+  /** Frees the permit like a normal supplier, then fails, to model a supplier bug. */
+  private static final class ThrowingOnAbandonedReleaseSupplier
+      extends CountingSlotSupplier<LocalActivitySlotInfo> {
+    final AtomicInteger abandonedReleases = new AtomicInteger();
+
+    ThrowingOnAbandonedReleaseSupplier(int numSlots) {
+      super(numSlots);
+    }
+
+    @Override
+    public void releaseSlot(SlotReleaseContext<LocalActivitySlotInfo> ctx) {
+      super.releaseSlot(ctx);
+      if (ctx.getSlotReleaseReason() instanceof SlotReleaseReason.Abandoned) {
+        abandonedReleases.incrementAndGet();
+        throw new IllegalStateException("supplier failure on abandoned release");
+      }
+    }
+  }
+
+  /**
+   * A slot supplier that throws while the StartToClose timeout handler abandons the timed-out
+   * attempt must not stop that handler: the retry is still scheduled and runs, the failure is
+   * logged, and the permit is released only once.
+   */
+  @Test(timeout = 60_000)
+  public void throwingSlotSupplierDoesNotStopRetryAfterAbandonment() throws Exception {
+    ThrowingOnAbandonedReleaseSupplier throwingSupplier = new ThrowingOnAbandonedReleaseSupplier(1);
+    RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
+    handler.blockFirstInvocation.set(true);
+    LocalActivityWorker worker =
+        newWorker(
+            handler,
+            new PrefixedMdc(null),
+            1,
+            throwingSupplier,
+            PollerOptions.newBuilder().build());
+    ch.qos.logback.classic.Logger workerLogger =
+        (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(LocalActivityWorker.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    workerLogger.addAppender(appender);
+    assertTrue(worker.start());
+    try {
+      List<LocalActivityResult> results = new CopyOnWriteArrayList<>();
+      assertTrue(
+          worker
+              .getLocalActivityScheduler()
+              .dispatch(
+                  params(Duration.ofSeconds(30), Duration.ofMillis(500), 2), results::add, null));
+      assertTrue(handler.userCodeEntered.await(10, TimeUnit.SECONDS));
+
+      // startToClose fires, the abandoned release throws, and the retry must still be scheduled.
+      await(() -> handler.invocations.get() == 2, 15);
+      await(() -> !results.isEmpty(), 10);
+      assertNotNull(results.get(0).getExecutionCompleted());
+      assertEquals(2, results.get(0).getLastAttempt());
+
+      assertEquals(1, throwingSupplier.abandonedReleases.get());
+      assertEquals(1, worker.getAbandonedRunningExecutions());
+      boolean logged = false;
+      for (ILoggingEvent event : new ArrayList<>(appender.list)) {
+        if (event.getLevel() == Level.ERROR
+            && event.getFormattedMessage().contains("failed to release the abandoned slot")
+            && event.getThrowableProxy() != null
+            && event
+                .getThrowableProxy()
+                .getMessage()
+                .contains("supplier failure on abandoned release")) {
+          logged = true;
+        }
+      }
+      assertTrue("the supplier failure must be logged with its cause", logged);
+
+      // The abandoned attempt returns late: it must not trigger another release attempt.
+      handler.userCodeRelease.countDown();
+      await(() -> worker.getAbandonedRunningExecutions() == 0, 10);
+      await(() -> throwingSupplier.releasedCount.get() == 2, 10);
+      assertEquals(
+          "the abandoned permit must be released once",
+          1,
+          throwingSupplier.abandonedReleases.get());
+      assertEquals(2, throwingSupplier.reservedCount.get());
+    } finally {
+      workerLogger.detachAppender(appender);
+      handler.userCodeRelease.countDown();
+      worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
     }
   }
 

@@ -690,7 +690,8 @@ final class LocalActivityWorker implements Startable, Shutdownable {
       if (started) {
         abandonedRunningExecutions.incrementAndGet();
         holder.markAbandoned();
-        slotSupplier.releaseSlot(SlotReleaseReason.abandoned(), releasedPermit);
+        releaseSlotGuarded(
+            executionContext, SlotReleaseReason.abandoned(), releasedPermit, "abandoned");
         log.warn(
             "Abandoning executor permit of local activity {} after timeout. User code may still be "
                 + "executing on an abandoned thread that no longer counts towards the local "
@@ -699,8 +700,33 @@ final class LocalActivityWorker implements Startable, Shutdownable {
       } else {
         // The attempt never entered user code; its task discards itself in handle() and consumes
         // no abandoned-running allowance.
-        slotSupplier.releaseSlot(SlotReleaseReason.neverUsed(), releasedPermit);
+        releaseSlotGuarded(
+            executionContext, SlotReleaseReason.neverUsed(), releasedPermit, "unused");
       }
+    }
+  }
+
+  /**
+   * Releases a permit on the timer thread that runs timeout handlers. A slot supplier that throws
+   * must not stop the handler from going on to schedule the retry or complete the execution. The
+   * permit is already taken from the context at this point, so it is never released a second time,
+   * but the supplier itself may be left with inconsistent accounting, which is why the failure is
+   * logged loudly instead of ignored.
+   */
+  private void releaseSlotGuarded(
+      LocalActivityExecutionContext executionContext,
+      SlotReleaseReason reason,
+      SlotPermit permit,
+      String description) {
+    try {
+      slotSupplier.releaseSlot(reason, permit);
+    } catch (RuntimeException e) {
+      log.error(
+          "Slot supplier failed to release the {} slot of local activity {}. The slot supplier's "
+              + "own slot accounting may now be inconsistent.",
+          description,
+          executionContext.getActivityId(),
+          e);
     }
   }
 
