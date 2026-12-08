@@ -771,10 +771,13 @@ final class LocalActivityWorker implements Startable, Shutdownable {
                   RetryState.RETRY_STATE_TIMEOUT,
                   newTimeoutFailure(timeoutType, executionContext.getLastAttemptFailure()),
                   null));
-      // Only a running scheduleToClose timeout owns a permit to abandon. scheduleToStart fires
-      // before the attempt is dispatched, so there is nothing to abandon.
-      if (completed && TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_CLOSE.equals(timeoutType)) {
-        // The scheduleToClose timeout applies to whichever attempt currently holds the permit.
+      // Either timeout can win while an attempt is entering user code. scheduleToStart in
+      // particular races with handle() cancelling it: cancel(false) returns true while the timer
+      // body is still running, so the attempt can pass its discard checks and start after this
+      // timeout began. Whichever timeout won applies to the attempt that currently holds the
+      // permit; with no holder this does nothing, and a pending attempt's permit is released
+      // unused.
+      if (completed) {
         abandonPermitIfRunning(executionContext, null);
       }
     }

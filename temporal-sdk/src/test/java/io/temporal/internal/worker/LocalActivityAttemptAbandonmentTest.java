@@ -463,6 +463,174 @@ public class LocalActivityAttemptAbandonmentTest {
   }
 
   /**
+   * Parks the real scheduler thread inside {@code FinalTimeoutHandler.run}, before it completes the
+   * execution. That handler's first call into the execution parameters is {@code getActivityId()},
+   * and only the scheduler thread runs it, so the override pauses exactly that timer callback.
+   */
+  private static final class TimerHookParams extends ExecuteLocalActivityParameters {
+    final CountDownLatch timerRunning = new CountDownLatch(1);
+    final CountDownLatch timerRelease = new CountDownLatch(1);
+    private final AtomicBoolean hooked = new AtomicBoolean();
+
+    TimerHookParams(Duration scheduleToStart) {
+      super(
+          params(null, null, 1).cloneActivityTaskBuilder(),
+          scheduleToStart,
+          System.currentTimeMillis(),
+          null,
+          true,
+          Duration.ofHours(1),
+          null,
+          Collections.emptyList(),
+          null);
+    }
+
+    @Override
+    public String getActivityId() {
+      if (Thread.currentThread()
+              .getName()
+              .startsWith(WorkerThreadsNameHelper.getLocalActivitySchedulerThreadPrefix("ns", "tq"))
+          && hooked.compareAndSet(false, true)) {
+        timerRunning.countDown();
+        try {
+          timerRelease.await(30, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+        }
+      }
+      return super.getActivityId();
+    }
+  }
+
+  /**
+   * The scheduleToStart timer can start running while the attempt's task is about to enter {@code
+   * handle()}. {@code cancel(false)} on a running timer returns true, so the attempt is not
+   * discarded and enters user code, and then the timer completes the execution. The attempt is a
+   * started attempt whose timeout already won: its permit must be abandoned like for any other
+   * terminal timeout, otherwise blocked user code would hold the permit forever.
+   *
+   * <p>The sequence is forced with latches: the attempt is parked before {@code handle()}, the real
+   * timer is parked inside its callback, then the attempt is released into user code, then the
+   * timer is released to complete the execution.
+   */
+  @Test(timeout = 60_000)
+  public void scheduleToStartWinningWhileAttemptEntersUserCodeAbandonsItsPermit() throws Exception {
+    GateMdc mdc = new GateMdc();
+    RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
+    handler.blockFirstInvocation.set(true);
+    LocalActivityWorker worker = newWorker(handler, mdc, 1);
+    assertTrue(worker.start());
+    TimerHookParams hooked = new TimerHookParams(Duration.ofMillis(300));
+    try {
+      List<LocalActivityResult> results = new CopyOnWriteArrayList<>();
+      assertTrue(worker.getLocalActivityScheduler().dispatch(hooked, results::add, null));
+
+      // The permit is granted and the task is parked before handle().
+      assertTrue("task never reached the gate", mdc.entered.await(10, TimeUnit.SECONDS));
+      // The real scheduleToStart timer is inside its callback, the execution is not completed.
+      assertTrue("timer never ran", hooked.timerRunning.await(10, TimeUnit.SECONDS));
+      assertTrue(results.isEmpty());
+
+      // handle() now runs while the timer body is executing. Reaching user code proves that
+      // cancel(false) returned true: otherwise the attempt would have been discarded.
+      mdc.resume.countDown();
+      assertTrue(handler.userCodeEntered.await(10, TimeUnit.SECONDS));
+      assertTrue(results.isEmpty());
+      assertEquals(0, slotSupplier.releasedCount.get());
+
+      // The timer now wins the terminal completion.
+      hooked.timerRelease.countDown();
+      await(() -> !results.isEmpty(), 10);
+      Failure failure = results.get(0).getExecutionFailed().getFailure();
+      assertEquals(
+          TimeoutType.TIMEOUT_TYPE_SCHEDULE_TO_START,
+          failure.getTimeoutFailureInfo().getTimeoutType());
+
+      // Its permit was abandoned exactly once while the user code is still blocked.
+      await(() -> slotSupplier.releasedCount.get() == 1, 10);
+      assertEquals(1, worker.getAbandonedRunningExecutions());
+      assertEquals("user code must still be blocked", 1, handler.invocations.get());
+
+      // The freed permit and the extra executor thread serve a subsequent Local Activity.
+      List<LocalActivityResult> next = new CopyOnWriteArrayList<>();
+      assertTrue(
+          worker
+              .getLocalActivityScheduler()
+              .dispatch(params(Duration.ofSeconds(30), null, 1), next::add, null));
+      await(() -> !next.isEmpty(), 10);
+      assertNotNull(next.get(0).getExecutionCompleted());
+      await(() -> slotSupplier.releasedCount.get() == 2, 10);
+
+      // When the abandoned user code returns the allowance is returned and nothing is released
+      // again: the counter is decremented in the same block that attempts the release.
+      handler.userCodeRelease.countDown();
+      await(() -> worker.getAbandonedRunningExecutions() == 0, 10);
+      assertEquals(2, slotSupplier.releasedCount.get());
+      assertEquals(2, slotSupplier.reservedCount.get());
+    } finally {
+      hooked.timerRelease.countDown();
+      mdc.resume.countDown();
+      handler.userCodeRelease.countDown();
+      worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
+    }
+  }
+
+  /**
+   * When scheduleToStart wins before the attempt enters {@code handle()} its permit is released
+   * unused by the timeout, the attempt never runs user code, and its own late discard does not
+   * release the permit a second time.
+   */
+  @Test(timeout = 60_000)
+  public void scheduleToStartWinningBeforeUserCodeReleasesPermitExactlyOnce() throws Exception {
+    GateMdc mdc = new GateMdc();
+    RecordingActivityTaskHandler handler = new RecordingActivityTaskHandler();
+    LocalActivityWorker worker = newWorker(handler, mdc, 0);
+    assertTrue(worker.start());
+    try {
+      List<LocalActivityResult> results = new CopyOnWriteArrayList<>();
+      ExecuteLocalActivityParameters pending =
+          new ExecuteLocalActivityParameters(
+              params(null, null, 1).cloneActivityTaskBuilder(),
+              Duration.ofMillis(300),
+              System.currentTimeMillis(),
+              null,
+              true,
+              Duration.ofHours(1),
+              null,
+              Collections.emptyList(),
+              null);
+      assertTrue(worker.getLocalActivityScheduler().dispatch(pending, results::add, null));
+      assertTrue("task never reached the gate", mdc.entered.await(10, TimeUnit.SECONDS));
+
+      // The timeout completes the execution and, not the parked task, releases the permit.
+      await(() -> !results.isEmpty(), 10);
+      assertTrue(results.get(0).getExecutionFailed().isTimeout());
+      await(() -> slotSupplier.releasedCount.get() == 1, 10);
+      assertEquals(0, handler.invocations.get());
+      assertEquals(0, worker.getAbandonedRunningExecutions());
+
+      // The parked task is released, discards itself, and the executor serves a next activity.
+      // Completing it proves the discarded task finished, so any second release has happened.
+      mdc.resume.countDown();
+      List<LocalActivityResult> next = new CopyOnWriteArrayList<>();
+      assertTrue(
+          worker
+              .getLocalActivityScheduler()
+              .dispatch(params(Duration.ofSeconds(30), null, 1), next::add, null));
+      await(() -> !next.isEmpty(), 10);
+      assertNotNull(next.get(0).getExecutionCompleted());
+      await(() -> slotSupplier.releasedCount.get() == 2, 10);
+      assertEquals("only the next activity ran user code", 1, handler.invocations.get());
+      assertEquals(0, worker.getAbandonedRunningExecutions());
+      assertEquals(2, slotSupplier.reservedCount.get());
+      assertEquals(2, slotSupplier.releasedCount.get());
+    } finally {
+      mdc.resume.countDown();
+      worker.shutdown(new ShutdownManager(), true).get(10, TimeUnit.SECONDS);
+    }
+  }
+
+  /**
    * A delayed task of an older attempt reaches {@code handle()} only after a newer attempt's permit
    * became the execution context's current permit. The older task must use the permit it carries:
    * it must not enter user code under the newer attempt's permit, must not mark or release that
