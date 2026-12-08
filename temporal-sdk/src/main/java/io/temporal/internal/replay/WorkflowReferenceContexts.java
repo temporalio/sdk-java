@@ -6,7 +6,7 @@ import io.temporal.api.history.v1.HistoryEventOrBuilder;
 import io.temporal.api.history.v1.NexusOperationScheduledEventAttributes;
 import io.temporal.api.history.v1.StartChildWorkflowExecutionInitiatedEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionStartedEventAttributes;
-import io.temporal.api.update.v1.Request;
+import io.temporal.api.update.v1.RequestOrBuilder;
 import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
 import io.temporal.payload.context.ActivitySerializationContext;
 import io.temporal.payload.context.NexusSerializationContext;
@@ -32,6 +32,10 @@ final class WorkflowReferenceContexts {
   private final String workflowType;
   private final WorkflowSerializationContext workflowContext;
   private final Map<Long, Entry> byEventId = new HashMap<>();
+  // The Nexus contexts of the run's updates that came from a Nexus caller, by update ID, for their
+  // outcomes. Kept until the update's completed event, so a rejected update's stays for as long as
+  // the run is cached.
+  private final Map<String, NexusSerializationContext> updateNexusContexts = new HashMap<>();
   private @Nullable String taskQueue;
   private @Nullable NexusSerializationContext propagatedNexusContext;
 
@@ -45,6 +49,38 @@ final class WorkflowReferenceContexts {
   /** The context of the workflow's input, signals, queries, updates and everything else. */
   WorkflowSerializationContext workflowContext() {
     return workflowContext;
+  }
+
+  /** The context of the result and the failure that closes the workflow. */
+  SerializationContext resultContext() {
+    // They go back to the Nexus caller.
+    return propagatedNexusContext != null ? propagatedNexusContext : workflowContext;
+  }
+
+  /** The context of an update's outcome. */
+  SerializationContext updateOutcomeContext(String updateId) {
+    NexusSerializationContext context = updateNexusContexts.get(updateId);
+    return context != null ? context : workflowContext;
+  }
+
+  /** The context of the failure that rejects an update. */
+  SerializationContext updateRejectionContext(RequestOrBuilder request) {
+    NexusSerializationContext context = updateNexusContext(request);
+    return context != null ? context : workflowContext;
+  }
+
+  /** Remembers the Nexus context of an update's request, if it has one, for its outcome. */
+  void recordUpdateRequest(RequestOrBuilder request) {
+    NexusSerializationContext context = updateNexusContext(request);
+    if (context != null) {
+      updateNexusContexts.put(request.getMeta().getUpdateId(), context);
+    }
+  }
+
+  /** The context of an activity's input, result and failure. */
+  ActivitySerializationContext activityContext(String activityType, String activityTaskQueue) {
+    return new ActivitySerializationContext(
+        namespace, workflowId, workflowType, activityType, activityTaskQueue, false);
   }
 
   /** The context of a local activity's input, result and failure. */
@@ -77,20 +113,14 @@ final class WorkflowReferenceContexts {
         return workflowContext;
       case WORKFLOW_EXECUTION_COMPLETED_EVENT_ATTRIBUTES:
       case WORKFLOW_EXECUTION_FAILED_EVENT_ATTRIBUTES:
-        // The result and the failure that closes the workflow go back to the Nexus caller.
-        return propagatedNexusContext != null ? propagatedNexusContext : workflowContext;
+        return resultContext();
       case ACTIVITY_TASK_SCHEDULED_EVENT_ATTRIBUTES:
         ActivityTaskScheduledEventAttributes activity =
             event.getActivityTaskScheduledEventAttributes();
         return record(
             event.getEventId(),
-            new ActivitySerializationContext(
-                namespace,
-                workflowId,
-                workflowType,
-                activity.getActivityType().getName(),
-                activity.getTaskQueue().getName(),
-                false));
+            activityContext(
+                activity.getActivityType().getName(), activity.getTaskQueue().getName()));
       case ACTIVITY_TASK_STARTED_EVENT_ATTRIBUTES:
         return recorded(event.getActivityTaskStartedEventAttributes().getScheduledEventId());
       case ACTIVITY_TASK_COMPLETED_EVENT_ATTRIBUTES:
@@ -171,14 +201,14 @@ final class WorkflowReferenceContexts {
         }
         return workflowContext;
       case WORKFLOW_EXECUTION_UPDATE_COMPLETED_EVENT_ATTRIBUTES:
+        updateNexusContexts.remove(
+            event.getWorkflowExecutionUpdateCompletedEventAttributes().getMeta().getUpdateId());
         return finished(
             event, event.getWorkflowExecutionUpdateCompletedEventAttributes().getAcceptedEventId());
       case WORKFLOW_EXECUTION_UPDATE_REJECTED_EVENT_ATTRIBUTES:
         // The update's request itself is in the workflow context; see WorkflowRunStorage.
-        NexusSerializationContext rejectedNexusContext =
-            updateNexusContext(
-                event.getWorkflowExecutionUpdateRejectedEventAttributes().getRejectedRequest());
-        return rejectedNexusContext != null ? rejectedNexusContext : workflowContext;
+        return updateRejectionContext(
+            event.getWorkflowExecutionUpdateRejectedEventAttributes().getRejectedRequest());
       default:
         return workflowContext;
     }
@@ -202,7 +232,8 @@ final class WorkflowReferenceContexts {
     return byEventId.size();
   }
 
-  private WorkflowSerializationContext otherWorkflowContext(String otherWorkflowId) {
+  /** The context of another workflow's payloads, such as a child's input or a signal to it. */
+  WorkflowSerializationContext otherWorkflowContext(String otherWorkflowId) {
     // The workflow scopes another workflow's payloads by its own namespace, even across namespaces.
     return new WorkflowSerializationContext(namespace, otherWorkflowId);
   }
@@ -226,7 +257,7 @@ final class WorkflowReferenceContexts {
     return entry.context;
   }
 
-  private static @Nullable NexusSerializationContext updateNexusContext(Request request) {
+  private static @Nullable NexusSerializationContext updateNexusContext(RequestOrBuilder request) {
     return request.hasPropagatedNexusSerializationContext()
         ? PropagatedNexusSerializationContext.fromProto(
             request.getPropagatedNexusSerializationContext())

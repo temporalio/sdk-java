@@ -2,6 +2,11 @@ package io.temporal.internal.replay;
 
 import com.google.protobuf.Message;
 import com.google.protobuf.MessageOrBuilder;
+import io.temporal.api.command.v1.Command;
+import io.temporal.api.command.v1.RecordMarkerCommandAttributes;
+import io.temporal.api.command.v1.ScheduleActivityTaskCommandAttributes;
+import io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributes;
+import io.temporal.api.command.v1.StartChildWorkflowExecutionCommandAttributes;
 import io.temporal.api.common.v1.HeaderOrBuilder;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
@@ -11,8 +16,12 @@ import io.temporal.api.history.v1.MarkerRecordedEventAttributes;
 import io.temporal.api.history.v1.StartChildWorkflowExecutionInitiatedEventAttributes;
 import io.temporal.api.sdk.v1.EventGroupMarkerOrBuilder;
 import io.temporal.api.sdk.v1.UserMetadataOrBuilder;
+import io.temporal.api.update.v1.RejectionOrBuilder;
+import io.temporal.api.update.v1.RequestOrBuilder;
+import io.temporal.api.update.v1.ResponseOrBuilder;
 import io.temporal.api.workflowservice.v1.PollWorkflowTaskQueueResponse;
 import io.temporal.api.workflowservice.v1.PollWorkflowTaskQueueResponseOrBuilder;
+import io.temporal.api.workflowservice.v1.RespondWorkflowTaskCompletedRequest;
 import io.temporal.common.CancellationToken;
 import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.history.LocalActivityMarkerUtils;
@@ -23,18 +32,20 @@ import io.temporal.internal.payload.storage.StorageOperationMetrics;
 import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.worker.SingleWorkerOptions;
 import io.temporal.payload.codec.PayloadCodec;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CancellationException;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 /**
  * Retrieves the stored payloads of one workflow run's tasks and history pages, which are passed to
- * it in history order. A reference encoded with the payload codec is decoded with the serialization
- * context its event was written with, which the run's {@link WorkflowReferenceContexts} remembers
- * across tasks and history pages.
+ * it in history order, and encodes the references in the run's task completions. A reference is
+ * encoded and decoded with the payload codec under the serialization context its payload is written
+ * with, which the run's {@link WorkflowReferenceContexts} remembers across tasks and history pages.
  */
 public final class WorkflowRunStorage {
   // The SDK writes these local activity marker details without the payload codec and reads them
@@ -114,6 +125,24 @@ public final class WorkflowRunStorage {
         metrics);
   }
 
+  /**
+   * Encodes the references in {@code completion}, a completion of the run's latest task whose
+   * payloads have been stored, if reference encoding is on.
+   */
+  public void encodeReferences(RespondWorkflowTaskCompletedRequest.Builder completion) {
+    if (runner == null) {
+      return;
+    }
+    if (codec == null) {
+      // There is no codec to choose a context for.
+      ExternalStorageOperations.encodeReferences(runner, completion, null);
+      return;
+    }
+    // Payloads outside commands, such as query results, are in the workflow context.
+    ExternalStorageOperations.encodeReferences(
+        runner, completion, codec(contexts.workflowContext()), new CompletionCodecVisitor(runner));
+  }
+
   WorkflowReferenceContexts getContexts() {
     return contexts;
   }
@@ -135,19 +164,12 @@ public final class WorkflowRunStorage {
       if (message instanceof HistoryEvent.Builder) {
         return eventCodec((HistoryEvent.Builder) message);
       }
-      if (message instanceof UserMetadataOrBuilder && current instanceof EventCodec) {
-        return ((EventCodec) current).userMetadataCodec;
+      if (message instanceof RequestOrBuilder) {
+        // Seen in a task's messages or in its accepted event before the update's outcome is
+        // written.
+        contexts.recordUpdateRequest((RequestOrBuilder) message);
       }
-      if (message instanceof UserMetadataOrBuilder
-          || message instanceof EventGroupMarkerOrBuilder
-          || message instanceof io.temporal.api.update.v1.RequestOrBuilder) {
-        // Written in the workflow context, whatever other event or message carries them.
-        return codec(contexts.workflowContext());
-      }
-      if (message instanceof HeaderOrBuilder && current instanceof EventCodec) {
-        return ((EventCodec) current).headerCodec;
-      }
-      return current;
+      return nestedCodec(current, message);
     }
 
     private PayloadCodec eventCodec(HistoryEvent.Builder event) {
@@ -193,25 +215,157 @@ public final class WorkflowRunStorage {
           marker.putDetails(key, decoded.build());
         }
       }
-      Payloads type = marker.getDetailsMap().get(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY);
-      if (type == null) {
-        return null;
+      // The walk retrieves the marker in place later, once every context has been chosen.
+      return localActivityTypeName(runner, marker.getDetailsMap());
+    }
+  }
+
+  /** Chooses the codec for each message of a task completion as the encode walk enters it. */
+  private final class CompletionCodecVisitor implements MessageVisitor<PayloadCodec> {
+    private final ExternalStorageRunner runner;
+
+    CompletionCodecVisitor(ExternalStorageRunner runner) {
+      this.runner = runner;
+    }
+
+    @Override
+    public PayloadCodec onEnter(PayloadCodec current, MessageOrBuilder message) {
+      if (message instanceof Command.Builder) {
+        return commandCodec((Command.Builder) message);
       }
-      // The walk retrieves the marker in place later, once every context has been chosen, so this
-      // reads a retrieved copy.
-      return LocalActivityMarkerUtils.getActivityTypeName(
-          MarkerRecordedEventAttributes.newBuilder()
-              .putDetails(
-                  LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
-                  runner.retrieve(type, cancellationToken))
-              .build());
+      if (message instanceof RejectionOrBuilder) {
+        // Its request is in the workflow context, like every update request.
+        return codec(
+            contexts.updateRejectionContext(((RejectionOrBuilder) message).getRejectedRequest()));
+      }
+      if (message instanceof ResponseOrBuilder) {
+        return codec(
+            contexts.updateOutcomeContext(((ResponseOrBuilder) message).getMeta().getUpdateId()));
+      }
+      return nestedCodec(current, message);
+    }
+
+    @SuppressWarnings("deprecation") // The child workflow's namespace scopes its header.
+    private PayloadCodec commandCodec(Command.Builder command) {
+      // Keep this exhaustive so new command attributes require an explicit context decision.
+      switch (command.getAttributesCase()) {
+        case SCHEDULE_ACTIVITY_TASK_COMMAND_ATTRIBUTES:
+          ScheduleActivityTaskCommandAttributes activity =
+              command.getScheduleActivityTaskCommandAttributes();
+          return codec(
+              contexts.activityContext(
+                  activity.getActivityType().getName(), activity.getTaskQueue().getName()));
+        case START_CHILD_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+          StartChildWorkflowExecutionCommandAttributes child =
+              command.getStartChildWorkflowExecutionCommandAttributes();
+          PayloadCodec childCodec = codec(contexts.otherWorkflowContext(child.getWorkflowId()));
+          return new EventCodec(
+              childCodec,
+              codec(contexts.childHeaderContext(child.getNamespace(), child.getWorkflowId())),
+              childCodec);
+        case SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+          return codec(
+              contexts.otherWorkflowContext(
+                  command
+                      .getSignalExternalWorkflowExecutionCommandAttributes()
+                      .getExecution()
+                      .getWorkflowId()));
+        case COMPLETE_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+        case FAIL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+          return codec(contexts.resultContext());
+        case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
+          ScheduleNexusOperationCommandAttributes nexus =
+              command.getScheduleNexusOperationCommandAttributes();
+          PayloadCodec nexusCodec =
+              codec(
+                  new NexusSerializationContext(
+                      nexus.getEndpoint(), nexus.getService(), nexus.getOperation()));
+          return new EventCodec(nexusCodec, nexusCodec, nexusCodec);
+        case RECORD_MARKER_COMMAND_ATTRIBUTES:
+          if (LocalActivityMarkerUtils.MARKER_NAME.equals(
+              command.getRecordMarkerCommandAttributes().getMarkerName())) {
+            return localActivityCodec(command.getRecordMarkerCommandAttributesBuilder());
+          }
+          return codec(contexts.workflowContext());
+        case CONTINUE_AS_NEW_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+        case MODIFY_WORKFLOW_PROPERTIES_COMMAND_ATTRIBUTES:
+        case CANCEL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+        case UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_COMMAND_ATTRIBUTES:
+        case START_TIMER_COMMAND_ATTRIBUTES:
+        case CANCEL_TIMER_COMMAND_ATTRIBUTES:
+        case REQUEST_CANCEL_ACTIVITY_TASK_COMMAND_ATTRIBUTES:
+        case REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+        case REQUEST_CANCEL_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
+        case PROTOCOL_MESSAGE_COMMAND_ATTRIBUTES:
+        case ATTRIBUTES_NOT_SET:
+          return codec(contexts.workflowContext());
+      }
+      throw new IllegalStateException(
+          "Unhandled command attributes: " + command.getAttributesCase());
+    }
+
+    /**
+     * Encodes the references in the marker's SDK details in place with the workflow codec, which
+     * the walk then leaves alone, and returns the local activity's codec for the rest of the
+     * marker.
+     */
+    private PayloadCodec localActivityCodec(RecordMarkerCommandAttributes.Builder marker) {
+      // Read before the SDK details are encoded.
+      String activityType = localActivityTypeName(runner, marker.getDetailsMap());
+      PayloadCodec workflowCodec = codec(contexts.workflowContext());
+      for (String key : LOCAL_ACTIVITY_SDK_DETAILS) {
+        Payloads details = marker.getDetailsMap().get(key);
+        if (details == null) {
+          continue;
+        }
+        Payloads.Builder encoded = details.toBuilder();
+        ExternalStorageOperations.encodeReferences(runner, encoded, workflowCodec);
+        marker.putDetails(key, encoded.build());
+      }
+      return codec(contexts.localActivityContext(activityType));
     }
   }
 
   /**
-   * Decodes an event's payloads with {@code payloadCodec}, and marks the event so that {@link
-   * CodecVisitor} switches to {@code headerCodec} for its header and to {@code userMetadataCodec}
-   * for its user metadata.
+   * The codec for a message nested in a history event or a command, which is the codec of the event
+   * or command except for the messages written in a context of their own.
+   */
+  private PayloadCodec nestedCodec(PayloadCodec current, MessageOrBuilder message) {
+    if (message instanceof UserMetadataOrBuilder && current instanceof EventCodec) {
+      return ((EventCodec) current).userMetadataCodec;
+    }
+    if (message instanceof UserMetadataOrBuilder
+        || message instanceof EventGroupMarkerOrBuilder
+        || message instanceof RequestOrBuilder) {
+      // Written in the workflow context, whatever other event or message carries them.
+      return codec(contexts.workflowContext());
+    }
+    if (message instanceof HeaderOrBuilder && current instanceof EventCodec) {
+      return ((EventCodec) current).headerCodec;
+    }
+    return current;
+  }
+
+  /** The activity type that a local activity marker's details name, read from plain payloads. */
+  private @Nullable String localActivityTypeName(
+      ExternalStorageRunner runner, Map<String, Payloads> details) {
+    Payloads type = details.get(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY);
+    if (type == null) {
+      return null;
+    }
+    // The type may itself be stored, so this reads a retrieved copy.
+    return LocalActivityMarkerUtils.getActivityTypeName(
+        MarkerRecordedEventAttributes.newBuilder()
+            .putDetails(
+                LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
+                runner.retrieve(type, cancellationToken))
+            .build());
+  }
+
+  /**
+   * Codes an event's or a command's payloads with {@code payloadCodec}, and marks it so that the
+   * walk switches to {@code headerCodec} for its header and to {@code userMetadataCodec} for its
+   * user metadata.
    */
   private static final class EventCodec implements PayloadCodec {
     private final PayloadCodec payloadCodec;
