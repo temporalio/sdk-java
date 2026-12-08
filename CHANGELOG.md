@@ -19,6 +19,8 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+## [1.42.0] - 2026-12-08
+
 ### :boom: Breaking Changes
 - Removed `io.temporal:temporal-spring-ai` from the SDK BOM after publishing the relocation POM in 1.41.0 and 1.41.1.
   Declare `io.temporal:spring-ai` with an explicit version for
