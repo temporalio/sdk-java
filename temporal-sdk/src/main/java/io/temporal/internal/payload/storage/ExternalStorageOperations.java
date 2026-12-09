@@ -103,20 +103,5 @@ public final class ExternalStorageOperations {
     return runner.retrieve(decoded, cancellationToken, metrics);
   }
 
-  /**
-   * Decodes the references in {@code builder} that were encoded with the payload codec, leaving
-   * them plain for a later retrieve.
-   *
-   * @param codec the codec to decode the payloads of {@code builder} with, or null if there is none
-   * @return whether {@code builder} holds any reference
-   */
-  public static boolean decodeReferences(
-      Message.Builder builder,
-      @Nullable PayloadCodec codec,
-      CancellationToken<CancellationException> cancellationToken) {
-    return ExternalStorageRunner.getOrThrowIfCancelled(
-        ExternalStorageReferenceCodec.decode(builder, codec), cancellationToken);
-  }
-
   private ExternalStorageOperations() {}
 }

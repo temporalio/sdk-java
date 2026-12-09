@@ -4,7 +4,6 @@ import com.google.common.base.Throwables;
 import com.google.protobuf.Message;
 import com.google.protobuf.MessageOrBuilder;
 import io.temporal.api.command.v1.Command;
-import io.temporal.api.command.v1.RecordMarkerCommandAttributes;
 import io.temporal.api.command.v1.ScheduleActivityTaskCommandAttributes;
 import io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributes;
 import io.temporal.api.command.v1.StartChildWorkflowExecutionCommandAttributes;
@@ -36,7 +35,6 @@ import io.temporal.internal.worker.SingleWorkerOptions;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
@@ -50,15 +48,6 @@ import javax.annotation.Nullable;
  * with, which the run's {@link WorkflowReferenceContexts} remembers across tasks and history pages.
  */
 public final class WorkflowRunStorage {
-  // The SDK writes these local activity marker details without the payload codec and reads them
-  // before the activity type is known, so their references are in the workflow context.
-  private static final List<String> LOCAL_ACTIVITY_SDK_DETAILS =
-      Arrays.asList(
-          LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY,
-          LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
-          LocalActivityMarkerUtils.MARKER_TIME_KEY,
-          LocalActivityMarkerUtils.MARKER_METADATA_KEY);
-
   private final WorkflowReferenceContexts contexts;
   private final @Nullable ExternalStorageRunner runner;
   private final @Nullable PayloadCodec codec;
@@ -127,7 +116,7 @@ public final class WorkflowRunStorage {
         runner,
         message,
         codec(contexts.workflowContext()),
-        new CodecVisitor(runner),
+        new CodecVisitor(),
         cancellationToken,
         metrics);
   }
@@ -136,7 +125,6 @@ public final class WorkflowRunStorage {
    * Encodes the references in {@code completion}, a completion of the run's latest task whose
    * payloads have been stored, if reference encoding is on.
    *
-   * @throws ExternalStorageException if retrieving a local activity's stored type fails
    * @throws ReferenceCodecException if the payload codec fails on a reference
    */
   public void encodeReferences(RespondWorkflowTaskCompletedRequest.Builder completion) {
@@ -150,7 +138,7 @@ public final class WorkflowRunStorage {
     }
     // Payloads outside commands, such as query results, are in the workflow context.
     ExternalStorageOperations.encodeReferences(
-        runner, completion, codec(contexts.workflowContext()), new CompletionCodecVisitor(runner));
+        runner, completion, codec(contexts.workflowContext()), new CompletionCodecVisitor());
   }
 
   WorkflowReferenceContexts getContexts() {
@@ -163,12 +151,6 @@ public final class WorkflowRunStorage {
 
   /** Chooses the codec for each message of a task as the decode walk enters it. */
   private final class CodecVisitor implements MessageVisitor<PayloadCodec> {
-    private final ExternalStorageRunner runner;
-
-    CodecVisitor(ExternalStorageRunner runner) {
-      this.runner = runner;
-    }
-
     @Override
     public PayloadCodec onEnter(PayloadCodec current, MessageOrBuilder message) {
       if (message instanceof HistoryEvent.Builder) {
@@ -189,7 +171,7 @@ public final class WorkflowRunStorage {
               event.getMarkerRecordedEventAttributes().getMarkerName())) {
         return codec(
             contexts.localActivityContext(
-                localActivityType(event.getMarkerRecordedEventAttributesBuilder())));
+                localActivityType(event.getMarkerRecordedEventAttributes().getDetailsMap())));
       }
       // A child workflow's and a Nexus operation's summaries are written in the same context as
       // their input, unlike other events' user metadata.
@@ -208,36 +190,10 @@ public final class WorkflowRunStorage {
       }
       return codec(context);
     }
-
-    /**
-     * Decodes the references in the marker's SDK details in place, which the walk would otherwise
-     * decode with the local activity's codec, and returns the activity type they name.
-     */
-    private @Nullable String localActivityType(MarkerRecordedEventAttributes.Builder marker) {
-      PayloadCodec workflowCodec = codec(contexts.workflowContext());
-      for (String key : LOCAL_ACTIVITY_SDK_DETAILS) {
-        Payloads details = marker.getDetailsMap().get(key);
-        if (details == null) {
-          continue;
-        }
-        Payloads.Builder decoded = details.toBuilder();
-        if (ExternalStorageOperations.decodeReferences(decoded, workflowCodec, cancellationToken)) {
-          marker.putDetails(key, decoded.build());
-        }
-      }
-      // The walk retrieves the marker in place later, once every context has been chosen.
-      return localActivityTypeName(runner, marker.getDetailsMap());
-    }
   }
 
   /** Chooses the codec for each message of a task completion as the encode walk enters it. */
   private final class CompletionCodecVisitor implements MessageVisitor<PayloadCodec> {
-    private final ExternalStorageRunner runner;
-
-    CompletionCodecVisitor(ExternalStorageRunner runner) {
-      this.runner = runner;
-    }
-
     @Override
     public PayloadCodec onEnter(PayloadCodec current, MessageOrBuilder message) {
       if (message instanceof Command.Builder) {
@@ -294,7 +250,9 @@ public final class WorkflowRunStorage {
         case RECORD_MARKER_COMMAND_ATTRIBUTES:
           if (LocalActivityMarkerUtils.MARKER_NAME.equals(
               command.getRecordMarkerCommandAttributes().getMarkerName())) {
-            return localActivityCodec(command.getRecordMarkerCommandAttributesBuilder());
+            return codec(
+                contexts.localActivityContext(
+                    localActivityType(command.getRecordMarkerCommandAttributes().getDetailsMap())));
           }
           return codec(contexts.workflowContext());
         case CONTINUE_AS_NEW_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
@@ -312,27 +270,6 @@ public final class WorkflowRunStorage {
       }
       throw new IllegalStateException(
           "Unhandled command attributes: " + command.getAttributesCase());
-    }
-
-    /**
-     * Encodes the references in the marker's SDK details in place with the workflow codec, which
-     * the walk then leaves alone, and returns the local activity's codec for the rest of the
-     * marker.
-     */
-    private PayloadCodec localActivityCodec(RecordMarkerCommandAttributes.Builder marker) {
-      // Read before the SDK details are encoded.
-      String activityType = localActivityTypeName(runner, marker.getDetailsMap());
-      PayloadCodec workflowCodec = codec(contexts.workflowContext());
-      for (String key : LOCAL_ACTIVITY_SDK_DETAILS) {
-        Payloads details = marker.getDetailsMap().get(key);
-        if (details == null) {
-          continue;
-        }
-        Payloads.Builder encoded = details.toBuilder();
-        ExternalStorageOperations.encodeReferences(runner, encoded, workflowCodec);
-        marker.putDetails(key, encoded.build());
-      }
-      return codec(contexts.localActivityContext(activityType));
     }
   }
 
@@ -356,25 +293,17 @@ public final class WorkflowRunStorage {
     return current;
   }
 
-  /** The activity type that a local activity marker's details name, read from plain payloads. */
-  private @Nullable String localActivityTypeName(
-      ExternalStorageRunner runner, Map<String, Payloads> details) {
+  /** The activity type that a local activity marker's details name. */
+  private static @Nullable String localActivityType(Map<String, Payloads> details) {
     Payloads type = details.get(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY);
-    if (type == null) {
+    if (type == null || ExternalStorageRunner.containsReference(type)) {
+      // Only workers that never encoded references stored the type, so the marker's references are
+      // plain and need no context.
       return null;
-    }
-    // The type may itself be stored, so this reads a retrieved copy.
-    Payloads retrieved;
-    try {
-      retrieved = runner.retrieve(type, cancellationToken);
-    } catch (CancellationException | ExternalStorageException e) {
-      throw e;
-    } catch (RuntimeException e) {
-      throw new ExternalStorageException("External storage retrieve failed", e);
     }
     return LocalActivityMarkerUtils.getActivityTypeName(
         MarkerRecordedEventAttributes.newBuilder()
-            .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY, retrieved)
+            .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY, type)
             .build());
   }
 

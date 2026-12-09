@@ -14,8 +14,11 @@ import io.temporal.activity.ActivityMethod;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.activity.LocalActivityOptions;
 import io.temporal.api.common.v1.Payload;
+import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.history.v1.History;
+import io.temporal.api.history.v1.HistoryEvent;
+import io.temporal.api.history.v1.MarkerRecordedEventAttributes;
 import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryRequest;
 import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryResponse;
 import io.temporal.client.WorkflowClient;
@@ -25,6 +28,7 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.common.converter.CodecDataConverter;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
+import io.temporal.internal.history.LocalActivityMarkerUtils;
 import io.temporal.internal.payload.storage.ContextKeyedCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.storage.ExternalStorage;
@@ -137,10 +141,45 @@ public class WorkflowWorkerEncodedReferencesTest {
                     + testWorkflowRule.getNexusEndpoint().getSpec().getName()
                     + "/TestNexusService1/operation")),
         encodedContexts(history));
+    List<Payload> sdkDetails = localActivitySdkDetails(history);
     assertEquals(
-        "every payload in the history should be a reference encoded with the codec",
-        Collections.emptyList(),
-        unencodedPayloads(history));
+        "every payload in the history but the local activity marker's SDK details should be a"
+            + " reference encoded with the codec",
+        new HashSet<>(sdkDetails),
+        new HashSet<>(unencodedPayloads(history)));
+    MarkerRecordedEventAttributes marker = localActivityMarker(history);
+    assertEquals(
+        "the marker's SDK details should be readable as written",
+        "Echo",
+        LocalActivityMarkerUtils.getActivityTypeName(marker));
+    assertEquals(4, sdkDetails.size());
+  }
+
+  private static MarkerRecordedEventAttributes localActivityMarker(History history) {
+    for (HistoryEvent event : history.getEventsList()) {
+      if (event.hasMarkerRecordedEventAttributes()
+          && LocalActivityMarkerUtils.MARKER_NAME.equals(
+              event.getMarkerRecordedEventAttributes().getMarkerName())) {
+        return event.getMarkerRecordedEventAttributes();
+      }
+    }
+    throw new AssertionError("the history should hold a local activity marker");
+  }
+
+  private static List<Payload> localActivitySdkDetails(History history) {
+    Map<String, Payloads> details = localActivityMarker(history).getDetailsMap();
+    List<Payload> payloads = new ArrayList<>();
+    for (String key :
+        Arrays.asList(
+            LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY,
+            LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
+            LocalActivityMarkerUtils.MARKER_TIME_KEY,
+            LocalActivityMarkerUtils.MARKER_METADATA_KEY)) {
+      if (details.containsKey(key)) {
+        payloads.addAll(details.get(key).getPayloadsList());
+      }
+    }
+    return payloads;
   }
 
   private String activityContext(String workflowId, boolean local) {

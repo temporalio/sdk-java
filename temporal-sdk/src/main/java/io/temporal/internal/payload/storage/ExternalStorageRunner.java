@@ -3,6 +3,7 @@ package io.temporal.internal.payload.storage;
 import com.google.common.base.Throwables;
 import com.google.protobuf.Message;
 import io.temporal.api.common.v1.Payload;
+import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.sdk.v1.ExternalStorageReference;
 import io.temporal.common.CancellationToken;
 import io.temporal.internal.payload.visitor.MessageVisitor;
@@ -115,6 +116,16 @@ public final class ExternalStorageRunner {
       CancellationToken<CancellationException> cancellationToken,
       @Nullable StorageOperationMetrics metrics) {
     return PayloadVisitors.visit(message, retrieveOptions(cancellationToken, metrics));
+  }
+
+  /** True if {@code payloads} contains any reference payload, encoded or not. */
+  public static boolean containsReference(Payloads payloads) {
+    for (Payload payload : payloads.getPayloadsList()) {
+      if (ExternalStorageReferences.isAnyReference(payload)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

@@ -6,7 +6,6 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
-import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.Any;
 import com.google.protobuf.Descriptors;
@@ -56,7 +55,6 @@ import io.temporal.common.converter.CodecDataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.internal.history.LocalActivityMarkerUtils;
 import io.temporal.internal.payload.storage.ContextKeyedCodec;
-import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.TestStorageDriver;
@@ -67,7 +65,10 @@ import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import org.junit.Test;
 
 /**
@@ -86,6 +87,9 @@ public class WorkflowRunStorageTest {
   private static final ActivitySerializationContext ACTIVITY =
       new ActivitySerializationContext(
           NAMESPACE, WORKFLOW_ID, WORKFLOW_TYPE, "Act", "activity-tq", false);
+  private static final ActivitySerializationContext LOCAL_ACTIVITY =
+      new ActivitySerializationContext(
+          NAMESPACE, WORKFLOW_ID, WORKFLOW_TYPE, "LocalAct", TASK_QUEUE, true);
   private static final NexusSerializationContext NEXUS =
       new NexusSerializationContext("endpoint", "svc", "op");
 
@@ -142,40 +146,17 @@ public class WorkflowRunStorageTest {
   }
 
   @Test
-  public void aLocalActivityMarkerDecodesItsSdkDetailsAndItsResultInTheirOwnContexts() {
-    ActivitySerializationContext localActivity =
-        new ActivitySerializationContext(
-            NAMESPACE, WORKFLOW_ID, WORKFLOW_TYPE, "LocalAct", TASK_QUEUE, true);
+  public void aLocalActivityMarkersResultDecodesInTheLocalActivitysContext() {
     MarkerRecordedEventAttributes.Builder marker =
         MarkerRecordedEventAttributes.newBuilder()
             .setMarkerName(LocalActivityMarkerUtils.MARKER_NAME)
             .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY, payloads("LocalAct"))
             .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY, payloads("1"))
-            .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_RESULT_KEY, payloads("result"));
-    for (String key :
-        new String[] {
-          LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
-          LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY
-        }) {
-      marker.putDetails(key, stored(marker.getDetailsMap().get(key).toBuilder(), WORKFLOW).build());
-    }
-    marker.putDetails(
-        LocalActivityMarkerUtils.MARKER_ACTIVITY_RESULT_KEY,
-        stored(
-                marker
-                    .getDetailsMap()
-                    .get(LocalActivityMarkerUtils.MARKER_ACTIVITY_RESULT_KEY)
-                    .toBuilder(),
-                localActivity)
-            .build());
-    HistoryEvent event =
-        HistoryEvent.newBuilder()
-            .setEventId(5)
-            .setEventType(EventType.EVENT_TYPE_MARKER_RECORDED)
-            .setMarkerRecordedEventAttributes(marker)
-            .build();
+            .putDetails(
+                LocalActivityMarkerUtils.MARKER_ACTIVITY_RESULT_KEY,
+                stored(payloads("result").toBuilder(), LOCAL_ACTIVITY).build());
 
-    PollWorkflowTaskQueueResponse.Builder task = task(started(), event);
+    PollWorkflowTaskQueueResponse.Builder task = task(started(), localActivityMarker(marker));
     storage().retrieveTask(task, null);
 
     MarkerRecordedEventAttributes retrieved =
@@ -183,6 +164,41 @@ public class WorkflowRunStorageTest {
     assertEquals("LocalAct", LocalActivityMarkerUtils.getActivityTypeName(retrieved));
     assertEquals("1", LocalActivityMarkerUtils.getActivityId(retrieved));
     assertEquals(payloads("result"), LocalActivityMarkerUtils.getResult(retrieved));
+  }
+
+  @Test
+  public void aLocalActivityMarkerWhoseSdkDetailsWereStoredIsRetrieved() {
+    // Workers that stored a marker's SDK details never encoded references.
+    ExternalStorageRunner plainWriter =
+        ExternalStorageRunner.create(
+            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
+            NAMESPACE);
+    MarkerRecordedEventAttributes.Builder marker =
+        MarkerRecordedEventAttributes.newBuilder()
+            .setMarkerName(LocalActivityMarkerUtils.MARKER_NAME);
+    for (String[] detail :
+        new String[][] {
+          {LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY, "LocalAct"},
+          {LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY, "1"},
+          {LocalActivityMarkerUtils.MARKER_ACTIVITY_RESULT_KEY, "result"}
+        }) {
+      Payloads.Builder details = payloads(detail[1]).toBuilder();
+      plainWriter.store(details, null, null, CancellationToken.none());
+      marker.putDetails(detail[0], details.build());
+    }
+
+    PollWorkflowTaskQueueResponse.Builder task = task(started(), localActivityMarker(marker));
+    storage().retrieveTask(task, null);
+
+    MarkerRecordedEventAttributes retrieved =
+        task.getHistory().getEvents(1).getMarkerRecordedEventAttributes();
+    assertEquals("LocalAct", LocalActivityMarkerUtils.getActivityTypeName(retrieved));
+    assertEquals("1", LocalActivityMarkerUtils.getActivityId(retrieved));
+    assertEquals(payloads("result"), LocalActivityMarkerUtils.getResult(retrieved));
+    assertEquals(
+        "each stored payload, the workflow's input and the marker's three, is retrieved once",
+        4,
+        driver.retrievedKeys.size());
   }
 
   @Test
@@ -469,7 +485,7 @@ public class WorkflowRunStorageTest {
   }
 
   @Test
-  public void aLocalActivityMarkerIsEncodedSoThatItDecodesAgain() {
+  public void aLocalActivityMarkersSdkDetailsStayInlineAndItsPayloadsAreEncodedInItsContext() {
     WorkflowRunStorage storage = storage();
     storage.retrieveTask(task(started()), null);
     RecordMarkerCommandAttributes marker =
@@ -477,6 +493,9 @@ public class WorkflowRunStorageTest {
             .setMarkerName(LocalActivityMarkerUtils.MARKER_NAME)
             .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY, payloads("LocalAct"))
             .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY, payloads("1"))
+            .putDetails(LocalActivityMarkerUtils.MARKER_TIME_KEY, payloads("1000"))
+            .putDetails(LocalActivityMarkerUtils.MARKER_METADATA_KEY, payloads("meta"))
+            .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_INPUT_KEY, payloads("input"))
             .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_RESULT_KEY, payloads("result"))
             .build();
 
@@ -488,31 +507,38 @@ public class WorkflowRunStorageTest {
             .getCommands(0)
             .getRecordMarkerCommandAttributes();
 
+    List<String> stored = new ArrayList<>(driver.storedData);
+    Collections.sort(stored);
+    assertEquals(
+        "only the workflow's input and the marker's input and result should be stored",
+        Arrays.asList(data("input"), data("result"), data("start")),
+        stored);
+    for (String key :
+        new String[] {
+          LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
+          LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY,
+          LocalActivityMarkerUtils.MARKER_TIME_KEY,
+          LocalActivityMarkerUtils.MARKER_METADATA_KEY
+        }) {
+      assertEquals(key, marker.getDetailsOrThrow(key), encoded.getDetailsOrThrow(key));
+    }
     assertEncodedIn(
-        WORKFLOW,
+        LOCAL_ACTIVITY,
         encoded
-            .getDetailsOrThrow(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY)
+            .getDetailsOrThrow(LocalActivityMarkerUtils.MARKER_ACTIVITY_INPUT_KEY)
             .getPayloads(0));
     assertEncodedIn(
-        WORKFLOW,
-        encoded.getDetailsOrThrow(LocalActivityMarkerUtils.MARKER_ACTIVITY_ID_KEY).getPayloads(0));
-    assertEncodedIn(
-        new ActivitySerializationContext(
-            NAMESPACE, WORKFLOW_ID, WORKFLOW_TYPE, "LocalAct", TASK_QUEUE, true),
+        LOCAL_ACTIVITY,
         encoded
             .getDetailsOrThrow(LocalActivityMarkerUtils.MARKER_ACTIVITY_RESULT_KEY)
             .getPayloads(0));
     PollWorkflowTaskQueueResponse.Builder replayed =
         task(
             started(),
-            HistoryEvent.newBuilder()
-                .setEventId(5)
-                .setEventType(EventType.EVENT_TYPE_MARKER_RECORDED)
-                .setMarkerRecordedEventAttributes(
-                    MarkerRecordedEventAttributes.newBuilder()
-                        .setMarkerName(encoded.getMarkerName())
-                        .putAllDetails(encoded.getDetailsMap()))
-                .build());
+            localActivityMarker(
+                MarkerRecordedEventAttributes.newBuilder()
+                    .setMarkerName(encoded.getMarkerName())
+                    .putAllDetails(encoded.getDetailsMap())));
     storage().retrieveTask(replayed, null);
     assertEquals(
         marker.getDetailsMap(),
@@ -639,32 +665,6 @@ public class WorkflowRunStorageTest {
     assertNull(ContextKeyedCodec.encodedContext(result));
   }
 
-  @Test
-  public void aDriverFailingOnALocalActivityTypeFailsTheEncodeAsAStorageFailure() {
-    WorkflowRunStorage storage = storage();
-    storage.retrieveTask(task(started()), null);
-    RespondWorkflowTaskCompletedRequest.Builder completion =
-        RespondWorkflowTaskCompletedRequest.newBuilder()
-            .addCommands(
-                Command.newBuilder()
-                    .setRecordMarkerCommandAttributes(
-                        RecordMarkerCommandAttributes.newBuilder()
-                            .setMarkerName(LocalActivityMarkerUtils.MARKER_NAME)
-                            .putDetails(
-                                LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
-                                payloads("LocalAct"))));
-    options.getExternalStorageRunner().store(completion, null, null, CancellationToken.none());
-    driver.failRetrieves(1);
-
-    ExternalStorageException e =
-        assertThrows(ExternalStorageException.class, () -> storage.encodeReferences(completion));
-
-    assertEquals(1, driver.injectedFailures.get());
-    assertTrue(
-        "the driver's error must be the cause, got: " + e.getCause(),
-        e.getCause().getMessage().contains("storage unavailable"));
-  }
-
   private WorkflowRunStorage storage() {
     return new WorkflowRunStorage(NAMESPACE, task(), options);
   }
@@ -686,7 +686,12 @@ public class WorkflowRunStorageTest {
   /** Stores the payloads of {@code completion} and encodes their references, as the worker does. */
   private RespondWorkflowTaskCompletedRequest encoded(
       WorkflowRunStorage storage, RespondWorkflowTaskCompletedRequest.Builder completion) {
-    options.getExternalStorageRunner().store(completion, null, null, CancellationToken.none());
+    LocalActivityMarkerUtils.storeWithoutSdkDetails(
+        completion,
+        () ->
+            options
+                .getExternalStorageRunner()
+                .store(completion, null, null, CancellationToken.none()));
     storage.encodeReferences(completion);
     return completion.build();
   }
@@ -746,6 +751,14 @@ public class WorkflowRunStorageTest {
         .build();
   }
 
+  private static HistoryEvent localActivityMarker(MarkerRecordedEventAttributes.Builder marker) {
+    return HistoryEvent.newBuilder()
+        .setEventId(5)
+        .setEventType(EventType.EVENT_TYPE_MARKER_RECORDED)
+        .setMarkerRecordedEventAttributes(marker)
+        .build();
+  }
+
   private static PollWorkflowTaskQueueResponse.Builder task(HistoryEvent... events) {
     History.Builder history = History.newBuilder();
     for (HistoryEvent event : events) {
@@ -793,6 +806,10 @@ public class WorkflowRunStorageTest {
 
   private static Payload payload(String value) {
     return DefaultDataConverter.STANDARD_INSTANCE.toPayload(value).get();
+  }
+
+  private static String data(String value) {
+    return payload(value).getData().toStringUtf8();
   }
 
   private static Payloads payloads(String value) {

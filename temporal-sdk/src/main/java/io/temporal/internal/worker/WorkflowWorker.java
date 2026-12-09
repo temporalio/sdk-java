@@ -24,6 +24,7 @@ import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.common.FailureUtils;
 import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.env.EnvironmentVariableUtils;
+import io.temporal.internal.history.LocalActivityMarkerUtils;
 import io.temporal.internal.logging.LoggerTag;
 import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
@@ -1131,11 +1132,14 @@ final class WorkflowWorker implements SuspendableWorker {
 
       MessageVisitor<StorageDriverTargetInfo> storageTargetVisitor =
           (current, message) -> deriveStorageTarget(namespace, current, message, completionTarget);
-      storeOutboundPayloads(
+      LocalActivityMarkerUtils.storeWithoutSdkDetails(
           taskCompleted,
-          workflowStorageTarget(workflowExecution, workflowType),
-          storageTargetVisitor,
-          uploadMetrics);
+          () ->
+              storeOutboundPayloads(
+                  taskCompleted,
+                  workflowStorageTarget(workflowExecution, workflowType),
+                  storageTargetVisitor,
+                  uploadMetrics));
       if (storage != null) {
         storage.encodeReferences(taskCompleted);
       } else {
