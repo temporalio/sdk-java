@@ -2,6 +2,7 @@ package io.temporal.internal.payload.storage;
 
 import com.google.common.base.Throwables;
 import com.google.protobuf.Message;
+import com.uber.m3.tally.Scope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.sdk.v1.ExternalStorageReference;
 import io.temporal.common.CancellationToken;
@@ -9,6 +10,7 @@ import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.payload.visitor.PayloadVisitorOptions;
 import io.temporal.internal.payload.visitor.PayloadVisitors;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import java.util.concurrent.CancellationException;
@@ -33,11 +35,16 @@ public final class ExternalStorageRunner {
 
   /**
    * @param namespace namespace of the client or worker that will use this runner, exposed to
-   *     drivers and selectors on store.
+   *     drivers and selectors on store and included in every payload cache key.
+   * @param payloadCache cache for stored and retrieved payloads, or {@link PayloadCache#disabled()}
+   *     to turn caching off.
+   * @param metricsScope scope that records the payload cache metrics.
    */
-  public static ExternalStorageRunner create(ExternalStorage options, String namespace) {
+  public static ExternalStorageRunner create(
+      ExternalStorage options, String namespace, PayloadCache payloadCache, Scope metricsScope) {
     return new ExternalStorageRunner(
-        ExternalStoragePayloadTransformer.fromOptions(options, namespace),
+        ExternalStoragePayloadTransformer.fromOptions(
+            options, namespace, payloadCache, metricsScope),
         options.getMaxConcurrentPayloadVisits(),
         options.isEncodeReferences());
   }

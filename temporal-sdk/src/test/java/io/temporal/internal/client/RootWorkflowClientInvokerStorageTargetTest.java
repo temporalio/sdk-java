@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.workflowservice.v1.QueryWorkflowRequest;
@@ -34,6 +35,7 @@ import io.temporal.common.interceptors.WorkflowClientCallsInterceptor.WorkflowSt
 import io.temporal.internal.client.external.GenericWorkflowClient;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
@@ -345,7 +347,11 @@ public class RootWorkflowClientInvokerStorageTargetTest {
         options.getContextPropagators(),
         options.getDataConverter(),
         new WorkerFactoryRegistry(),
-        ExternalStorageRunner.create(storage.setPayloadSizeThreshold(0).build(), NAMESPACE));
+        ExternalStorageRunner.create(
+            storage.setPayloadSizeThreshold(0).build(),
+            NAMESPACE,
+            PayloadCache.disabled(),
+            new NoopScope()));
   }
 
   private static final class CapturingDriver implements StorageDriver {

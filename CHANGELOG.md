@@ -74,6 +74,9 @@ to docs, or any other relevant information.
   Uploads skip objects that already exist and never overwrite them, buckets can be chosen per
   payload, and downloads are verified against their SHA-256 hash. The Google client adapter runs
   calls on its own thread pool or on an application-supplied executor.
+- **Experimental**: Opt-in payload caching is now available. External Storage is the only feature
+  currently using it. To enable it, call `setPayloadCache` on your client options with a cache (e.g.
+  `InMemoryPayloadCache`) or `PayloadCache.disabled()` to disable caching.
 
 ### Changed
 - Upgraded gRPC Java from 1.76.0 to 1.86.0. The bundled BoringSSL provider prefers the

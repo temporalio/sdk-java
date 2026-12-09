@@ -39,6 +39,7 @@ import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverClaim;
@@ -812,7 +813,10 @@ public class HeartbeatContextImplTest {
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold);
     ExternalStorageRunner runner =
         ExternalStorageRunner.create(
-            (encodeReferences ? encodingReferences(storage) : storage).build(), "default");
+            (encodeReferences ? encodingReferences(storage) : storage).build(),
+            "default",
+            PayloadCache.disabled(),
+            new NoopScope());
     return new HeartbeatContextImpl(
         service,
         "test-namespace",

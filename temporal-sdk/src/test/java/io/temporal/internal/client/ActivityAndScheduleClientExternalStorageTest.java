@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.common.v1.WorkflowType;
@@ -44,6 +45,7 @@ import io.temporal.internal.client.external.GenericWorkflowClient;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverClaim;
@@ -97,7 +99,8 @@ public class ActivityAndScheduleClientExternalStorageTest {
             NAMESPACE,
             "identity",
             CONVERTER,
-            ExternalStorageRunner.create(storage(driver), NAMESPACE))
+            ExternalStorageRunner.create(
+                storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope()))
         .startActivity(
             new StartActivityInput(
                 "MyActivityType",
@@ -129,7 +132,10 @@ public class ActivityAndScheduleClientExternalStorageTest {
     ArgumentCaptor<CreateScheduleRequest> sent =
         ArgumentCaptor.forClass(CreateScheduleRequest.class);
 
-    scheduleInvoker(rpc, ExternalStorageRunner.create(storage(driver), NAMESPACE))
+    scheduleInvoker(
+            rpc,
+            ExternalStorageRunner.create(
+                storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope()))
         .createSchedule(
             new CreateScheduleInput(
                 "sched-1",
@@ -170,7 +176,9 @@ public class ActivityAndScheduleClientExternalStorageTest {
   @Test
   public void scheduleDescribeResolvesReferencesWhenStorageIsConfigured() {
     InMemoryDriver driver = new InMemoryDriver();
-    ExternalStorageRunner runner = ExternalStorageRunner.create(storage(driver), NAMESPACE);
+    ExternalStorageRunner runner =
+        ExternalStorageRunner.create(
+            storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     GenericWorkflowClient rpc = mock(GenericWorkflowClient.class);
     when(rpc.describeSchedule(any())).thenReturn(describeResponseWithReferences(runner));
 
@@ -188,7 +196,8 @@ public class ActivityAndScheduleClientExternalStorageTest {
   @Test
   public void scheduleDescribeRejectsReferencesWhenStorageIsNotConfigured() {
     ExternalStorageRunner runner =
-        ExternalStorageRunner.create(storage(new InMemoryDriver()), NAMESPACE);
+        ExternalStorageRunner.create(
+            storage(new InMemoryDriver()), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     GenericWorkflowClient rpc = mock(GenericWorkflowClient.class);
     when(rpc.describeSchedule(any())).thenReturn(describeResponseWithReferences(runner));
 
@@ -209,7 +218,9 @@ public class ActivityAndScheduleClientExternalStorageTest {
   @Test
   public void scheduleUpdateSendsUnchangedPayloadsBackWithoutStoringThemAgain() {
     InMemoryDriver driver = new InMemoryDriver();
-    ExternalStorageRunner runner = ExternalStorageRunner.create(storage(driver), NAMESPACE);
+    ExternalStorageRunner runner =
+        ExternalStorageRunner.create(
+            storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     Payloads stored = storedActionPayloads(runner);
 
     NewWorkflowExecutionInfo sent =
@@ -226,7 +237,9 @@ public class ActivityAndScheduleClientExternalStorageTest {
   @Test
   public void scheduleUpdateStoresOnlyThePayloadsThatChanged() {
     InMemoryDriver driver = new InMemoryDriver();
-    ExternalStorageRunner runner = ExternalStorageRunner.create(storage(driver), NAMESPACE);
+    ExternalStorageRunner runner =
+        ExternalStorageRunner.create(
+            storage(driver), NAMESPACE, PayloadCache.disabled(), new NoopScope());
     Payloads stored = storedActionPayloads(runner);
 
     NewWorkflowExecutionInfo sent =
