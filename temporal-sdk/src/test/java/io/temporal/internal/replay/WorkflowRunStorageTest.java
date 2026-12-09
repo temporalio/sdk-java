@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.Any;
 import com.google.protobuf.Descriptors;
@@ -55,6 +56,7 @@ import io.temporal.common.converter.CodecDataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.internal.history.LocalActivityMarkerUtils;
 import io.temporal.internal.payload.storage.ContextKeyedCodec;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.TestStorageDriver;
@@ -635,6 +637,32 @@ public class WorkflowRunStorageTest {
             .getPayloads(0);
     assertNotEquals(payload("result"), result);
     assertNull(ContextKeyedCodec.encodedContext(result));
+  }
+
+  @Test
+  public void aDriverFailingOnALocalActivityTypeFailsTheEncodeAsAStorageFailure() {
+    WorkflowRunStorage storage = storage();
+    storage.retrieveTask(task(started()), null);
+    RespondWorkflowTaskCompletedRequest.Builder completion =
+        RespondWorkflowTaskCompletedRequest.newBuilder()
+            .addCommands(
+                Command.newBuilder()
+                    .setRecordMarkerCommandAttributes(
+                        RecordMarkerCommandAttributes.newBuilder()
+                            .setMarkerName(LocalActivityMarkerUtils.MARKER_NAME)
+                            .putDetails(
+                                LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
+                                payloads("LocalAct"))));
+    options.getExternalStorageRunner().store(completion, null, null, CancellationToken.none());
+    driver.failRetrieves(1);
+
+    ExternalStorageException e =
+        assertThrows(ExternalStorageException.class, () -> storage.encodeReferences(completion));
+
+    assertEquals(1, driver.injectedFailures.get());
+    assertTrue(
+        "the driver's error must be the cause, got: " + e.getCause(),
+        e.getCause().getMessage().contains("storage unavailable"));
   }
 
   private WorkflowRunStorage storage() {

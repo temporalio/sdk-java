@@ -1,5 +1,6 @@
 package io.temporal.internal.worker;
 
+import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -33,8 +34,13 @@ import io.temporal.api.workflowservice.v1.RespondActivityTaskFailedResponse;
 import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
 import io.temporal.client.ActivityWorkerShutdownException;
 import io.temporal.common.CancellationToken;
+import io.temporal.common.converter.CodecDataConverter;
+import io.temporal.common.converter.DataConverter;
+import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.common.reporter.TestStatsReporter;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ReferenceFailingCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.serviceclient.MetricsTag;
@@ -43,6 +49,7 @@ import io.temporal.worker.MetricsType;
 import io.temporal.worker.tuning.FixedSizeSlotSupplier;
 import io.temporal.worker.tuning.PollerBehaviorSimpleMaximum;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,6 +57,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import javax.annotation.Nullable;
 import org.junit.Test;
 import org.mockito.stubbing.Answer;
 
@@ -61,6 +69,16 @@ public class ActivityWorkerExternalStorageCauseTest {
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
           "default");
+  private final ReferenceFailingCodec codec = new ReferenceFailingCodec();
+  private final ExternalStorageRunner encodingStorage =
+      ExternalStorageRunner.create(
+          encodingReferences(
+                  ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
+              .build(),
+          "default");
+  private final DataConverter codecConverter =
+      new CodecDataConverter(
+          DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));
 
   @Test
   public void aFailedResultStoreIsReportedAsAStorageFailure() throws Exception {
@@ -145,6 +163,48 @@ public class ActivityWorkerExternalStorageCauseTest {
     RespondActivityTaskFailedRequest sent = running.start().awaitFailure();
 
     assertStorageFailure(sent);
+  }
+
+  @Test
+  public void aCodecFailingOnTheResultReferenceIsReportedAsACodecFailure() throws Exception {
+    codec.failEncodes(1);
+
+    RespondActivityTaskFailedRequest sent =
+        new RunningWorker(activityTask(), encodingStorage, codecConverter).start().awaitFailure();
+
+    assertCodecFailure(sent);
+  }
+
+  @Test
+  public void aCodecFailingOnAnInputReferenceIsReportedAsACodecFailure() throws Exception {
+    PollActivityTaskQueueResponse.Builder task = activityTaskWithStoredInput().toBuilder();
+    ExternalStorageOperations.encodeReferences(encodingStorage, task, codec);
+    codec.failDecodes(1);
+    RunningWorker running = new RunningWorker(task.build(), encodingStorage, codecConverter);
+
+    RespondActivityTaskFailedRequest sent = running.start().awaitFailure();
+
+    verify(running.handler, never()).handle(any(), any(), anyBoolean());
+    assertCodecFailure(sent);
+  }
+
+  /** The task fails as it does when the codec fails on the activity's own result. */
+  private void assertCodecFailure(RespondActivityTaskFailedRequest sent)
+      throws InterruptedException {
+    assertEquals(ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED, sent.getCause());
+    Failure failure = sent.getFailure();
+    assertEquals(ReferenceFailingCodec.MESSAGE, failure.getMessage());
+    assertEquals(
+        IllegalStateException.class.getName(), failure.getApplicationFailureInfo().getType());
+    awaitCounter(
+        MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
+        new ImmutableMap.Builder<String, String>()
+            .putAll(failureTags(MetricsTag.TASK_FAILURE_VALUE_ACTIVITY_ERROR))
+            .put(MetricsTag.EXCEPTION, IllegalStateException.class.getSimpleName())
+            .build());
+    reporter.assertNoMetric(
+        MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
+        failureTags(MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR));
   }
 
   private void assertStorageFailure(RespondActivityTaskFailedRequest sent)
@@ -265,6 +325,13 @@ public class ActivityWorkerExternalStorageCauseTest {
     }
 
     RunningWorker(PollActivityTaskQueueResponse task, ExternalStorageRunner storageRunner) {
+      this(task, storageRunner, null);
+    }
+
+    RunningWorker(
+        PollActivityTaskQueueResponse task,
+        ExternalStorageRunner storageRunner,
+        @Nullable DataConverter dataConverter) {
       WorkflowServiceStubs service = mock(WorkflowServiceStubs.class);
       when(service.getServerCapabilities())
           .thenReturn(() -> GetSystemInfoResponse.Capabilities.getDefaultInstance());
@@ -333,6 +400,7 @@ public class ActivityWorkerExternalStorageCauseTest {
                           .setPollerBehavior(new PollerBehaviorSimpleMaximum(1))
                           .build())
                   .setMetricsScope(metricsScope)
+                  .setDataConverter(dataConverter)
                   .setExternalStorageRunner(storageRunner)
                   .build(),
               handler,

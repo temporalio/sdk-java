@@ -1,5 +1,6 @@
 package io.temporal.internal.worker;
 
+import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -42,6 +43,9 @@ import io.temporal.api.workflowservice.v1.RespondNexusTaskFailedRequest;
 import io.temporal.api.workflowservice.v1.ShutdownWorkerRequest;
 import io.temporal.api.workflowservice.v1.ShutdownWorkerResponse;
 import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
+import io.temporal.common.CancellationToken;
+import io.temporal.common.converter.CodecDataConverter;
+import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.common.reporter.TestStatsReporter;
 import io.temporal.internal.payload.limits.LimitClass;
@@ -49,7 +53,10 @@ import io.temporal.internal.payload.limits.LimitSeverity;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ReferenceFailingCodec;
+import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
@@ -240,6 +247,99 @@ public class NexusWorkerTest {
         execFailedTags(MetricsTag.TASK_FAILURE_VALUE_HANDLER_ERROR_INTERNAL));
   }
 
+  @Test
+  public void aCodecFailingOnTheReplyReferenceIsReportedAsAnInternalHandlerError()
+      throws Exception {
+    ReferenceFailingCodec codec = new ReferenceFailingCodec();
+    TestStorageDriver driver = TestStorageDriver.create();
+    codec.failEncodes(1);
+    Fixture fixture =
+        new Fixture(
+            encodingStorage(driver),
+            codecConverter(codec),
+            null,
+            metricsScope,
+            syncSuccess(),
+            new NamespaceCapabilities());
+
+    RespondNexusTaskFailedRequest sent = runToFailure(fixture);
+
+    verify(fixture.blockingStub, never()).respondNexusTaskCompleted(any());
+    assertEquals("the result must have been stored", 1, driver.stores.get());
+    assertCodecFailure(sent);
+  }
+
+  @Test
+  public void aCodecFailingOnAnInputReferenceIsReportedAsAnInternalHandlerError() throws Exception {
+    ReferenceFailingCodec codec = new ReferenceFailingCodec();
+    ExternalStorageRunner storage = encodingStorage(TestStorageDriver.create());
+    Payloads.Builder input =
+        Payloads.newBuilder()
+            .addPayloads(Payload.newBuilder().setData(ByteString.copyFrom("input", UTF_8)));
+    storage.store(input, null, null, CancellationToken.none());
+    ExternalStorageOperations.encodeReferences(storage, input, codec);
+    codec.failDecodes(1);
+    Fixture fixture =
+        new Fixture(
+            storage,
+            codecConverter(codec),
+            input.getPayloads(0),
+            metricsScope,
+            syncSuccess(),
+            new NamespaceCapabilities());
+
+    RespondNexusTaskFailedRequest sent = runToFailure(fixture);
+
+    verify(fixture.handler, never()).handle(any(), any());
+    assertCodecFailure(sent);
+  }
+
+  /** The task fails as it does when the codec fails on any other payload of the operation. */
+  private void assertCodecFailure(RespondNexusTaskFailedRequest sent) {
+    Failure failure = sent.getFailure();
+    assertEquals("internal handler error", failure.getMessage());
+    assertEquals("INTERNAL", failure.getNexusHandlerFailureInfo().getType());
+    assertEquals(
+        NexusHandlerErrorRetryBehavior.NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_UNSPECIFIED,
+        failure.getNexusHandlerFailureInfo().getRetryBehavior());
+    assertEquals(ReferenceFailingCodec.MESSAGE, failure.getCause().getMessage());
+    Eventually.assertEventually(
+        Duration.ofSeconds(10),
+        () ->
+            reporter.assertCounter(
+                MetricsType.NEXUS_EXEC_FAILED_COUNTER,
+                execFailedTags(MetricsTag.TASK_FAILURE_VALUE_HANDLER_ERROR_INTERNAL),
+                1));
+  }
+
+  private static ExternalStorageRunner encodingStorage(StorageDriver driver) {
+    return ExternalStorageRunner.create(
+        encodingReferences(
+                ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
+            .build(),
+        "default");
+  }
+
+  private static DataConverter codecConverter(ReferenceFailingCodec codec) {
+    return new CodecDataConverter(
+        DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));
+  }
+
+  /** Runs the fixture's task and returns the one failure the worker reports for it. */
+  private static RespondNexusTaskFailedRequest runToFailure(Fixture fixture) throws Exception {
+    CountDownLatch reported = reportedLatch(fixture);
+    try {
+      assertTrue(fixture.worker.start());
+      assertTrue("the failure must be reported", reported.await(10, TimeUnit.SECONDS));
+    } finally {
+      shutdown(fixture);
+    }
+    ArgumentCaptor<RespondNexusTaskFailedRequest> sent =
+        ArgumentCaptor.forClass(RespondNexusTaskFailedRequest.class);
+    verify(fixture.blockingStub).respondNexusTaskFailed(sent.capture());
+    return sent.getValue();
+  }
+
   /**
    * A completion over the namespace's payload error limit is reported as a retryable handler error
    * instead, and counted once as PayloadsTooLarge.
@@ -374,18 +474,19 @@ public class NexusWorkerTest {
   private static final class Fixture {
     final NexusWorker worker;
     final WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub;
+    final NexusTaskHandler handler;
 
     Fixture(StorageDriver driver) throws Exception {
-      this(driver, null, new NoopScope(), syncSuccess(), new NamespaceCapabilities());
+      this(driver, null, new NoopScope(), syncSuccess());
     }
 
     Fixture(StorageDriver driver, Payload inboundPayload) throws Exception {
-      this(driver, inboundPayload, new NoopScope(), syncSuccess(), new NamespaceCapabilities());
+      this(driver, inboundPayload, new NoopScope(), syncSuccess());
     }
 
     Fixture(StorageDriver driver, Scope metricsScope, NexusTaskHandler.Result handlerResult)
         throws Exception {
-      this(driver, null, metricsScope, handlerResult, new NamespaceCapabilities());
+      this(driver, null, metricsScope, handlerResult);
     }
 
     Fixture(
@@ -393,11 +494,37 @@ public class NexusWorkerTest {
         NamespaceCapabilities namespaceCapabilities,
         NexusTaskHandler.Result handlerResult)
         throws Exception {
-      this(null, null, metricsScope, handlerResult, namespaceCapabilities);
+      this(
+          null,
+          DefaultDataConverter.newDefaultInstance(),
+          null,
+          metricsScope,
+          handlerResult,
+          namespaceCapabilities);
     }
 
     private Fixture(
         StorageDriver driver,
+        Payload inboundPayload,
+        Scope metricsScope,
+        NexusTaskHandler.Result handlerResult)
+        throws Exception {
+      this(
+          driver == null
+              ? null
+              : ExternalStorageRunner.create(
+                  ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
+                  "default"),
+          DefaultDataConverter.newDefaultInstance(),
+          inboundPayload,
+          metricsScope,
+          handlerResult,
+          new NamespaceCapabilities());
+    }
+
+    Fixture(
+        ExternalStorageRunner storage,
+        DataConverter dataConverter,
         Payload inboundPayload,
         Scope metricsScope,
         NexusTaskHandler.Result handlerResult,
@@ -435,7 +562,7 @@ public class NexusWorkerTest {
                     return null;
                   });
 
-      NexusTaskHandler handler = mock(NexusTaskHandler.class);
+      handler = mock(NexusTaskHandler.class);
       when(handler.start()).thenReturn(true);
       when(handler.handle(any(), any())).thenReturn(handlerResult);
 
@@ -453,18 +580,10 @@ public class NexusWorkerTest {
                           .setPollerBehavior(new PollerBehaviorSimpleMaximum(1))
                           .build())
                   .setMetricsScope(metricsScope)
-                  .setExternalStorageRunner(
-                      driver == null
-                          ? null
-                          : ExternalStorageRunner.create(
-                              ExternalStorage.newBuilder()
-                                  .setDriver(driver)
-                                  .setPayloadSizeThreshold(0)
-                                  .build(),
-                              "default"))
+                  .setExternalStorageRunner(storage)
                   .build(),
               handler,
-              DefaultDataConverter.newDefaultInstance(),
+              dataConverter,
               new FixedSizeSlotSupplier<>(10),
               namespaceCapabilities);
     }
