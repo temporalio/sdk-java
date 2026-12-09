@@ -3,6 +3,7 @@ package io.temporal.internal.worker;
 import static io.temporal.internal.common.GrpcUtils.isChannelShutdownException;
 
 import com.google.common.util.concurrent.ListenableFuture;
+import io.grpc.Deadline;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.temporal.api.workflowservice.v1.ShutdownWorkerResponse;
@@ -119,6 +120,17 @@ public class ShutdownManager implements Closeable {
     scheduledExecutorService.submit(
         new ExecutorLimitedWaitShutdown(executorToShutdown, attempts, executorName, future));
     return future;
+  }
+
+  /** Returns false if the deadline expires before completion. */
+  CompletableFuture<Boolean> waitForCompletionUntil(
+      CompletableFuture<Boolean> completion, Deadline deadline) {
+    CompletableFuture<Boolean> expired = new CompletableFuture<>();
+    ScheduledFuture<?> timer =
+        deadline.runOnExpiration(() -> expired.complete(false), scheduledExecutorService);
+    return completion
+        .applyToEither(expired, completed -> completed)
+        .whenComplete((ignored, failure) -> timer.cancel(false));
   }
 
   /**

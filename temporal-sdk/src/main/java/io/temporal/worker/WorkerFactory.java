@@ -485,8 +485,13 @@ public final class WorkerFactory {
     if (drainBeforeStoppingCommands) {
       // Keep processing worker commands until the regular workers finish draining.
       workersShutdown =
-          workersShutdown.thenCompose(
-              ignored -> workerCommandWorker.shutdown(shutdownManager, false));
+          workersShutdown
+              .exceptionally(
+                  e -> {
+                    log.error("[BUG] Unexpected exception while shutting down regular workers", e);
+                    return null;
+                  })
+              .thenCompose(ignored -> workerCommandWorker.shutdown(shutdownManager, false));
     }
 
     workersShutdown

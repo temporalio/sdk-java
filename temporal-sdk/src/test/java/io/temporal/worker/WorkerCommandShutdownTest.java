@@ -3,6 +3,10 @@ package io.temporal.worker;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.google.protobuf.ByteString;
 import io.grpc.Status;
@@ -18,15 +22,18 @@ import io.temporal.api.enums.v1.TaskQueueType;
 import io.temporal.api.namespace.v1.NamespaceInfo;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.client.WorkflowClient;
+import io.temporal.common.SimplePlugin;
 import io.temporal.internal.testservice.InProcessGRPCServer;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import org.junit.Test;
 
 public class WorkerCommandShutdownTest {
@@ -209,7 +216,88 @@ public class WorkerCommandShutdownTest {
   }
 
   @Test(timeout = 15_000)
+  public void shutdownStopsCommandPollerWhenRegularWorkerShutdownFails() throws Exception {
+    CompletableFuture<StreamObserver<PollNexusTaskQueueResponse>> commandPoll =
+        new CompletableFuture<>();
+    CountDownLatch commandShutdownRequested = new CountDownLatch(1);
+    WorkerCommandService service =
+        new WorkerCommandService() {
+          @Override
+          public void pollNexusTaskQueue(
+              PollNexusTaskQueueRequest request,
+              StreamObserver<PollNexusTaskQueueResponse> response) {
+            commandPoll.complete(response);
+          }
+
+          @Override
+          public void shutdownWorker(
+              ShutdownWorkerRequest request, StreamObserver<ShutdownWorkerResponse> response) {
+            response.onNext(ShutdownWorkerResponse.getDefaultInstance());
+            response.onCompleted();
+            if (!ACTIVITY_QUEUE.equals(request.getTaskQueue())) {
+              commandShutdownRequested.countDown();
+            }
+          }
+        };
+    CompletableFuture<Void> workerShutdownFailure = new CompletableFuture<>();
+    SimplePlugin plugin =
+        new SimplePlugin("io.temporal.test.fail-worker-shutdown") {
+          @Override
+          public void shutdownWorker(
+              String taskQueue, Worker worker, BiConsumer<String, Worker> next) {
+            Worker failingWorker = mock(Worker.class);
+            when(failingWorker.shutdown(any(), eq(false)))
+                .thenAnswer(
+                    call ->
+                        worker
+                            .shutdown(call.getArgument(0), false)
+                            .thenCompose(ignored -> workerShutdownFailure));
+            next.accept(taskQueue, failingWorker);
+          }
+        };
+    InProcessGRPCServer server = new InProcessGRPCServer(Collections.singletonList(service));
+    WorkflowServiceStubs stubs =
+        WorkflowServiceStubs.newServiceStubs(
+            WorkflowServiceStubsOptions.newBuilder().setChannel(server.getChannel()).build());
+    WorkerFactory factory =
+        WorkerFactory.newInstance(
+            WorkflowClient.newInstance(stubs),
+            WorkerFactoryOptions.newBuilder().setPlugins(plugin).build());
+    try {
+      factory.newWorker(ACTIVITY_QUEUE);
+      factory.start();
+      StreamObserver<PollNexusTaskQueueResponse> poll = commandPoll.get(5, TimeUnit.SECONDS);
+
+      factory.shutdown();
+      workerShutdownFailure.completeExceptionally(
+          new IllegalStateException("Test shutdown failure"));
+      assertTrue(
+          "Command poller shutdown was skipped",
+          commandShutdownRequested.await(5, TimeUnit.SECONDS));
+      poll.onNext(PollNexusTaskQueueResponse.getDefaultInstance());
+      poll.onCompleted();
+      factory.awaitTermination(5, TimeUnit.SECONDS);
+      assertTrue("Factory did not terminate", factory.isTerminated());
+    } finally {
+      if (!factory.isShutdown()) {
+        factory.shutdownNow();
+      }
+      stubs.shutdownNow();
+      server.shutdownNow();
+    }
+  }
+
+  @Test(timeout = 15_000)
   public void shutdownInterruptsCommandPollWhenShutdownRpcFails() throws Exception {
+    assertShutdownInterruptsCommandPoll(Status.INTERNAL);
+  }
+
+  @Test(timeout = 15_000)
+  public void shutdownInterruptsCommandPollAtDeadlineAfterSuccessfulRpc() throws Exception {
+    assertShutdownInterruptsCommandPoll(Status.OK);
+  }
+
+  private void assertShutdownInterruptsCommandPoll(Status shutdownStatus) throws Exception {
     CountDownLatch pollStarted = new CountDownLatch(1);
     CountDownLatch pollCancelled = new CountDownLatch(1);
     WorkerCommandService service =
@@ -225,13 +313,22 @@ public class WorkerCommandShutdownTest {
           @Override
           public void shutdownWorker(
               ShutdownWorkerRequest request, StreamObserver<ShutdownWorkerResponse> response) {
-            response.onError(Status.INTERNAL.asRuntimeException());
+            if (shutdownStatus.isOk()) {
+              response.onNext(ShutdownWorkerResponse.getDefaultInstance());
+              response.onCompleted();
+            } else {
+              response.onError(shutdownStatus.asRuntimeException());
+            }
           }
         };
     InProcessGRPCServer server = new InProcessGRPCServer(Collections.singletonList(service));
     WorkflowServiceStubs stubs =
         WorkflowServiceStubs.newServiceStubs(
-            WorkflowServiceStubsOptions.newBuilder().setChannel(server.getChannel()).build());
+            WorkflowServiceStubsOptions.newBuilder()
+                .setChannel(server.getChannel())
+                .setRpcTimeout(Duration.ofSeconds(2))
+                .setRpcLongPollTimeout(Duration.ofSeconds(30))
+                .build());
     WorkerFactory factory = WorkerFactory.newInstance(WorkflowClient.newInstance(stubs));
     try {
       factory.start();
@@ -239,7 +336,7 @@ public class WorkerCommandShutdownTest {
 
       factory.shutdown();
       assertTrue(
-          "Failed shutdown RPC did not cancel the poll", pollCancelled.await(5, TimeUnit.SECONDS));
+          "Command poll remained open after shutdown", pollCancelled.await(5, TimeUnit.SECONDS));
       factory.awaitTermination(5, TimeUnit.SECONDS);
       assertTrue("Factory did not terminate", factory.isTerminated());
     } finally {

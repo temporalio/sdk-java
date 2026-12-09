@@ -9,6 +9,7 @@ import com.uber.m3.tally.Scope;
 import com.uber.m3.tally.Stopwatch;
 import com.uber.m3.util.Duration;
 import com.uber.m3.util.ImmutableMap;
+import io.grpc.Deadline;
 import io.grpc.StatusRuntimeException;
 import io.nexusrpc.OperationState;
 import io.nexusrpc.handler.HandlerException;
@@ -221,12 +222,26 @@ final class NexusWorker implements SuspendableWorker {
               .addTaskQueueTypes(TaskQueueType.TASK_QUEUE_TYPE_NEXUS)
               .build();
       CompletableFuture<Void> gracefulPollerShutdown = pollerShutdown;
-      pollerShutdown =
+      // The RPC and poll completion share one timeout budget.
+      Deadline deadline =
+          Deadline.after(service.getOptions().getRpcTimeout().toMillis(), TimeUnit.MILLISECONDS);
+      CompletableFuture<Boolean> gracefulShutdown =
           shutdownManager
-              .waitOnWorkerShutdownRequestResult(service.futureStub().shutdownWorker(request))
+              .waitOnWorkerShutdownRequestResult(
+                  service.futureStub().withDeadline(deadline).shutdownWorker(request))
               .thenCompose(
                   succeeded ->
-                      succeeded ? gracefulPollerShutdown : poller.shutdown(shutdownManager, true));
+                      succeeded
+                          ? gracefulPollerShutdown.thenApply(ignored -> true)
+                          : CompletableFuture.completedFuture(false));
+      pollerShutdown =
+          shutdownManager
+              .waitForCompletionUntil(gracefulShutdown, deadline)
+              .thenCompose(
+                  completed ->
+                      completed
+                          ? CompletableFuture.completedFuture(null)
+                          : poller.shutdown(shutdownManager, true));
     }
     return pollerShutdown
         .thenCompose(
