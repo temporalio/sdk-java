@@ -19,6 +19,10 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### Fixed
+- Graceful worker factory shutdown keeps the shared worker-command poller available while
+  activities drain and lets supported servers complete its outstanding poll.
+
 ## [1.42.0] - 2026-12-08
 
 ### :boom: Breaking Changes
@@ -85,8 +89,6 @@ to docs, or any other relevant information.
   `TemporalException` instead of a `DataConverterException`.
 
 ### Fixed
-- Graceful worker factory shutdown keeps the shared worker-command poller available while
-  activities drain and lets supported servers complete its outstanding poll.
 - Worker, poller, and Nexus task metrics exclude the internal worker-command worker by default.
   Set `TEMPORAL_ENABLE_WORKER_COMMAND_METRICS=true` at startup to include its metrics with
   `task_queue=temporal-sys-worker-commands`.
