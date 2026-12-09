@@ -21,9 +21,10 @@ import io.temporal.api.taskqueue.v1.StickyExecutionAttributes;
 import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.common.converter.DataConverter;
+import io.temporal.internal.common.FailureUtils;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.common.WorkflowExecutionUtils;
-import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.StorageOperationMetrics;
 import io.temporal.internal.worker.*;
 import io.temporal.payload.context.WorkflowSerializationContext;
@@ -97,21 +98,18 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
     boolean useCache = stickyTaskQueue != null;
 
     try {
-      workflowTask = retrieveStoredPayloads(workflowTask, downloadMetrics);
       workflowRunTaskHandler =
           getOrCreateWorkflowExecutor(
               useCache, workflowTask, metricsScope, createdNew, downloadMetrics);
+      WorkflowRunStorage storage = workflowRunTaskHandler.getStorage();
+      if (!createdNew.get()) {
+        storage.retrieveTask(workflowTask, downloadMetrics);
+      }
       logWorkflowTaskToBeProcessed(workflowTask, createdNew);
 
       ServiceWorkflowHistoryIterator historyIterator =
           new ServiceWorkflowHistoryIterator(
-              service,
-              namespace,
-              workflowTask,
-              metricsScope,
-              options.getExternalStorageRunner(),
-              options.getStorageCancellation(),
-              downloadMetrics);
+              service, namespace, workflowTask, metricsScope, storage, downloadMetrics);
       boolean finalCommand;
       Result result;
 
@@ -185,19 +183,6 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
         workflowRunTaskHandler.close();
       }
     }
-  }
-
-  private PollWorkflowTaskQueueResponse.Builder retrieveStoredPayloads(
-      PollWorkflowTaskQueueResponse.Builder workflowTask,
-      @Nullable StorageOperationMetrics downloadMetrics) {
-    ExternalStorageRunner externalStorageRunner = options.getExternalStorageRunner();
-    if (externalStorageRunner == null) {
-      ExternalStorageRunner.throwIfContainsReference(workflowTask.build());
-      return workflowTask;
-    }
-    return externalStorageRunner
-        .retrieve(workflowTask.build(), options.getStorageCancellation(), downloadMetrics)
-        .toBuilder();
   }
 
   private Result createCompletedWFTRequest(
@@ -335,7 +320,11 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
       throw (Exception) e;
     }
 
-    Failure failure = dc.exceptionToFailure(e);
+    Failure failure =
+        dc.exceptionToFailure(
+            e instanceof ExternalStorageException
+                ? FailureUtils.newExternalStorageFailure(null, (ExternalStorageException) e)
+                : e);
     RespondWorkflowTaskFailedRequest.Builder failedRequest =
         RespondWorkflowTaskFailedRequest.newBuilder()
             .setTaskToken(workflowTask.getTaskToken())
@@ -343,6 +332,9 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
     if (e instanceof NonDeterministicException) {
       failedRequest.setCause(
           WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_NON_DETERMINISTIC_ERROR);
+    } else if (e instanceof ExternalStorageException) {
+      failedRequest.setCause(
+          WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE);
     } else {
       // Default task failure cause to "workflow worker unhandled failure"
       failedRequest.setCause(
@@ -430,18 +422,15 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
               .blockingStub()
               .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
               .getWorkflowExecutionHistory(getHistoryRequest);
-      ExternalStorageRunner externalStorageRunner = options.getExternalStorageRunner();
-      if (externalStorageRunner == null) {
-        ExternalStorageRunner.throwIfContainsReference(getHistoryResponse);
-      } else {
-        getHistoryResponse =
-            externalStorageRunner.retrieve(
-                getHistoryResponse, options.getStorageCancellation(), downloadMetrics);
-      }
       workflowTask
           .setHistory(getHistoryResponse.getHistory())
           .setNextPageToken(getHistoryResponse.getNextPageToken());
     }
+    // Retrieved once the full history is fetched, so a partial history isn't retrieved and then
+    // replaced. A new run replays from the first event, so its storage sees the whole history in
+    // order.
+    WorkflowRunStorage storage = new WorkflowRunStorage(namespace, workflowTask, options);
+    storage.retrieveTask(workflowTask, downloadMetrics);
     ReplayWorkflow workflow = workflowFactory.getWorkflow(workflowType, workflowExecution);
     return new ReplayWorkflowRunTaskHandler(
         namespace,
@@ -450,7 +439,8 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
         options,
         metricsScope,
         localActivityDispatcher,
-        service.getServerCapabilities().get());
+        service.getServerCapabilities().get(),
+        storage);
   }
 
   private void resetStickyTaskQueue(WorkflowExecution execution) {

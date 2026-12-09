@@ -11,6 +11,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.AppenderBase;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.util.concurrent.Futures;
 import com.google.protobuf.ByteString;
@@ -73,6 +77,7 @@ import javax.annotation.Nonnull;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
+import org.slf4j.LoggerFactory;
 
 public class NexusWorkerTest {
 
@@ -327,6 +332,42 @@ public class NexusWorkerTest {
     PayloadErrorLimits limits = capabilities.getPayloadErrorLimits();
     assertNotNull(limits);
     verify(fixture.blockingStub).withOption(PayloadErrorLimits.CALL_OPTIONS_KEY, limits);
+  }
+
+  @Test
+  public void applicationReplyWarningKeepsItsPreviousMessage() throws Exception {
+    Fixture fixture = new Fixture(new NoopScope(), new NamespaceCapabilities(), syncSuccess());
+    when(fixture.blockingStub.respondNexusTaskCompleted(
+            any(RespondNexusTaskCompletedRequest.class)))
+        .thenThrow(Status.INVALID_ARGUMENT.asRuntimeException());
+    CompletableFuture<String> warning = new CompletableFuture<>();
+    Logger logger = (Logger) LoggerFactory.getLogger(NexusWorker.class);
+    Level previousLevel = logger.getLevel();
+    AppenderBase<ILoggingEvent> appender =
+        new AppenderBase<ILoggingEvent>() {
+          @Override
+          protected void append(ILoggingEvent event) {
+            String message = event.getFormattedMessage();
+            if (message.startsWith("Failure during reporting of nexus task result")) {
+              warning.complete(message);
+            }
+          }
+        };
+    appender.start();
+    logger.addAppender(appender);
+    logger.setLevel(Level.WARN);
+
+    try {
+      assertTrue(fixture.worker.start());
+      assertEquals(
+          "Failure during reporting of nexus task result to the server.",
+          warning.get(5, TimeUnit.SECONDS));
+    } finally {
+      logger.detachAppender(appender);
+      logger.setLevel(previousLevel);
+      appender.stop();
+      shutdown(fixture);
+    }
   }
 
   /** A worker wired to {@code driver}, polling exactly one nexus task that returns a payload. */

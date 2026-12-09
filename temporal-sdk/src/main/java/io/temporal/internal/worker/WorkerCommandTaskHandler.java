@@ -64,7 +64,8 @@ public final class WorkerCommandTaskHandler implements NexusTaskHandler {
             .setPollerOptions(
                 PollerOptions.newBuilder()
                     .setPollerBehavior(new PollerBehaviorSimpleMaximum(1))
-                    .setPollThreadNamePrefix("WorkerCommandNexusPoller")
+                    .setPollThreadNamePrefix(
+                        "WorkerCommandNexusPoller taskQueue=\"" + taskQueue + "\"")
                     .build())
             .setLoggerMdc(mdc)
             .build();

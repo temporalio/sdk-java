@@ -85,7 +85,8 @@ public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
             SingleWorkerOptions.newBuilder().build(),
             new NoopScope(),
             mock(LocalActivityDispatcher.class),
-            GetSystemInfoResponse.Capabilities.newBuilder().build());
+            GetSystemInfoResponse.Capabilities.newBuilder().build(),
+            new WorkflowRunStorage("UnitTest", wft, SingleWorkerOptions.newBuilder().build()));
 
     stateMachines = handler.getWorkflowStateMachines();
     QueryResult queryResult =
