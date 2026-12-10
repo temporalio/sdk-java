@@ -1,0 +1,88 @@
+import java.nio.file.Files
+import java.nio.file.FileAlreadyExistsException
+
+// Azurite is Microsoft's Azure Storage emulator. It is a Node.js package, so tests need Node.js 22
+// or later. An azurite-blob executable already on PATH is used instead of installing one.
+def azuriteVersion = '3.38.0'
+def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def windows = osName.contains('windows')
+def cache = new File(gradle.gradleUserHomeDir, "caches/azurite/${azuriteVersion}")
+def entrypoint = new File(cache, 'node_modules/azurite/dist/src/blob/main.js')
+
+def findOnPath = { String name ->
+    def names = windows ? ["${name}.cmd", "${name}.exe", name] : [name]
+    for (String dir : (System.getenv('PATH') ?: '').split(File.pathSeparator)) {
+        for (String candidate : names) {
+            def file = new File(dir, candidate)
+            if (file.isFile() && file.canExecute()) {
+                return file
+            }
+        }
+    }
+    return null
+}
+
+def prepareAzurite = tasks.register('prepareAzurite') {
+    group = 'verification'
+    description = 'Installs and caches the Azurite emulator used by adapter tests.'
+    // No declared outputs: Gradle would create the entrypoint's parent directories before the
+    // install runs, which blocks moving the staged install into place.
+    onlyIf { findOnPath('azurite-blob') == null }
+    doLast {
+        if (entrypoint.isFile()) {
+            return
+        }
+        if (gradle.startParameter.offline) {
+            throw new GradleException('Run prepareAzurite once without --offline to cache Azurite.')
+        }
+        def npm = findOnPath('npm')
+        if (npm == null) {
+            throw new GradleException(
+                    'Azure Blob Storage adapter tests need Node.js 22+ and npm to install Azurite, ' +
+                            'or azurite-blob on PATH.')
+        }
+        Files.createDirectories(cache.toPath())
+        def staging = Files.createTempDirectory(cache.toPath(), 'install-').toFile()
+        try {
+            def process = new ProcessBuilder(
+                    npm.absolutePath, 'install', '--prefix', staging.absolutePath, '--no-save',
+                    '--no-audit', '--no-fund', '--ignore-scripts', "azurite@${azuriteVersion}".toString())
+                    .redirectErrorStream(true)
+                    .start()
+            def output = process.inputStream.text
+            if (process.waitFor() != 0) {
+                throw new GradleException("npm install azurite@${azuriteVersion} failed:\n${output}")
+            }
+            try {
+                Files.move(new File(staging, 'node_modules').toPath(), new File(cache, 'node_modules').toPath())
+            } catch (FileAlreadyExistsException e) {
+                // Another Gradle invocation may have populated the shared cache.
+                if (!entrypoint.isFile()) {
+                    throw new GradleException("Incomplete Azurite install in ${cache}; delete it and retry.", e)
+                }
+            }
+        } finally {
+            delete staging
+        }
+    }
+}
+
+test {
+    dependsOn prepareAzurite
+    doFirst {
+        def installed = findOnPath('azurite-blob')
+        if (installed != null) {
+            systemProperty 'io.temporal.testing.azurite', installed.absolutePath
+        } else {
+            def node = findOnPath('node')
+            if (node == null) {
+                throw new GradleException('Azure Blob Storage adapter tests need Node.js 22+ on PATH.')
+            }
+            systemProperty 'io.temporal.testing.azurite', "${node.absolutePath}${File.pathSeparator}${entrypoint.absolutePath}"
+        }
+    }
+}
+
+rootProject.tasks.named('prepareDevServerTests').configure {
+    dependsOn prepareAzurite
+}
