@@ -119,7 +119,9 @@ arguments, including a null, into one payload. The receiving workflow decodes
 them using its declared argument types and arity. The
 storage cases verify nested references in history, inline system envelopes,
 retrieval during workflow execution, and destination codec metadata after
-retrieval. Replaying both caller and target histories also exercises retrieval
+retrieval. They also assert that storage selectors receive the destination
+namespace, workflow ID, and workflow type, with no run ID, rather than the caller.
+Replaying both caller and target histories also exercises retrieval
 of stored workflow and signal inputs. Converter unit tests cover valid and
 unknown versioning override shapes; unknown shapes are rejected.
 
