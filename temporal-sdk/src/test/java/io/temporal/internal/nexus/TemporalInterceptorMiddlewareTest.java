@@ -2,6 +2,8 @@ package io.temporal.internal.nexus;
 
 import static org.mockito.Mockito.mock;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.uber.m3.tally.NoopScope;
 import io.nexusrpc.OperationException;
 import io.nexusrpc.handler.OperationContext;
@@ -81,7 +83,7 @@ public class TemporalInterceptorMiddlewareTest {
   }
 
   @Test
-  public void methodCancellationReachesNexusOperationInfo() {
+  public void methodCancellationReachesNexusOperationContext() {
     OperationMethodCanceller canceller = new OperationMethodCanceller();
     CancellationToken<CancellationException> token = interceptAndGetCancellationToken(canceller);
     Assert.assertFalse(token.isCancellationRequested());
@@ -95,7 +97,7 @@ public class TemporalInterceptorMiddlewareTest {
   }
 
   @Test
-  public void cancellationBeforeInterceptionReachesNexusOperationInfo() {
+  public void cancellationBeforeInterceptionReachesNexusOperationContext() {
     OperationMethodCanceller canceller = new OperationMethodCanceller();
     canceller.cancel("early reason");
     CancellationToken<CancellationException> token = interceptAndGetCancellationToken(canceller);
@@ -104,6 +106,16 @@ public class TemporalInterceptorMiddlewareTest {
     CancellationException exception =
         Assert.assertThrows(CancellationException.class, token::throwIfCancellationRequested);
     Assert.assertEquals("early reason", exception.getMessage());
+  }
+
+  @Test
+  public void operationInfoSerializesMetadataWithoutCancellationToken() {
+    interceptAndGetCancellationToken(new OperationMethodCanceller());
+
+    JsonNode info = new ObjectMapper().valueToTree(Nexus.getOperationContext().getInfo());
+
+    Assert.assertEquals("service", info.get("service").asText());
+    Assert.assertFalse(info.has("cancellationToken"));
   }
 
   // NexusTaskHandlerImpl shares one middleware between all concurrent Nexus tasks of a worker, so
@@ -163,6 +175,6 @@ public class TemporalInterceptorMiddlewareTest {
         new TemporalInterceptorMiddleware(new WorkerInterceptor[0]);
     middleware.intercept(
         operationContext, OperationHandler.sync((context, details, input) -> input));
-    return Nexus.getOperationContext().getInfo().getCancellationToken();
+    return Nexus.getOperationContext().getCancellationToken();
   }
 }

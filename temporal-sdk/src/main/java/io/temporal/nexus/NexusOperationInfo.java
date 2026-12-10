@@ -1,7 +1,5 @@
 package io.temporal.nexus;
 
-import io.temporal.common.CancellationToken;
-import java.util.concurrent.CancellationException;
 import javax.annotation.Nullable;
 
 /**
@@ -45,16 +43,4 @@ public interface NexusOperationInfo {
   default String getRequestId() {
     return null;
   }
-
-  /**
-   * Returns a read-only token for observing cancellation of the current handler invocation. This is
-   * separate from a request to cancel the Nexus Operation itself.
-   *
-   * <p>When cancellation is requested, {@link CancellationToken#throwIfCancellationRequested()}
-   * throws a {@link CancellationException} whose message contains the invocation cancellation
-   * reason.
-   *
-   * <p>Cancellation callbacks may run on the Nexus timeout thread and must return promptly.
-   */
-  CancellationToken<CancellationException> getCancellationToken();
 }

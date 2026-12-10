@@ -5,6 +5,7 @@ import com.uber.m3.tally.Scope;
 import io.nexusrpc.handler.HandlerException;
 import io.temporal.api.common.v1.Link;
 import io.temporal.client.WorkflowClient;
+import io.temporal.common.CancellationToken;
 import io.temporal.common.interceptors.NexusOperationOutboundCallsInterceptor;
 import io.temporal.nexus.NexusOperationContext;
 import io.temporal.nexus.NexusOperationInfo;
@@ -12,6 +13,7 @@ import io.temporal.payload.context.NexusSerializationContext;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -22,6 +24,7 @@ public class InternalNexusOperationContext {
   private final String endpoint;
   private final Scope metricScope;
   private final WorkflowClient client;
+  private CancellationToken<CancellationException> cancellationToken;
   NexusOperationOutboundCallsInterceptor outboundCalls;
   // Link returned by the StartWorkflowExecution response when the operation is backed by a workflow
   // (workflow-run operations). Read by NexusStartWorkflowHelper to attach the forward
@@ -96,6 +99,10 @@ public class InternalNexusOperationContext {
 
   public void setOutboundInterceptor(NexusOperationOutboundCallsInterceptor outboundCalls) {
     this.outboundCalls = outboundCalls;
+  }
+
+  void setCancellationToken(CancellationToken<CancellationException> cancellationToken) {
+    this.cancellationToken = cancellationToken;
   }
 
   public NexusOperationContext getUserFacingContext() {
@@ -234,6 +241,11 @@ public class InternalNexusOperationContext {
     @Override
     public NexusOperationInfo getInfo() {
       return outboundCalls.getInfo();
+    }
+
+    @Override
+    public CancellationToken<CancellationException> getCancellationToken() {
+      return cancellationToken;
     }
 
     @Override
