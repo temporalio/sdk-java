@@ -16,7 +16,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.FutureTask;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.LinkedTransferQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,7 +43,7 @@ import javax.annotation.Nonnull;
 @Experimental
 public final class GcsStorageClientAdapter implements GcsStorageDriverClient, AutoCloseable {
   private static final int DEFAULT_THREAD_POOL_MAX_SIZE = 400;
-  private static final long THREAD_KEEP_ALIVE_SECONDS = 60;
+  private static final long THREAD_KEEP_ALIVE_SECONDS = 10;
   private static final AtomicInteger POOL_THREAD_COUNTER = new AtomicInteger();
 
   private final Storage storage;
@@ -178,9 +180,10 @@ public final class GcsStorageClientAdapter implements GcsStorageDriverClient, Au
 
     /**
      * Maximum number of threads in the adapter's built-in thread pool. Defaults to 400, matching
-     * the worker's default 200 workflow task slots and 200 activity slots. Threads start on demand
-     * and stop after a minute without work. Calls beyond the limit wait in a queue. Cannot be
-     * combined with {@link #setExecutor(Executor)}.
+     * the worker's default 200 workflow task slots and 200 activity slots. Idle threads are reused,
+     * new threads start only when none is idle, and threads stop after 10 seconds without work.
+     * Calls beyond the limit wait in a queue. Cannot be combined with {@link
+     * #setExecutor(Executor)}.
      */
     public Builder setThreadPoolMaxSize(int threadPoolMaxSize) {
       if (threadPoolMaxSize <= 0) {
@@ -215,30 +218,62 @@ public final class GcsStorageClientAdapter implements GcsStorageDriverClient, Au
       }
       ThreadPoolExecutor pool =
           newThreadPool(
-              threadPoolMaxSize != null ? threadPoolMaxSize : DEFAULT_THREAD_POOL_MAX_SIZE);
+              threadPoolMaxSize != null ? threadPoolMaxSize : DEFAULT_THREAD_POOL_MAX_SIZE,
+              THREAD_KEEP_ALIVE_SECONDS,
+              TimeUnit.SECONDS);
       return new GcsStorageClientAdapter(storage, pool, pool);
     }
+  }
 
-    private static ThreadPoolExecutor newThreadPool(int maxSize) {
-      // Core and maximum sizes match because the pool only grows past its core size when the
-      // queue is full, and this queue is unbounded. Core threads time out when idle.
-      ThreadPoolExecutor pool =
-          new ThreadPoolExecutor(
-              maxSize,
-              maxSize,
-              THREAD_KEEP_ALIVE_SECONDS,
-              TimeUnit.SECONDS,
-              new LinkedBlockingQueue<>(),
-              runnable -> {
-                Thread thread =
-                    new Thread(
-                        runnable, "temporal-gcs-storage-" + POOL_THREAD_COUNTER.incrementAndGet());
-                // Daemon threads do not keep the JVM alive if the adapter is never closed.
-                thread.setDaemon(true);
-                return thread;
-              });
-      pool.allowCoreThreadTimeOut(true);
-      return pool;
+  static ThreadPoolExecutor newThreadPool(int maxSize, long keepAlive, TimeUnit unit) {
+    // With no core threads, every thread stops after the keep-alive without work.
+    return new ThreadPoolExecutor(
+        0,
+        maxSize,
+        keepAlive,
+        unit,
+        new HandOffQueue(),
+        runnable -> {
+          Thread thread =
+              new Thread(runnable, "temporal-gcs-storage-" + POOL_THREAD_COUNTER.incrementAndGet());
+          // Daemon threads do not keep the JVM alive if the adapter is never closed.
+          thread.setDaemon(true);
+          return thread;
+        },
+        new QueueWhenFull());
+  }
+
+  /**
+   * Gives a task to an idle thread if one is waiting. Otherwise {@code offer} fails, and by the
+   * queuing rules documented on {@link ThreadPoolExecutor} the pool starts a new thread, or, at its
+   * maximum size, passes the task to {@link QueueWhenFull}.
+   */
+  static final class HandOffQueue extends LinkedTransferQueue<Runnable> {
+    @Override
+    public boolean offer(Runnable task) {
+      return tryTransfer(task);
+    }
+
+    /** Appends the task. The queue is unbounded, so this never blocks. */
+    void enqueue(Runnable task) {
+      // Not add() or put(), which a JDK may implement by calling the offer() above.
+      super.offer(task);
+    }
+  }
+
+  /** Queues a task while every thread is busy, and rejects it once the adapter is closed. */
+  static final class QueueWhenFull implements RejectedExecutionHandler {
+    @Override
+    public void rejectedExecution(Runnable task, ThreadPoolExecutor pool) {
+      if (pool.isShutdown()) {
+        throw new RejectedExecutionException("GCS storage adapter is closed");
+      }
+      ((HandOffQueue) pool.getQueue()).enqueue(task);
+      // close(), or the last thread stopping, may have come after the pool chose to queue the task,
+      // leaving no thread to run it. Submitting it again starts a thread or rejects it.
+      if ((pool.isShutdown() || pool.getPoolSize() == 0) && pool.getQueue().remove(task)) {
+        pool.execute(task);
+      }
     }
   }
 }

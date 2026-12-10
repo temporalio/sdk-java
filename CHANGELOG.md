@@ -19,6 +19,19 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### Added
+- Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
+  references, options builders, and outbound interceptor hooks. Requires a server supporting the
+  system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
+
+### Fixed
+- **Experimental**: External storage for workflow-side signal-with-start now selects drivers
+  using the destination workflow's namespace, ID, and type instead of the calling workflow.
+- Graceful worker factory shutdown keeps the shared worker-command poller available while
+  activities drain and lets supported servers complete its outstanding poll.
+
+## [1.42.0] - 2026-12-08
+
 ### :boom: Breaking Changes
 - Removed `io.temporal:temporal-spring-ai` from the SDK BOM after publishing the relocation POM in 1.41.0 and 1.41.1.
   Declare `io.temporal:spring-ai` with an explicit version for
@@ -36,6 +49,8 @@ to docs, or any other relevant information.
   in cancel handlers).
   Request headers remain available to interceptors. Callbacks and Nexus links are no longer exposed
   to Temporal operation handlers.
+- **Update Prometheus queries that rely on exact RPC metric label sets.** Adding `worker_commands`
+  changes series identity.
 
 ### Added
 - Experimental Event Groups associate related workflow commands so their history events can be
@@ -81,6 +96,15 @@ to docs, or any other relevant information.
   `TemporalException` instead of a `DataConverterException`.
 
 ### Fixed
+- Worker, poller, and Nexus task metrics exclude the internal worker-command worker by default.
+  Set `TEMPORAL_ENABLE_WORKER_COMMAND_METRICS=true` at startup to include its metrics with
+  `task_queue=temporal-sys-worker-commands`.
+  Standard RPC metrics distinguish command traffic with `worker_commands=true` and report
+  `worker_commands=false` for other calls. Worker-command poll and reply failure logs include the
+  control queue.
+- **Experimental**: An Activity task whose external storage a forced worker shutdown interrupts now fails with
+  `ActivityWorkerShutdownException`, as an Activity that the shutdown interrupts does, instead of an external storage
+  failure, and is no longer counted with `failure_reason="ExternalStorageError"`.
 - Autoscaling workflow pollers now prioritize meaningful sticky backlog up to the sticky pool's
   target and use advertised slot capacity to balance sticky and non-sticky admission. Without an
   advertised maximum, additional polls of one queue type wait until the other has an active poll.
@@ -97,6 +121,8 @@ to docs, or any other relevant information.
   but change for calls after a workflow reset point (#3238).
 - Client request metrics (`temporal_long_request_latency` etc.) now always carry the `update_name` tag (default
   `none`), fixing Prometheus tag-key conflicts when Workflow Updates are used (#3210).
+- Spring Boot now applies `TemporalOptionsCustomizer` beans in the same order as an injected
+  list of beans, honoring `Ordered`, `PriorityOrdered`, and ordering annotations (#3244).
 
 ## [1.41.1] - 2026-11-16
 

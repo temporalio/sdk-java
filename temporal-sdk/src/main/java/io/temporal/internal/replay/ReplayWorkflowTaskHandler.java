@@ -134,7 +134,8 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
                 workflowTask.getWorkflowType().getName(),
                 workflowTask,
                 wftResult,
-                workflowRunTaskHandler::resetStartedEventId);
+                workflowRunTaskHandler::resetStartedEventId,
+                storage);
       }
 
       if (useCache) {
@@ -175,7 +176,11 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
                 .getDataConverter()
                 .withContext(
                     new WorkflowSerializationContext(namespace, execution.getWorkflowId()));
-        return failureToWFTResult(workflowTask, e, dataConverterWithWorkflowContext);
+        return failureToWFTResult(
+            workflowTask,
+            e,
+            dataConverterWithWorkflowContext,
+            workflowRunTaskHandler != null ? workflowRunTaskHandler.getStorage() : null);
       }
     } finally {
       if (!useCache && workflowRunTaskHandler != null) {
@@ -189,7 +194,8 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
       String workflowType,
       PollWorkflowTaskQueueResponseOrBuilder workflowTask,
       WorkflowTaskResult result,
-      Functions.Proc1<Long> eventIdSetHandle) {
+      Functions.Proc1<Long> eventIdSetHandle,
+      WorkflowRunStorage storage) {
     WorkflowExecution execution = workflowTask.getWorkflowExecution();
     if (log.isTraceEnabled()) {
       log.trace(
@@ -269,11 +275,15 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
         result.isFinalCommand(),
         eventIdSetHandle,
         result.getApplyPostCompletionMetrics(),
-        result.isContinuedAsNew() ? null : result.getParentWorkflowExecution());
+        result.isContinuedAsNew() ? null : result.getParentWorkflowExecution(),
+        storage);
   }
 
   private Result failureToWFTResult(
-      PollWorkflowTaskQueueResponseOrBuilder workflowTask, Throwable e, DataConverter dc)
+      PollWorkflowTaskQueueResponseOrBuilder workflowTask,
+      Throwable e,
+      DataConverter dc,
+      @Nullable WorkflowRunStorage storage)
       throws Exception {
     String workflowType = workflowTask.getWorkflowType().getName();
     if (e instanceof WorkflowExecutionException) {
@@ -293,7 +303,7 @@ public final class ReplayWorkflowTaskHandler implements WorkflowTaskHandler {
                       .build())
               .build();
       return new WorkflowTaskHandler.Result(
-          workflowType, response, null, null, null, false, null, null);
+          workflowType, response, null, null, null, false, null, null, null, storage);
     }
 
     WorkflowExecution execution = workflowTask.getWorkflowExecution();

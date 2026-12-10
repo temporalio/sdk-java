@@ -22,6 +22,7 @@ import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.common.FailureUtils;
+import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.env.EnvironmentVariableUtils;
 import io.temporal.internal.logging.LoggerTag;
 import io.temporal.internal.logging.PrefixedMdc;
@@ -29,9 +30,12 @@ import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ExternalStorageException;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.payload.storage.StorageOperationMetrics;
 import io.temporal.internal.payload.visitor.MessageVisitor;
+import io.temporal.internal.replay.WorkflowRunStorage;
 import io.temporal.internal.retryer.GrpcMessageTooLargeException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.context.WorkflowSerializationContext;
@@ -495,11 +499,11 @@ final class WorkflowWorker implements SuspendableWorker {
     return DEFAULT_WFT_DURATION_WARN_THRESHOLD;
   }
 
-  private void storeOutboundPayloads(
-      com.google.protobuf.Message.Builder builder, @Nullable StorageDriverTargetInfo target) {
-    storeOutboundPayloads(builder, target, null, null);
-  }
-
+  /**
+   * Stores the payloads of {@code builder}.
+   *
+   * @throws ExternalStorageException if the store fails for any reason other than cancellation
+   */
   private void storeOutboundPayloads(
       com.google.protobuf.Message.Builder builder,
       @Nullable StorageDriverTargetInfo target,
@@ -519,6 +523,27 @@ final class WorkflowWorker implements SuspendableWorker {
     } catch (Exception e) {
       throw new ExternalStorageException("External storage store failed", e);
     }
+  }
+
+  /**
+   * Encodes the references in {@code builder}, a message whose payloads are all in the workflow
+   * context and have been stored, if reference encoding is on.
+   *
+   * @throws ReferenceCodecException if the payload codec fails on a reference
+   */
+  private void encodeWorkflowReferences(
+      com.google.protobuf.Message.Builder builder, WorkflowExecution execution) {
+    ExternalStorageRunner externalStorageRunner = options.getExternalStorageRunner();
+    if (externalStorageRunner == null) {
+      return;
+    }
+    ExternalStorageOperations.encodeReferences(
+        externalStorageRunner,
+        builder,
+        ReferenceCodecException.thrownBy(
+            HeaderUtils.withContext(
+                HeaderUtils.resolveHeaderCodec(options.getDataConverter()),
+                new WorkflowSerializationContext(namespace, execution.getWorkflowId()))));
   }
 
   @Nullable
@@ -553,6 +578,25 @@ final class WorkflowWorker implements SuspendableWorker {
       StorageDriverTargetInfo current,
       MessageOrBuilder message,
       @Nullable StorageDriverTargetInfo completionTarget) {
+    if (message
+        instanceof io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder) {
+      io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder nexus =
+          (io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder) message;
+      // Scope the destination to the attributes, leaving command metadata on the caller.
+      if (io.temporal.internal.nexus.system.SystemNexusDataConverter.ENDPOINT.equals(
+              nexus.getEndpoint())
+          && io.temporal.internal.payload.visitor.SystemNexusPayloads.isSystemPayload(
+              nexus.getInput())) {
+        StorageDriverTargetInfo target =
+            io.temporal.workflow.internal.SystemNexusOperations.storageTarget(
+                nexus.getService(),
+                nexus.getOperation(),
+                io.temporal.internal.payload.visitor.SystemNexusPayloads.unpack(nexus.getInput())
+                    .build());
+        if (target != null) return target;
+      }
+      return current;
+    }
     if (!(message instanceof CommandOrBuilder)) {
       return current;
     }
@@ -585,6 +629,7 @@ final class WorkflowWorker implements SuspendableWorker {
       case COMPLETE_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         return completionTarget != null ? completionTarget : current;
       case SCHEDULE_ACTIVITY_TASK_COMMAND_ATTRIBUTES:
+      case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
       case ATTRIBUTES_NOT_SET:
       case START_TIMER_COMMAND_ATTRIBUTES:
       case FAIL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
@@ -596,7 +641,6 @@ final class WorkflowWorker implements SuspendableWorker {
       case UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_COMMAND_ATTRIBUTES:
       case PROTOCOL_MESSAGE_COMMAND_ATTRIBUTES:
       case MODIFY_WORKFLOW_PROPERTIES_COMMAND_ATTRIBUTES:
-      case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
       case REQUEST_CANCEL_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
         return current;
     }
@@ -683,7 +727,23 @@ final class WorkflowWorker implements SuspendableWorker {
                       currentTask.getTaskToken(),
                       queryCompleted.toBuilder(),
                       workflowTypeScope,
-                      workflowStorageTarget(workflowExecution, workflowType));
+                      workflowExecution,
+                      workflowType);
+                } catch (ReferenceCodecException e) {
+                  Failure failure = referenceCodecFailure(workflowExecution.getWorkflowId(), e);
+                  RespondQueryTaskCompletedRequest.Builder queryFailedBuilder =
+                      RespondQueryTaskCompletedRequest.newBuilder()
+                          .setTaskToken(currentTask.getTaskToken())
+                          .setNamespace(namespace)
+                          .setCompletedType(QueryResultType.QUERY_RESULT_TYPE_FAILED)
+                          .setErrorMessage(failure.getMessage())
+                          .setFailure(failure);
+                  sendDirectQueryCompletedResponse(
+                      currentTask.getTaskToken(),
+                      queryFailedBuilder,
+                      workflowTypeScope,
+                      workflowExecution,
+                      workflowType);
                 } catch (ExternalStorageException e) {
                   Failure failure =
                       storageFailure(
@@ -699,7 +759,8 @@ final class WorkflowWorker implements SuspendableWorker {
                       currentTask.getTaskToken(),
                       queryFailedBuilder,
                       workflowTypeScope,
-                      workflowStorageTarget(workflowExecution, workflowType));
+                      workflowExecution,
+                      workflowType);
                 } catch (StatusRuntimeException e) {
                   GrpcMessageTooLargeException tooLargeException =
                       GrpcMessageTooLargeException.tryWrap(e);
@@ -722,7 +783,8 @@ final class WorkflowWorker implements SuspendableWorker {
                       currentTask.getTaskToken(),
                       queryFailedBuilder,
                       workflowTypeScope,
-                      workflowStorageTarget(workflowExecution, workflowType));
+                      workflowExecution,
+                      workflowType);
                 }
               } else {
                 try {
@@ -738,8 +800,10 @@ final class WorkflowWorker implements SuspendableWorker {
                               currentTask.getTaskToken(),
                               uploadMetrics,
                               requestBuilder,
-                              workflowStorageTarget(workflowExecution, workflowType),
-                              parentStorageTarget(result.getCompletionParentExecution()));
+                              workflowExecution,
+                              workflowType,
+                              parentStorageTarget(result.getCompletionParentExecution()),
+                              result.getStorage());
                       WorkflowTaskFailedCause requestTooLargeCause =
                           completionExceedingSizeLimitCause(request);
                       if (requestTooLargeCause != null) {
@@ -758,7 +822,8 @@ final class WorkflowWorker implements SuspendableWorker {
                             taskFailedBuilder,
                             result.getRequestRetryOptions(),
                             workflowTypeScope,
-                            workflowStorageTarget(workflowExecution, workflowType),
+                            workflowExecution,
+                            workflowType,
                             uploadMetrics);
                       } else {
                         RespondWorkflowTaskCompletedResponse response =
@@ -785,7 +850,8 @@ final class WorkflowWorker implements SuspendableWorker {
                         taskFailed.toBuilder(),
                         result.getRequestRetryOptions(),
                         workflowTypeScope,
-                        workflowStorageTarget(workflowExecution, workflowType),
+                        workflowExecution,
+                        workflowType,
                         uploadMetrics);
                   }
 
@@ -824,7 +890,8 @@ final class WorkflowWorker implements SuspendableWorker {
                       taskFailedBuilder,
                       result.getRequestRetryOptions(),
                       workflowTypeScope,
-                      workflowStorageTarget(workflowExecution, workflowType),
+                      workflowExecution,
+                      workflowType,
                       uploadMetrics);
                 } catch (StatusRuntimeException e) {
                   Optional<PayloadLimitViolationException> violationException =
@@ -863,9 +930,33 @@ final class WorkflowWorker implements SuspendableWorker {
                         taskFailedBuilder,
                         result.getRequestRetryOptions(),
                         workflowTypeScope,
-                        workflowStorageTarget(workflowExecution, workflowType),
+                        workflowExecution,
+                        workflowType,
                         uploadMetrics);
                   }
+                } catch (ReferenceCodecException e) {
+                  // Fails the task as a codec that fails on any other payload does.
+                  if (currentTask.getAttempt() > 1) {
+                    throw e;
+                  }
+                  releaseReason = SlotReleaseReason.error(e);
+                  handleReportingFailure(
+                      e, currentTask, result, workflowExecution, workflowTypeScope);
+                  taskFailedCause =
+                      WorkflowTaskFailedCause
+                          .WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE;
+                  RespondWorkflowTaskFailedRequest.Builder codecFailedBuilder =
+                      RespondWorkflowTaskFailedRequest.newBuilder()
+                          .setFailure(referenceCodecFailure(workflowExecution.getWorkflowId(), e))
+                          .setCause(taskFailedCause);
+                  sendTaskFailed(
+                      currentTask.getTaskToken(),
+                      codecFailedBuilder,
+                      result.getRequestRetryOptions(),
+                      workflowTypeScope,
+                      workflowExecution,
+                      workflowType,
+                      uploadMetrics);
                 } catch (ExternalStorageException e) {
                   releaseReason = SlotReleaseReason.error(e);
                   handleReportingFailure(
@@ -889,7 +980,8 @@ final class WorkflowWorker implements SuspendableWorker {
                       storageFailedBuilder,
                       result.getRequestRetryOptions(),
                       workflowTypeScope,
-                      workflowStorageTarget(workflowExecution, workflowType),
+                      workflowExecution,
+                      workflowType,
                       uploadMetrics);
                 }
               }
@@ -1034,8 +1126,10 @@ final class WorkflowWorker implements SuspendableWorker {
         ByteString taskToken,
         StorageOperationMetrics uploadMetrics,
         RespondWorkflowTaskCompletedRequest.Builder taskCompleted,
-        @Nullable StorageDriverTargetInfo storageTarget,
-        @Nullable StorageDriverTargetInfo completionTarget) {
+        WorkflowExecution workflowExecution,
+        String workflowType,
+        @Nullable StorageDriverTargetInfo completionTarget,
+        @Nullable WorkflowRunStorage storage) {
       taskCompleted
           .setIdentity(options.getIdentity())
           .setNamespace(namespace)
@@ -1056,7 +1150,16 @@ final class WorkflowWorker implements SuspendableWorker {
 
       MessageVisitor<StorageDriverTargetInfo> storageTargetVisitor =
           (current, message) -> deriveStorageTarget(namespace, current, message, completionTarget);
-      storeOutboundPayloads(taskCompleted, storageTarget, storageTargetVisitor, uploadMetrics);
+      storeOutboundPayloads(
+          taskCompleted,
+          workflowStorageTarget(workflowExecution, workflowType),
+          storageTargetVisitor,
+          uploadMetrics);
+      if (storage != null) {
+        storage.encodeReferences(taskCompleted);
+      } else {
+        encodeWorkflowReferences(taskCompleted, workflowExecution);
+      }
       return taskCompleted.build();
     }
 
@@ -1149,7 +1252,8 @@ final class WorkflowWorker implements SuspendableWorker {
         RespondWorkflowTaskFailedRequest.Builder taskFailed,
         RpcRetryOptions retryOptions,
         Scope workflowTypeMetricsScope,
-        @Nullable StorageDriverTargetInfo storageTarget,
+        WorkflowExecution workflowExecution,
+        String workflowType,
         @Nullable StorageOperationMetrics uploadMetrics) {
       GrpcRetryer.GrpcRetryerOptions grpcRetryOptions =
           new GrpcRetryer.GrpcRetryerOptions(
@@ -1164,7 +1268,9 @@ final class WorkflowWorker implements SuspendableWorker {
         taskFailed.setWorkerVersion(options.workerVersionStamp());
       }
 
-      storeOutboundPayloads(taskFailed, storageTarget, null, uploadMetrics);
+      storeOutboundPayloads(
+          taskFailed, workflowStorageTarget(workflowExecution, workflowType), null, uploadMetrics);
+      encodeWorkflowReferences(taskFailed, workflowExecution);
       RespondWorkflowTaskFailedRequest request = taskFailed.build();
       grpcRetryer.retry(
           () ->
@@ -1179,9 +1285,12 @@ final class WorkflowWorker implements SuspendableWorker {
         ByteString taskToken,
         RespondQueryTaskCompletedRequest.Builder queryCompleted,
         Scope workflowTypeMetricsScope,
-        @Nullable StorageDriverTargetInfo storageTarget) {
+        WorkflowExecution workflowExecution,
+        String workflowType) {
       queryCompleted.setTaskToken(taskToken).setNamespace(namespace);
-      storeOutboundPayloads(queryCompleted, storageTarget);
+      storeOutboundPayloads(
+          queryCompleted, workflowStorageTarget(workflowExecution, workflowType), null, null);
+      encodeWorkflowReferences(queryCompleted, workflowExecution);
       RespondQueryTaskCompletedRequest request = queryCompleted.build();
       // Do not retry query response
       service
@@ -1281,6 +1390,14 @@ final class WorkflowWorker implements SuspendableWorker {
           .getDataConverter()
           .withContext(new WorkflowSerializationContext(namespace, workflowId))
           .exceptionToFailure(FailureUtils.newExternalStorageFailure(messagePrefix, e));
+    }
+
+    /** The codec's failure, as a codec that fails on any other payload fails a task. */
+    private Failure referenceCodecFailure(String workflowId, ReferenceCodecException e) {
+      return options
+          .getDataConverter()
+          .withContext(new WorkflowSerializationContext(namespace, workflowId))
+          .exceptionToFailure(e.getCause());
     }
 
     private Failure payloadsTooLargeFailure(String workflowId, PayloadLimitViolation violation) {
