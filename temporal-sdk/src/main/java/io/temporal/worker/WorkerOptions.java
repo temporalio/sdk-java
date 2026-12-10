@@ -418,11 +418,12 @@ public final class WorkerOptions {
 
     /**
      * When enabled, the executor slot permit of a Local Activity attempt that reaches a terminal
-     * StartToClose or ScheduleToClose timeout while user code is still running is released back to
-     * the worker, allowing other Local Activities to use that capacity. The timed-out user code
-     * continues executing on an abandoned thread that no longer counts towards the Local Activity
-     * concurrency limit; a retry of the Local Activity may run concurrently with the abandoned
-     * attempt.
+     * StartToClose, ScheduleToClose or ScheduleToStart timeout while user code is still running is
+     * released back to the worker, allowing other Local Activities to use that capacity. A
+     * ScheduleToStart timeout can win just as an already dispatched attempt starts running. The
+     * timed-out user code continues executing on an abandoned thread that no longer counts towards
+     * the Local Activity concurrency limit; a retry of the Local Activity may run concurrently with
+     * the abandoned attempt.
      *
      * <p>This does not interrupt, cancel or terminate user code. Abandoned threads may outlive
      * worker shutdown and, if user code never returns, can accumulate across worker restarts. The

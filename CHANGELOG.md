@@ -21,24 +21,60 @@ to docs, or any other relevant information.
 
 ### Added
 - Experimental `WorkerOptions` for bounded recovery from Local Activity executor exhaustion
-  (issue #2823). `setLocalActivityAbandonTimedOutExecutions` releases the executor slot permit of a
-  Local Activity that reaches a terminal StartToClose or ScheduleToClose timeout while its user
-  code is still running, allowing other Local Activities to use that capacity. This behaviour is
-  **enabled by default** so that a timed-out attempt that never returns cannot permanently starve
-  the Local Activity executor; pass `false` to restore the previous permit-retention semantics.
-  `setLocalActivityMaxAbandonedExecutions` bounds the number of additional executor threads
-  allowed for such abandoned executions. Abandoned user code is not interrupted and keeps running;
-  a retry may overlap with it.
-- Experimental `WorkerOptions.Builder.setDefaultLocalActivityScheduleToStartTimeout` to apply a
-  default ScheduleToStart timeout to Local Activities that do not configure one explicitly.
+  (issue #2823):
+  - `setLocalActivityAbandonTimedOutExecutions` (default `true`) releases the slot permit of a Local
+    Activity attempt that reaches a terminal StartToClose, ScheduleToClose or ScheduleToStart
+    timeout while its user code is still running, so other Local Activities and retries can use
+    that slot. User code is not interrupted or terminated: it keeps running on its thread, and a
+    retry may run concurrently with it. See *Changed* for the default and for what disabling it
+    does.
+  - `setLocalActivityMaxAbandonedExecutions` (default `0`) sets the number of executor threads, in
+    addition to the Local Activity slot limit, available to abandoned executions. It applies to
+    platform-thread executors only. With virtual threads
+    (`setUsingVirtualThreadsOnLocalActivityWorker`) every attempt runs on its own virtual thread, so
+    abandoned executions that never return are **not** bounded by this setting and accumulate. It
+    has no effect when abandonment is disabled.
+  - `setDefaultLocalActivityScheduleToStartTimeout` (default unset) applies a ScheduleToStart
+    timeout to Local Activities that do not configure one explicitly, which also bounds how long a
+    Local Activity can wait for a slot. When configured it must be at least 1 millisecond.
+- `SlotReleaseReason.abandoned()` and `SlotReleaseReason.Abandoned`, a new reason passed to
+  `SlotSupplier.releaseSlot` when a slot is released because its attempt reached a terminal timeout
+  while the user code is still running. Custom `SlotSupplier` implementations can receive it.
+
+### Changed
+- Timed-out Local Activity attempts now release their slot permit by default
+  (`setLocalActivityAbandonTimedOutExecutions` defaults to `true`). Previously a timed-out attempt
+  kept its permit until its user code returned, so user code that never returned consumed Local
+  Activity capacity permanently. The `WORKER_TASK_SLOTS_USED` and `WORKER_TASK_SLOTS_AVAILABLE`
+  metrics now count held permits, not busy threads. Passing `false` restores permit retention
+  only: the timed-out attempt keeps its permit until its user code returns and
+  `setLocalActivityMaxAbandonedExecutions` is ignored. It does **not** disable the bounded executor
+  handoff, the wait for a slot that ends when the Local Activity completes, or the terminal failure
+  described next.
+- A Local Activity attempt that cannot get an executor thread within about 5 seconds now fails the
+  Local Activity with a terminal ScheduleToStart timeout, instead of blocking dispatch
+  indefinitely. The failure carries the previous attempt's failure as its cause when there is one,
+  is not retried, and is recorded in the workflow history like any other Local Activity timeout.
+  It applies to platform-thread executors only, and a worker shutdown interrupting the wait does
+  not produce it. With the default of `0` additional executor threads the executor has exactly as
+  many threads as Local Activity slots: while an abandoned attempt's thread is still running, a
+  retry or another Local Activity that finds every thread busy waits up to about 5 seconds for one
+  to free and then fails this way. Configure `setLocalActivityMaxAbandonedExecutions` with a
+  positive value to reserve extra threads for them.
 
 ### Fixed
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
-- Fixed Local Activity worker capacity exhaustion when a Local Activity times out while its
-  Java thread remains blocked in user code. Blocked threads are not terminated; the timed-out
-  attempt's permit can now be released so subsequent Local Activities can execute within the
-  configured additional capacity.
+- Fixed a Local Activity waiting indefinitely for an execution slot, with its workflow left running
+  and nothing recorded in history, after other Local Activities blocked in user code exhausted the
+  worker's capacity (issue #2823). Permits of timed-out attempts are now released, and a Local
+  Activity that cannot get an executor thread fails with a ScheduleToStart timeout. Blocked threads
+  are not terminated: they stay occupied until the user code returns.
+- Fixed `FixedSizeSlotSupplier` losing a slot permit when a reservation was aborted at the same
+  moment its permit was granted. The granted permit is now returned to the supplier.
+  `FixedSizeSlotSupplier` is the default slot supplier of the Workflow, Activity, Nexus and Local
+  Activity workers, so this applies to all of them, for example when a poller is interrupted while
+  waiting for a slot.
 
 ## [1.42.0] - 2026-12-08
 
