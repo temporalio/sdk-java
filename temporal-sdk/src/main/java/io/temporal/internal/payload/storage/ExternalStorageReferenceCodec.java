@@ -61,9 +61,23 @@ final class ExternalStorageReferenceCodec {
    * history is a reference rather than the header, so the reference is encoded regardless.
    */
   static CompletableFuture<Void> encode(Message.Builder builder, @Nullable PayloadCodec codec) {
-    PayloadVisitorOptions<Void> options =
-        PayloadVisitorOptions.<Void>newBuilder(
-                (context, payloads) -> CompletableFuture.completedFuture(encode(payloads, codec)))
+    return encode(builder, codec, null);
+  }
+
+  /**
+   * Like {@link #encode(Message.Builder, PayloadCodec)}, with {@code codecVisitor} choosing the
+   * codec for each message from the codec of the message that encloses it.
+   */
+  static CompletableFuture<Void> encode(
+      Message.Builder builder,
+      @Nullable PayloadCodec codec,
+      @Nullable MessageVisitor<PayloadCodec> codecVisitor) {
+    PayloadVisitorOptions<PayloadCodec> options =
+        PayloadVisitorOptions.<PayloadCodec>newBuilder(
+                (visitedCodec, payloads) ->
+                    CompletableFuture.completedFuture(encode(payloads, visitedCodec)))
+            .setInitialContext(codec)
+            .setMessageVisitor(codecVisitor)
             .setSkipSearchAttributes(true)
             .build();
     return PayloadVisitors.visit(builder, options);
