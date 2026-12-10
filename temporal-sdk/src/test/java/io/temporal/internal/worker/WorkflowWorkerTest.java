@@ -1252,7 +1252,56 @@ public class WorkflowWorkerTest {
 
     assertEquals(
         new StorageDriverWorkflowInfo("destination-ns", "destination", null, "Destination"),
-        WorkflowWorker.deriveStorageTarget("caller-ns", caller, command));
+        WorkflowWorker.deriveStorageTarget(
+            "caller-ns", caller, command.getScheduleNexusOperationCommandAttributes()));
+    assertSame(caller, WorkflowWorker.deriveStorageTarget("caller-ns", caller, command));
+
+    Payload summary =
+        Payload.newBuilder().setData(ByteString.copyFromUtf8("caller-summary")).build();
+    Payload followingSummary =
+        Payload.newBuilder().setData(ByteString.copyFromUtf8("following-summary")).build();
+    RespondWorkflowTaskCompletedRequest.Builder completion =
+        RespondWorkflowTaskCompletedRequest.newBuilder()
+            .addCommands(
+                command.toBuilder()
+                    .setUserMetadata(
+                        io.temporal.api.sdk.v1.UserMetadata.newBuilder().setSummary(summary)))
+            .addCommands(
+                Command.newBuilder()
+                    .setUserMetadata(
+                        io.temporal.api.sdk.v1.UserMetadata.newBuilder()
+                            .setSummary(followingSummary))
+                    .setScheduleNexusOperationCommandAttributes(
+                        ScheduleNexusOperationCommandAttributes.newBuilder()
+                            .setEndpoint("ordinary-endpoint")
+                            .setInput(
+                                Payload.newBuilder()
+                                    .setData(ByteString.copyFromUtf8("ordinary-input")))));
+    java.util.Map<String, StorageDriverTargetInfo> targets = new java.util.HashMap<>();
+    io.temporal.internal.payload.visitor.PayloadVisitors.visit(
+            completion,
+            io.temporal.internal.payload.visitor.PayloadVisitorOptions
+                .<StorageDriverTargetInfo>newBuilder(
+                    (target, payloads) -> {
+                      for (Payload payload : payloads) {
+                        targets.put(payload.getData().toStringUtf8(), target);
+                      }
+                      return CompletableFuture.completedFuture(payloads);
+                    })
+                .setInitialContext(caller)
+                .setMessageVisitor(
+                    (current, message) ->
+                        WorkflowWorker.deriveStorageTarget("caller-ns", current, message))
+                .build())
+        .join();
+    java.util.Map<String, StorageDriverTargetInfo> expected = new java.util.HashMap<>();
+    expected.put("caller-summary", caller);
+    expected.put(
+        "opaque",
+        new StorageDriverWorkflowInfo("destination-ns", "destination", null, "Destination"));
+    expected.put("following-summary", caller);
+    expected.put("ordinary-input", caller);
+    assertEquals(expected, targets);
   }
 
   @Test
@@ -1279,7 +1328,10 @@ public class WorkflowWorkerTest {
                     .setInput(input))
             .build();
 
-    assertSame(caller, WorkflowWorker.deriveStorageTarget("caller-ns", caller, command));
+    assertSame(
+        caller,
+        WorkflowWorker.deriveStorageTarget(
+            "caller-ns", caller, command.getScheduleNexusOperationCommandAttributes()));
   }
 
   @Test
@@ -1299,7 +1351,10 @@ public class WorkflowWorkerTest {
                             SignalWithStartWorkflowExecutionRequest.getDefaultInstance())))
             .build();
 
-    assertSame(caller, WorkflowWorker.deriveStorageTarget("caller-ns", caller, command));
+    assertSame(
+        caller,
+        WorkflowWorker.deriveStorageTarget(
+            "caller-ns", caller, command.getScheduleNexusOperationCommandAttributes()));
   }
 
   @Test

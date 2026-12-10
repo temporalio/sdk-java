@@ -578,6 +578,25 @@ final class WorkflowWorker implements SuspendableWorker {
       StorageDriverTargetInfo current,
       MessageOrBuilder message,
       @Nullable StorageDriverTargetInfo completionTarget) {
+    if (message
+        instanceof io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder) {
+      io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder nexus =
+          (io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder) message;
+      // Scope the destination to the attributes, leaving command metadata on the caller.
+      if (io.temporal.internal.nexus.system.SystemNexusDataConverter.ENDPOINT.equals(
+              nexus.getEndpoint())
+          && io.temporal.internal.payload.visitor.SystemNexusPayloads.isSystemPayload(
+              nexus.getInput())) {
+        StorageDriverTargetInfo target =
+            io.temporal.workflow.internal.SystemNexusOperations.storageTarget(
+                nexus.getService(),
+                nexus.getOperation(),
+                io.temporal.internal.payload.visitor.SystemNexusPayloads.unpack(nexus.getInput())
+                    .build());
+        if (target != null) return target;
+      }
+      return current;
+    }
     if (!(message instanceof CommandOrBuilder)) {
       return current;
     }
@@ -609,23 +628,8 @@ final class WorkflowWorker implements SuspendableWorker {
         return current;
       case COMPLETE_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         return completionTarget != null ? completionTarget : current;
-      case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
-        io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributes nexus =
-            command.getScheduleNexusOperationCommandAttributes();
-        if (io.temporal.internal.nexus.system.SystemNexusDataConverter.ENDPOINT.equals(
-                nexus.getEndpoint())
-            && io.temporal.internal.payload.visitor.SystemNexusPayloads.isSystemPayload(
-                nexus.getInput())) {
-          StorageDriverTargetInfo target =
-              io.temporal.workflow.internal.SystemNexusOperations.storageTarget(
-                  nexus.getService(),
-                  nexus.getOperation(),
-                  io.temporal.internal.payload.visitor.SystemNexusPayloads.unpack(nexus.getInput())
-                      .build());
-          if (target != null) return target;
-        }
-        return current;
       case SCHEDULE_ACTIVITY_TASK_COMMAND_ATTRIBUTES:
+      case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
       case ATTRIBUTES_NOT_SET:
       case START_TIMER_COMMAND_ATTRIBUTES:
       case FAIL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:

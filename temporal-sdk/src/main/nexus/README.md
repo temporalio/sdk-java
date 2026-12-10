@@ -75,5 +75,7 @@ The worker unpacks the system request envelope and obtains its workflow identity
 before visiting nested payloads. Storage hooks receive the protobuf request, so
 routing never invokes argument decoders or user codecs. The storing namespace
 remains separate from the destination namespace.
+The destination target is scoped to the Nexus command attributes; command-level
+metadata and subsequent commands retain the calling workflow's target.
 The shared payload visitor descends into marked envelopes for payload traversal.
 `CodecDataConverter` contains no system Nexus handling.
