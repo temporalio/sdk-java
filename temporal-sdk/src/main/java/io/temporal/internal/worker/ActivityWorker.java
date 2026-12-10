@@ -34,6 +34,7 @@ import io.temporal.internal.payload.storage.ActivityStorageTargets;
 import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.internal.worker.ActivityTaskHandler.Result;
 import io.temporal.payload.codec.PayloadCodec;
@@ -395,6 +396,10 @@ final class ActivityWorker implements SuspendableWorker {
         if (isShutdownCancellation(e)) {
           return reportWorkerShutdown(task.getResponse(), metricsScope, e);
         }
+        if (e instanceof ReferenceCodecException) {
+          return sendReferenceCodecFailure(
+              task.getResponse(), metricsScope, (ReferenceCodecException) e);
+        }
         RespondActivityTaskFailedRequest sent =
             sendStorageFailure(
                 taskToken,
@@ -431,6 +436,8 @@ final class ActivityWorker implements SuspendableWorker {
         return result;
       } catch (StoreCancelledByShutdown e) {
         return reportWorkerShutdown(pollResponse, metricsScope, e.getCause());
+      } catch (ReferenceCodecException e) {
+        return sendReferenceCodecFailure(pollResponse, metricsScope, e);
       } catch (Exception e) {
         Optional<PayloadLimitViolationException> violationException =
             PayloadLimitViolationException.find(e);
@@ -594,6 +601,8 @@ final class ActivityWorker implements SuspendableWorker {
             null,
             codec(ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))),
             storageCancellation.token());
+      } catch (ReferenceCodecException e) {
+        throw e;
       } catch (Throwable e) {
         if (isShutdownCancellation(e)) {
           throw new StoreCancelledByShutdown(e);
@@ -616,28 +625,14 @@ final class ActivityWorker implements SuspendableWorker {
      * interrupts fails. The failure is retryable, so the server retries the activity now rather
      * than after its timeout.
      */
-    @SuppressWarnings("deprecation")
     private ActivityTaskHandler.Result reportWorkerShutdown(
         PollActivityTaskQueueResponseOrBuilder pollResponse, Scope metricsScope, Throwable e) {
       log.debug("A forced worker shutdown interrupted an activity task", e);
       ActivityInfo info = activityInfo(pollResponse);
       ActivityTaskHandler.Result result =
-          ActivityTaskHandlerImpl.mapToActivityFailure(
-              new ActivityWorkerShutdownException(info),
-              pollResponse.getActivityId(),
-              null,
-              metricsScope,
-              false,
-              options
-                  .getDataConverter()
-                  .withContext(ActivitySerializationContexts.result(namespace, info)));
-      RespondActivityTaskFailedRequest sent =
-          result.getTaskFailed().getTaskFailedRequest().toBuilder()
-              .setTaskToken(pollResponse.getTaskToken())
-              .setIdentity(options.getIdentity())
-              .setNamespace(namespace)
-              .setWorkerVersion(options.workerVersionStamp())
-              .build();
+          mapToActivityFailure(
+              pollResponse, metricsScope, new ActivityWorkerShutdownException(info));
+      RespondActivityTaskFailedRequest sent = failedRequest(pollResponse, result);
       // The shutdown interrupts this thread, possibly more than once, and an interrupt cancels a
       // blocking call. A future stub's call does not depend on the waiting thread.
       try {
@@ -653,6 +648,57 @@ final class ActivityWorker implements SuspendableWorker {
             reportFailure.getCause());
       }
       return result;
+    }
+
+    /**
+     * Fails a task whose payload codec failed on an external storage reference, as the handler
+     * fails an activity whose codec fails on its result.
+     */
+    private ActivityTaskHandler.Result sendReferenceCodecFailure(
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
+        Scope metricsScope,
+        ReferenceCodecException e) {
+      log.warn("The payload codec failed on an external storage reference of an activity task", e);
+      ActivityTaskHandler.Result result =
+          mapToActivityFailure(pollResponse, metricsScope, e.getCause());
+      RespondActivityTaskFailedRequest request = failedRequest(pollResponse, result);
+      grpcRetryer.retry(
+          () ->
+              service
+                  .blockingStub()
+                  .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                  .respondActivityTaskFailed(request),
+          replyGrpcRetryerOptions);
+      return result;
+    }
+
+    /** Fails the task with {@code failure}, as the handler fails an activity that throws it. */
+    private ActivityTaskHandler.Result mapToActivityFailure(
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
+        Scope metricsScope,
+        Throwable failure) {
+      return ActivityTaskHandlerImpl.mapToActivityFailure(
+          failure,
+          pollResponse.getActivityId(),
+          null,
+          metricsScope,
+          false,
+          options
+              .getDataConverter()
+              .withContext(
+                  ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))));
+    }
+
+    /** The request that reports {@code result}, a failure, for the task of {@code pollResponse}. */
+    @SuppressWarnings("deprecation")
+    private RespondActivityTaskFailedRequest failedRequest(
+        PollActivityTaskQueueResponseOrBuilder pollResponse, ActivityTaskHandler.Result result) {
+      return result.getTaskFailed().getTaskFailedRequest().toBuilder()
+          .setTaskToken(pollResponse.getTaskToken())
+          .setIdentity(options.getIdentity())
+          .setNamespace(namespace)
+          .setWorkerVersion(options.workerVersionStamp())
+          .build();
     }
 
     private RespondActivityTaskFailedRequest sendStorageFailure(
@@ -715,10 +761,12 @@ final class ActivityWorker implements SuspendableWorker {
           pollResponse, namespace, taskQueue, false);
     }
 
+    /** The codec for the references of a task in {@code context}. */
     @Nullable
     private PayloadCodec codec(SerializationContext context) {
-      return HeaderUtils.withContext(
-          HeaderUtils.resolveHeaderCodec(options.getDataConverter()), context);
+      return ReferenceCodecException.thrownBy(
+          HeaderUtils.withContext(
+              HeaderUtils.resolveHeaderCodec(options.getDataConverter()), context));
     }
 
     private void logExceptionDuringResultReporting(

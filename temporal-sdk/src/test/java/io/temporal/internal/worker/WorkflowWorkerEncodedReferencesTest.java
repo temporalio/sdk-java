@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
@@ -65,10 +66,13 @@ import org.junit.experimental.categories.Category;
 public class WorkflowWorkerEncodedReferencesTest {
 
   private final TestStorageDriver driver = TestStorageDriver.create();
+  // Failure attributes are encoded, so that the failed workflow task's failure has a payload to
+  // store.
   private final DataConverter converter =
       new CodecDataConverter(
           DefaultDataConverter.STANDARD_INSTANCE,
-          Collections.singletonList(new ContextKeyedCodec()));
+          Collections.singletonList(new ContextKeyedCodec()),
+          true);
   // Every payload is offloaded.
   private final ExternalStorage storage =
       encodingReferences(ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
@@ -101,6 +105,7 @@ public class WorkflowWorkerEncodedReferencesTest {
                     // A reference the worker cannot decode fails the task until the run times out.
                     .setWorkflowRunTimeout(Duration.ofSeconds(30))
                     .build());
+    EncodedReferencesWorkflowImpl.failFirstTask.set(true);
     WorkflowClient.start(workflow::execute, "input");
 
     // The activity and Nexus results arrive in later tasks than the events that scheduled them.
@@ -234,12 +239,17 @@ public class WorkflowWorkerEncodedReferencesTest {
   }
 
   public static class EncodedReferencesWorkflowImpl implements EncodedReferencesWorkflow {
+    static final AtomicBoolean failFirstTask = new AtomicBoolean();
+
     private String progress = "started";
     private String update;
     private String signal;
 
     @Override
     public String execute(String input) {
+      if (failFirstTask.compareAndSet(true, false)) {
+        throw new IllegalStateException("fails the first workflow task");
+      }
       String activityResult =
           Workflow.newActivityStub(
                   Echo.class,

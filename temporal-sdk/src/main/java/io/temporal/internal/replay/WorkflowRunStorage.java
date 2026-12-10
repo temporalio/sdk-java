@@ -1,5 +1,6 @@
 package io.temporal.internal.replay;
 
+import com.google.common.base.Throwables;
 import com.google.protobuf.Message;
 import com.google.protobuf.MessageOrBuilder;
 import io.temporal.api.command.v1.Command;
@@ -28,6 +29,7 @@ import io.temporal.internal.history.LocalActivityMarkerUtils;
 import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.payload.storage.StorageOperationMetrics;
 import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.worker.SingleWorkerOptions;
@@ -91,12 +93,17 @@ public final class WorkflowRunStorage {
   /**
    * Retrieves the payloads of {@code message}, a task or a history page of the run.
    *
-   * @throws ExternalStorageException if retrieval fails for any reason other than cancellation
+   * @throws ExternalStorageException if retrieval fails for any reason other than cancellation or a
+   *     payload codec that fails on a reference, which throws its own exception
    */
   <T extends Message> T retrieve(T message, @Nullable StorageOperationMetrics metrics) {
     try {
       return retrieveOrThrow(message, metrics);
     } catch (CancellationException | ExternalStorageException e) {
+      throw e;
+    } catch (ReferenceCodecException e) {
+      // The task fails as it does when the codec fails on any other payload.
+      Throwables.throwIfUnchecked(e.getCause());
       throw e;
     } catch (RuntimeException e) {
       throw new ExternalStorageException("External storage retrieve failed", e);
@@ -128,6 +135,9 @@ public final class WorkflowRunStorage {
   /**
    * Encodes the references in {@code completion}, a completion of the run's latest task whose
    * payloads have been stored, if reference encoding is on.
+   *
+   * @throws ExternalStorageException if retrieving a local activity's stored type fails
+   * @throws ReferenceCodecException if the payload codec fails on a reference
    */
   public void encodeReferences(RespondWorkflowTaskCompletedRequest.Builder completion) {
     if (runner == null) {
@@ -148,7 +158,7 @@ public final class WorkflowRunStorage {
   }
 
   private PayloadCodec codec(SerializationContext context) {
-    return HeaderUtils.withContext(codec, context);
+    return ReferenceCodecException.thrownBy(HeaderUtils.withContext(codec, context));
   }
 
   /** Chooses the codec for each message of a task as the decode walk enters it. */
@@ -354,11 +364,17 @@ public final class WorkflowRunStorage {
       return null;
     }
     // The type may itself be stored, so this reads a retrieved copy.
+    Payloads retrieved;
+    try {
+      retrieved = runner.retrieve(type, cancellationToken);
+    } catch (CancellationException | ExternalStorageException e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw new ExternalStorageException("External storage retrieve failed", e);
+    }
     return LocalActivityMarkerUtils.getActivityTypeName(
         MarkerRecordedEventAttributes.newBuilder()
-            .putDetails(
-                LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY,
-                runner.retrieve(type, cancellationToken))
+            .putDetails(LocalActivityMarkerUtils.MARKER_ACTIVITY_TYPE_KEY, retrieved)
             .build());
   }
 

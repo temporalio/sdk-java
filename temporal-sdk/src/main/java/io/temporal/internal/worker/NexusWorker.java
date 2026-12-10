@@ -37,6 +37,7 @@ import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
@@ -423,9 +424,21 @@ final class NexusWorker implements SuspendableWorker {
             return;
           }
           taskFailed = true;
-          recordStorageFailure(metricsScope);
-          sendStorageFailure(
-              pollResponse.getTaskToken(), supportsTemporalFailure(pollResponse), metricsScope, e);
+          recordInternalHandlerError(metricsScope);
+          if (e instanceof ReferenceCodecException) {
+            sendReferenceCodecFailure(
+                pollResponse.getTaskToken(),
+                supportsTemporalFailure(pollResponse),
+                metricsScope,
+                (ReferenceCodecException) e,
+                NexusSerializationContexts.forRequest(pollResponse.getRequest()));
+          } else {
+            sendStorageFailure(
+                pollResponse.getTaskToken(),
+                supportsTemporalFailure(pollResponse),
+                metricsScope,
+                e);
+          }
           return;
         }
 
@@ -524,9 +537,20 @@ final class NexusWorker implements SuspendableWorker {
 
       try {
         sendReply(taskToken, supportsTemporalFailure(pollResponse), result, metricsScope, true);
+      } catch (ReferenceCodecException e) {
+        if (!failed) {
+          recordInternalHandlerError(metricsScope);
+        }
+        sendReferenceCodecFailure(
+            taskToken,
+            supportsTemporalFailure(pollResponse),
+            metricsScope,
+            e,
+            result.getSerializationContext());
+        return true;
       } catch (ExternalStorageException e) {
         if (!failed) {
-          recordStorageFailure(metricsScope);
+          recordInternalHandlerError(metricsScope);
         }
         sendStorageFailure(
             taskToken, supportsTemporalFailure(pollResponse), metricsScope, e.getCause());
@@ -686,7 +710,7 @@ final class NexusWorker implements SuspendableWorker {
           && pollResponse.getRequest().getCapabilities().getTemporalFailureResponses();
     }
 
-    private void recordStorageFailure(Scope metricsScope) {
+    private void recordInternalHandlerError(Scope metricsScope) {
       metricsScope
           .tagged(
               Collections.singletonMap(
@@ -712,6 +736,28 @@ final class NexusWorker implements SuspendableWorker {
           supportTemporalFailure,
           new NexusTaskHandler.Result(
               new HandlerException(HandlerException.ErrorType.INTERNAL, message, e)),
+          metricsScope,
+          false);
+    }
+
+    /**
+     * Reports a payload codec that failed on an external storage reference as the handler reports a
+     * codec that fails on any other payload. It bypasses external storage.
+     */
+    private void sendReferenceCodecFailure(
+        ByteString taskToken,
+        boolean supportTemporalFailure,
+        Scope metricsScope,
+        ReferenceCodecException e,
+        @Nullable NexusSerializationContext serializationContext) {
+      log.warn("The payload codec failed on an external storage reference of a nexus task", e);
+      sendReply(
+          taskToken,
+          supportTemporalFailure,
+          new NexusTaskHandler.Result(
+              new HandlerException(
+                  HandlerException.ErrorType.INTERNAL, "internal handler error", e.getCause()),
+              serializationContext),
           metricsScope,
           false);
     }
@@ -770,9 +816,11 @@ final class NexusWorker implements SuspendableWorker {
           task.getCompletionCallback());
     }
 
+    /** The codec for the references of a task in {@code context}. */
     private @Nullable PayloadCodec codec(@Nullable NexusSerializationContext context) {
       PayloadCodec codec = HeaderUtils.resolveHeaderCodec(dataConverter);
-      return context != null ? HeaderUtils.withContext(codec, context) : codec;
+      return ReferenceCodecException.thrownBy(
+          context != null ? HeaderUtils.withContext(codec, context) : codec);
     }
 
     private void storeOutbound(
@@ -789,6 +837,8 @@ final class NexusWorker implements SuspendableWorker {
             null,
             codec(serializationContext),
             storageCancellation.token());
+      } catch (ReferenceCodecException e) {
+        throw e;
       } catch (CancellationException e) {
         // A shutdown cancellation is not a task failure. Let it reach handle(), which abandons the
         // task rather than telling the server the handler failed.
