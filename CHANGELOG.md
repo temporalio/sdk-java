@@ -23,6 +23,11 @@ to docs, or any other relevant information.
 - Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
   references, options builders, and outbound interceptor hooks. Requires a server supporting the
   system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
+- Added experimental Azure Blob Storage external payload storage through the optional
+  `temporal-payload-storage-azureblobdriver` and `temporal-payload-storage-azureblobdriver-azuresdk`
+  modules. Uploads skip blobs that already exist and never overwrite them, containers can be chosen
+  per payload, and downloads are verified against their SHA-256 hash. Blob names match the Python
+  SDK's Azure Blob Storage driver.
 
 ### Fixed
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.

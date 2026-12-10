@@ -35,6 +35,10 @@ include 'temporal-payload-storage-s3driver'
 project(':temporal-payload-storage-s3driver').projectDir = file('contrib/temporal-payload-storage-s3driver')
 include 'temporal-payload-storage-s3driver-awssdkv2'
 project(':temporal-payload-storage-s3driver-awssdkv2').projectDir = file('contrib/temporal-payload-storage-s3driver-awssdkv2')
+include 'temporal-payload-storage-azureblobdriver'
+project(':temporal-payload-storage-azureblobdriver').projectDir = file('contrib/temporal-payload-storage-azureblobdriver')
+include 'temporal-payload-storage-azureblobdriver-azuresdk'
+project(':temporal-payload-storage-azureblobdriver-azuresdk').projectDir = file('contrib/temporal-payload-storage-azureblobdriver-azuresdk')
 include 'temporal-payload-storage-gcsdriver'
 project(':temporal-payload-storage-gcsdriver').projectDir = file('contrib/temporal-payload-storage-gcsdriver')
 include 'temporal-payload-storage-gcsdriver-gcssdk'

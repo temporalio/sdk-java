@@ -1,0 +1,25 @@
+description = '''Temporal Java SDK External Storage Azure Blob Storage Driver - Azure Storage Blob Client'''
+
+apply from: "$rootDir/gradle/azurite.gradle"
+
+ext {
+    // 12.27.0 is the newest release whose azure-core keeps Jackson at 2.13.x, below the 2.15.x the
+    // SDK is built against, so it does not force a Jackson upgrade. Applications can still use a
+    // newer client.
+    azureStorageBlobVersion = '12.27.0'
+}
+
+dependencies {
+    api project(':temporal-payload-storage-azureblobdriver')
+    api "com.azure:azure-storage-blob:$azureStorageBlobVersion"
+
+    // For the @Experimental annotation only.
+    compileOnly project(':temporal-sdk')
+
+    // Exercise the Azure and Temporal dependencies together on the ordinary test classpath.
+    testImplementation project(':temporal-serviceclient')
+    testImplementation project(':temporal-sdk')
+    testImplementation "junit:junit:${junitVersion}"
+    testImplementation "org.mockito:mockito-core:${mockitoVersion}"
+    testRuntimeOnly group: 'ch.qos.logback', name: 'logback-classic', version: "${logbackVersion}"
+}
