@@ -19,6 +19,11 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### Added
+- Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
+  references, options builders, and outbound interceptor hooks. Requires a server supporting the
+  system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
+
 ### Fixed
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
@@ -74,9 +79,6 @@ to docs, or any other relevant information.
   Uploads skip objects that already exist and never overwrite them, buckets can be chosen per
   payload, and downloads are verified against their SHA-256 hash. The Google client adapter runs
   calls on its own thread pool or on an application-supplied executor.
-- Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
-  references, options builders, and outbound interceptor hooks. Requires a server supporting the
-  system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
 
 ### Changed
 - Upgraded gRPC Java from 1.76.0 to 1.86.0. The bundled BoringSSL provider prefers the
