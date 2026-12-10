@@ -19,6 +19,11 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### Added
+- Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
+  references, options builders, and outbound interceptor hooks. Requires a server supporting the
+  system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
+
 ### Fixed
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
