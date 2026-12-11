@@ -1,6 +1,5 @@
 package io.temporal.internal.client;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
@@ -302,7 +301,7 @@ public class RootWorkflowClientInvokerStorageTargetTest {
             DefaultDataConverter.STANDARD_INSTANCE,
             Collections.singletonList(new PrefixPayloadCodec()),
             false),
-        encodingReferences(ExternalStorage.newBuilder().setDriver(driver)));
+        ExternalStorage.newBuilder().setDriver(driver));
   }
 
   private static void assertEncodedReference(Payload payload) {

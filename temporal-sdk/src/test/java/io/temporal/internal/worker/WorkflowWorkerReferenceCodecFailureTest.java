@@ -1,7 +1,5 @@
 package io.temporal.internal.worker;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
-
 import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableMap;
 import com.uber.m3.tally.RootScopeBuilder;
@@ -62,10 +60,9 @@ public class WorkflowWorkerReferenceCodecFailureTest {
               WorkflowClientOptions.newBuilder()
                   .setDataConverter(converter(codec))
                   .setExternalStorage(
-                      encodingReferences(
-                              ExternalStorage.newBuilder()
-                                  .setDriver(driver)
-                                  .setPayloadSizeThreshold(0))
+                      ExternalStorage.newBuilder()
+                          .setDriver(driver)
+                          .setPayloadSizeThreshold(0)
                           .build())
                   .build())
           .setMetricsScope(

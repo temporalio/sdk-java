@@ -1,6 +1,5 @@
 package io.temporal.internal.worker;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -314,9 +313,7 @@ public class NexusWorkerTest {
 
   private static ExternalStorageRunner encodingStorage(StorageDriver driver) {
     return ExternalStorageRunner.create(
-        encodingReferences(
-                ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
-            .build(),
+        ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
         "default");
   }
 

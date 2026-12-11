@@ -24,6 +24,15 @@ to docs, or any other relevant information.
   references, options builders, and outbound interceptor hooks. Requires a server supporting the
   system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
 
+### Changed
+- **Experimental**: Clients and workers with external storage configured now encode new storage
+  references with the payload codec and mark them with `__temporal_external_storage_reference`
+  metadata, so a codec can encrypt or sign references like any other payload.
+- **Experimental**: Before upgrading a client or worker that writes external storage references to
+  this release, upgrade every client and worker that reads them, in any SDK, to a release that reads
+  encoded references: Java 1.42.0, Go v1.53.0, Python 1.38.0, TypeScript v1.28.0, .NET 1.23.0,
+  Ruby v1.13.0, Rust v1.4.0, or later. Older releases can't read encoded references.
+
 ### Fixed
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers

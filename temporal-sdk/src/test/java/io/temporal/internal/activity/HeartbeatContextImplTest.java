@@ -1,6 +1,6 @@
 package io.temporal.internal.activity;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
+import static io.temporal.payload.storage.ExternalStorageTestUtils.plainReferences;
 import static org.junit.Assert.*;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -812,7 +812,7 @@ public class HeartbeatContextImplTest {
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold);
     ExternalStorageRunner runner =
         ExternalStorageRunner.create(
-            (encodeReferences ? encodingReferences(storage) : storage).build(), "default");
+            (encodeReferences ? storage : plainReferences(storage)).build(), "default");
     return new HeartbeatContextImpl(
         service,
         "test-namespace",
