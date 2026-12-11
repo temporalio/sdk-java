@@ -19,6 +19,11 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### :boom: Breaking Changes
+- **Experimental**: Read the Nexus handler invocation cancellation token from
+  `Nexus.getOperationContext().getCancellationToken()`. Replace calls to
+  `Nexus.getOperationContext().getInfo().getCancellationToken()` introduced in 1.42.0.
+
 ### Added
 - Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
   references, options builders, and outbound interceptor hooks. Requires a server supporting the

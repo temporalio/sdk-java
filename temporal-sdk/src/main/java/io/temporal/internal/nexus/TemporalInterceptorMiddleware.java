@@ -30,6 +30,7 @@ public class TemporalInterceptorMiddleware implements OperationMiddleware {
     CancelSource<CancellationException> cancellationSource =
         new CancelSource<>(() -> new CancellationException(context.getMethodCancellationReason()));
     context.addMethodCancellationListener(cancellationSource::cancel);
+    temporalNexusContext.setCancellationToken(cancellationSource.token());
     inboundCallsInterceptor.init(
         new RootNexusOperationOutboundCallsInterceptor(
             temporalNexusContext.getMetricsScope(),
@@ -40,8 +41,7 @@ public class TemporalInterceptorMiddleware implements OperationMiddleware {
                 temporalNexusContext.getEndpoint(),
                 context.getService(),
                 context.getOperation(),
-                Strings.emptyToNull(temporalNexusContext.getRequestId()),
-                cancellationSource.token())));
+                Strings.emptyToNull(temporalNexusContext.getRequestId()))));
     return new OperationInterceptorConverter(inboundCallsInterceptor);
   }
 

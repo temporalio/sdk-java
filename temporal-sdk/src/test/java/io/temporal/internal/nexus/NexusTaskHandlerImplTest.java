@@ -441,7 +441,7 @@ public class NexusTaskHandlerImplTest {
     @TemporalOperation
     public TemporalOperationResult<String> operation(TemporalNexusClient client, String input) {
       CancellationToken<CancellationException> token =
-          Nexus.getOperationContext().getInfo().getCancellationToken();
+          Nexus.getOperationContext().getCancellationToken();
       CountDownLatch cancelled = new CountDownLatch(1);
       try (CancellationToken.Registration ignored = token.onCancel(cancelled::countDown)) {
         if (!cancelled.await(5, TimeUnit.SECONDS)) {
