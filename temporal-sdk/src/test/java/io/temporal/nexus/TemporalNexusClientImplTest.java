@@ -43,7 +43,7 @@ import org.mockito.MockedStatic;
  *
  * <p>The {@code markAsyncOperationStarted} guard fires as the very first statement in both {@code
  * startActivityImpl} and {@code invokeAndReturn}, so the second call always throws {@link
- * HandlerException}({@link HandlerException.ErrorType#BAD_REQUEST}) regardless of whether the first
+ * HandlerException}({@link HandlerException.ErrorType#INTERNAL}) regardless of whether the first
  * call's downstream RPC succeeded.
  */
 public class TemporalNexusClientImplTest {
@@ -174,7 +174,7 @@ public class TemporalNexusClientImplTest {
   }
 
   @Test
-  public void doubleStartActivity_secondCallThrowsBadRequest() {
+  public void doubleStartActivity_secondCallThrowsInternal() {
     StartActivityOptions options =
         StartActivityOptions.newBuilder()
             .setId("act-1")
@@ -183,7 +183,7 @@ public class TemporalNexusClientImplTest {
 
     client.startActivity(TestActivity.class, TestActivity::doSomething, options);
 
-    // Second call: markAsyncOperationStarted() sees the flag and must throw BAD_REQUEST
+    // Second call: markAsyncOperationStarted() sees the flag and must throw INTERNAL
     // immediately.
     HandlerException ex =
         Assert.assertThrows(
@@ -197,7 +197,7 @@ public class TemporalNexusClientImplTest {
                         .setStartToCloseTimeout(Duration.ofSeconds(10))
                         .build()));
 
-    Assert.assertEquals(HandlerException.ErrorType.BAD_REQUEST, ex.getErrorType());
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, ex.getErrorType());
     Assert.assertTrue(
         "Message should contain 'Only one async operation'",
         ex.getCause() instanceof IllegalStateException
@@ -209,13 +209,13 @@ public class TemporalNexusClientImplTest {
   // ---------- Workflow double-start ----------
 
   @Test
-  public void doubleStartWorkflow_secondCallThrowsBadRequest() {
+  public void doubleStartWorkflow_secondCallThrowsInternal() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder().setWorkflowId("wf-1").setTaskQueue(TASK_QUEUE).build();
 
     client.startWorkflow(BlockingWorkflow.class, BlockingWorkflow::execute, "input", options);
 
-    // Second call must throw BAD_REQUEST immediately.
+    // Second call must throw INTERNAL immediately.
     HandlerException ex =
         Assert.assertThrows(
             HandlerException.class,
@@ -229,7 +229,7 @@ public class TemporalNexusClientImplTest {
                         .setTaskQueue(TASK_QUEUE)
                         .build()));
 
-    Assert.assertEquals(HandlerException.ErrorType.BAD_REQUEST, ex.getErrorType());
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, ex.getErrorType());
     Assert.assertTrue(
         "Message should contain 'Only one async operation'",
         ex.getCause() instanceof IllegalStateException
@@ -241,7 +241,7 @@ public class TemporalNexusClientImplTest {
   // ---------- Mixed: workflow then activity ----------
 
   @Test
-  public void startWorkflowThenActivity_activityThrowsBadRequest() {
+  public void startWorkflowThenActivity_activityThrowsInternal() {
     WorkflowOptions wfOptions =
         WorkflowOptions.newBuilder().setWorkflowId("wf-mixed-1").setTaskQueue(TASK_QUEUE).build();
 
@@ -259,13 +259,13 @@ public class TemporalNexusClientImplTest {
                         .setStartToCloseTimeout(Duration.ofSeconds(10))
                         .build()));
 
-    Assert.assertEquals(HandlerException.ErrorType.BAD_REQUEST, ex.getErrorType());
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, ex.getErrorType());
   }
 
   // ---------- Mixed: activity then workflow ----------
 
   @Test
-  public void startActivityThenWorkflow_workflowThrowsBadRequest() {
+  public void startActivityThenWorkflow_workflowThrowsInternal() {
     StartActivityOptions actOptions =
         StartActivityOptions.newBuilder()
             .setId("act-mixed-2")
@@ -287,7 +287,7 @@ public class TemporalNexusClientImplTest {
                         .setTaskQueue(TASK_QUEUE)
                         .build()));
 
-    Assert.assertEquals(HandlerException.ErrorType.BAD_REQUEST, ex.getErrorType());
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, ex.getErrorType());
   }
 
   // ---------- Minimal stubs ----------
