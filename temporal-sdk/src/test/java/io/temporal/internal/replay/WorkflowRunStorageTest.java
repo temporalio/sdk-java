@@ -1,6 +1,6 @@
 package io.temporal.internal.replay;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
+import static io.temporal.payload.storage.ExternalStorageTestUtils.plainReferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
@@ -94,9 +94,7 @@ public class WorkflowRunStorageTest {
   // Writes references the way a writer with reference encoding on does.
   private final ExternalStorageRunner writer =
       ExternalStorageRunner.create(
-          encodingReferences(
-                  ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
-              .build(),
+          ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
           NAMESPACE);
   private final SingleWorkerOptions options = options(true);
 
@@ -679,7 +677,7 @@ public class WorkflowRunStorageTest {
                 DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec)))
         .setExternalStorageRunner(
             ExternalStorageRunner.create(
-                (encodeReferences ? encodingReferences(storage) : storage).build(), NAMESPACE))
+                (encodeReferences ? storage : plainReferences(storage)).build(), NAMESPACE))
         .build();
   }
 

@@ -1,9 +1,10 @@
 package io.temporal.internal.worker;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
+import static io.temporal.payload.storage.ExternalStorageTestUtils.plainReferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.Message;
 import io.nexusrpc.handler.OperationHandler;
@@ -16,17 +17,22 @@ import io.temporal.activity.LocalActivityOptions;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.history.v1.History;
+import io.temporal.api.sdk.v1.ExternalStorageReference;
 import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryRequest;
 import io.temporal.api.workflowservice.v1.GetWorkflowExecutionHistoryResponse;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
+import io.temporal.common.context.ContextPropagator;
 import io.temporal.common.converter.CodecDataConverter;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
+import io.temporal.common.converter.EncodingKeys;
 import io.temporal.internal.payload.storage.ContextKeyedCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
+import io.temporal.payload.codec.PayloadCodec;
+import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
 import io.temporal.testing.CloudTestExclusionNote;
@@ -44,6 +50,7 @@ import io.temporal.workflow.shared.TestNexusServices;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -51,45 +58,69 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.annotation.Nonnull;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 
 /**
  * A workflow whose history holds references encoded by a codec that only decodes under the context
  * it encoded with, so the workflow worker only completes it if it encodes and decodes each
  * reference with the context of the command or event that carries it, including after the run is
- * evicted and replayed.
+ * evicted and replayed. Every command carries a header, so a child's start header, which the server
+ * copies into the parent's history, is covered too.
+ *
+ * <p>It also runs with plain, unmarked references, as in histories written before references were
+ * encoded, which must be retrieved without the codec.
  */
 @CloudTestExclusionNote("Cloud CI does not provision the Nexus endpoint required by this test.")
 @Category(RequiresCloudProvisioning.class)
+@RunWith(Parameterized.class)
 public class WorkflowWorkerEncodedReferencesTest {
+  private static final String REFERENCE_MARKER = "__temporal_external_storage_reference";
 
-  private final TestStorageDriver driver = TestStorageDriver.create();
-  // Failure attributes are encoded, so that the failed workflow task's failure has a payload to
-  // store.
-  private final DataConverter converter =
-      new CodecDataConverter(
-          DefaultDataConverter.STANDARD_INSTANCE,
-          Collections.singletonList(new ContextKeyedCodec()),
-          true);
-  // Every payload is offloaded.
-  private final ExternalStorage storage =
-      encodingReferences(ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
-          .build();
+  @Parameterized.Parameters(name = "encodedReferences={0}")
+  public static Collection<Boolean> encodedReferences() {
+    return Arrays.asList(true, false);
+  }
 
-  @Rule
-  public SDKTestWorkflowRule testWorkflowRule =
-      SDKTestWorkflowRule.newBuilder()
-          .setWorkflowTypes(EncodedReferencesWorkflowImpl.class, ChildWorkflowImpl.class)
-          .setActivityImplementations(new EchoImpl())
-          .setNexusServiceImplementation(new EchoNexusServiceImpl())
-          .setWorkflowClientOptions(
-              WorkflowClientOptions.newBuilder()
-                  .setDataConverter(converter)
-                  .setExternalStorage(storage)
-                  .build())
-          .build();
+  private final boolean encodedReferences;
+  private final AtomicInteger plainReferencesDecoded = new AtomicInteger();
+
+  @Rule public SDKTestWorkflowRule testWorkflowRule;
+
+  public WorkflowWorkerEncodedReferencesTest(boolean encodedReferences) {
+    this.encodedReferences = encodedReferences;
+    // Failure attributes are encoded, so that the failed workflow task's failure has a payload to
+    // store.
+    DataConverter converter =
+        new CodecDataConverter(
+            DefaultDataConverter.STANDARD_INSTANCE,
+            Collections.singletonList(
+                new PlainReferenceCountingCodec(new ContextKeyedCodec(), plainReferencesDecoded)),
+            true);
+    // Every payload is offloaded.
+    ExternalStorage.Builder storage =
+        ExternalStorage.newBuilder()
+            .setDriver(TestStorageDriver.create())
+            .setPayloadSizeThreshold(0);
+    testWorkflowRule =
+        SDKTestWorkflowRule.newBuilder()
+            .setWorkflowTypes(EncodedReferencesWorkflowImpl.class, ChildWorkflowImpl.class)
+            .setActivityImplementations(new EchoImpl())
+            .setNexusServiceImplementation(new EchoNexusServiceImpl())
+            .setWorkflowClientOptions(
+                WorkflowClientOptions.newBuilder()
+                    .setDataConverter(converter)
+                    .setExternalStorage(
+                        (encodedReferences ? storage : plainReferences(storage)).build())
+                    .setContextPropagators(Collections.singletonList(new HeaderPropagator()))
+                    .build())
+            .build();
+  }
 
   @Test
   public void encodedReferencesDecodeWithTheContextOfTheirEvent() {
@@ -124,7 +155,16 @@ public class WorkflowWorkerEncodedReferencesTest {
     assertEquals(
         "activity:input local:input child:input nexus:input update:u signal:s",
         WorkflowStub.fromTyped(workflow).getResult(String.class));
+    assertEquals(
+        "the codec should not be given a plain reference", 0, plainReferencesDecoded.get());
     History history = history(workflowId);
+    if (!encodedReferences) {
+      assertEquals(
+          "every payload in the history should be a plain reference",
+          Collections.emptyList(),
+          payloadsThatAreNotPlainReferences(history));
+      return;
+    }
     assertEquals(
         "the history should hold references encoded in each context",
         new HashSet<>(
@@ -194,6 +234,26 @@ public class WorkflowWorkerEncodedReferencesTest {
     return unencoded;
   }
 
+  private static List<Payload> payloadsThatAreNotPlainReferences(History history) {
+    List<Payload> others = new ArrayList<>();
+    for (Payload payload : payloads(history)) {
+      if (!isPlainReference(payload)) {
+        others.add(payload);
+      }
+    }
+    return others;
+  }
+
+  /** True if {@code payload} is an unmarked reference that no codec encoded. */
+  private static boolean isPlainReference(Payload payload) {
+    Map<String, ByteString> metadata = payload.getMetadataMap();
+    return ByteString.copyFromUtf8("json/protobuf")
+            .equals(metadata.get(EncodingKeys.METADATA_ENCODING_KEY))
+        && ByteString.copyFromUtf8(ExternalStorageReference.getDescriptor().getFullName())
+            .equals(metadata.get(EncodingKeys.METADATA_MESSAGE_TYPE_KEY))
+        && !metadata.containsKey(REFERENCE_MARKER);
+  }
+
   private static List<Payload> payloads(Message message) {
     List<Payload> payloads = new ArrayList<>();
     collectPayloads(message, payloads);
@@ -221,6 +281,73 @@ public class WorkflowWorkerEncodedReferencesTest {
         collectPayloads(field.getValue(), payloads);
       }
     }
+  }
+
+  /** Counts the plain references it is asked to decode, which a codec must never see. */
+  private static final class PlainReferenceCountingCodec implements PayloadCodec {
+    private final PayloadCodec delegate;
+    private final AtomicInteger plainReferencesDecoded;
+
+    PlainReferenceCountingCodec(PayloadCodec delegate, AtomicInteger plainReferencesDecoded) {
+      this.delegate = delegate;
+      this.plainReferencesDecoded = plainReferencesDecoded;
+    }
+
+    @Override
+    @Nonnull
+    public PayloadCodec withContext(@Nonnull SerializationContext context) {
+      return new PlainReferenceCountingCodec(delegate.withContext(context), plainReferencesDecoded);
+    }
+
+    @Override
+    @Nonnull
+    public List<Payload> encode(@Nonnull List<Payload> payloads) {
+      return delegate.encode(payloads);
+    }
+
+    @Override
+    @Nonnull
+    public List<Payload> decode(@Nonnull List<Payload> payloads) {
+      for (Payload payload : payloads) {
+        if (isPlainReference(payload)) {
+          plainReferencesDecoded.incrementAndGet();
+        }
+      }
+      return delegate.decode(payloads);
+    }
+  }
+
+  /** Puts a header on every command, and checks that each one arrives intact. */
+  private static final class HeaderPropagator implements ContextPropagator {
+    private static final String KEY = "test-header";
+    private static final Payload VALUE =
+        DefaultDataConverter.STANDARD_INSTANCE.toPayload("header-value").get();
+
+    @Override
+    public String getName() {
+      return KEY;
+    }
+
+    @Override
+    public Map<String, Payload> serializeContext(Object context) {
+      return Collections.singletonMap(KEY, VALUE);
+    }
+
+    @Override
+    public Object deserializeContext(Map<String, Payload> header) {
+      if (header.containsKey(KEY)) {
+        assertEquals(VALUE, header.get(KEY));
+      }
+      return "header-value";
+    }
+
+    @Override
+    public Object getCurrentContext() {
+      return "header-value";
+    }
+
+    @Override
+    public void setCurrentContext(Object context) {}
   }
 
   @WorkflowInterface

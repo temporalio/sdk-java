@@ -1,6 +1,5 @@
 package io.temporal.internal.worker;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -72,9 +71,7 @@ public class ActivityWorkerExternalStorageCauseTest {
   private final ReferenceFailingCodec codec = new ReferenceFailingCodec();
   private final ExternalStorageRunner encodingStorage =
       ExternalStorageRunner.create(
-          encodingReferences(
-                  ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
-              .build(),
+          ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
           "default");
   private final DataConverter codecConverter =
       new CodecDataConverter(

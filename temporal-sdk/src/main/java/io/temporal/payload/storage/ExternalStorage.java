@@ -12,7 +12,13 @@ import java.util.Set;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
-/** Configuration for offloading large payloads to external storage. */
+/**
+ * Configuration for offloading large payloads to external storage.
+ *
+ * <p>The references that replace stored payloads are encoded with the payload codec, like any other
+ * payload. A custom {@link io.temporal.common.converter.DataConverter} must implement {@link
+ * io.temporal.payload.codec.PayloadCodecProvider} for its codec to apply to references.
+ */
 @Experimental
 public final class ExternalStorage {
   static final int DEFAULT_PAYLOAD_SIZE_THRESHOLD = 256 * 1024;
@@ -80,8 +86,7 @@ public final class ExternalStorage {
     private StorageDriverSelector driverSelector;
     private int payloadSizeThreshold = ExternalStorage.DEFAULT_PAYLOAD_SIZE_THRESHOLD;
     private int maxConcurrentPayloadVisits = ExternalStorage.DEFAULT_MAX_CONCURRENT_PAYLOAD_VISITS;
-    // Off until readers that decode encoded references have had a release to roll out.
-    private boolean encodeReferences = false;
+    private boolean encodeReferences = true;
 
     private Builder() {}
 
@@ -120,7 +125,10 @@ public final class ExternalStorage {
       return this;
     }
 
-    /** For internal use only. Encodes references with the payload codec after storing. */
+    /**
+     * For internal use only. Set to {@code false} to write plain, unmarked references, like the
+     * ones in histories written before references were encoded.
+     */
     @VisibleForTesting
     Builder setEncodeReferences(boolean encodeReferences) {
       this.encodeReferences = encodeReferences;
