@@ -54,8 +54,10 @@ import java.lang.annotation.*;
  * }</pre>
  *
  * <p>Access information about the current invocation through {@link NexusOperationContext#getInfo()
- * Nexus.getOperationContext().getInfo()}, including its cancellation token and {@linkplain
- * NexusOperationInfo#getRequestId() start request ID}.
+ * Nexus.getOperationContext().getInfo()}, including the {@linkplain
+ * NexusOperationInfo#getRequestId() start request ID}. Observe invocation cancellation through
+ * {@link NexusOperationContext#getCancellationToken()
+ * Nexus.getOperationContext().getCancellationToken()}.
  *
  * <p>For custom cancel, or any other handler composition, use {@link OperationImpl} with a {@link
  * TemporalOperationHandler} subclass that overrides {@link
