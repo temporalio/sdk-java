@@ -633,7 +633,7 @@ final class TemporalNexusClientImpl implements TemporalNexusClient {
   private void markAsyncOperationStarted() {
     if (!asyncOperationStarted.compareAndSet(false, true)) {
       throw new HandlerException(
-          HandlerException.ErrorType.BAD_REQUEST,
+          HandlerException.ErrorType.INTERNAL,
           new IllegalStateException(
               "Only one async operation can be started per operation handler invocation. "
                   + "Use getWorkflowClient() for additional workflow interactions."));
