@@ -3,6 +3,7 @@ package io.temporal.nexus;
 import com.uber.m3.tally.Scope;
 import io.temporal.client.WorkflowClient;
 import io.temporal.common.CancellationToken;
+import io.temporal.common.Experimental;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import java.util.concurrent.CancellationException;
 
@@ -25,6 +26,7 @@ public interface NexusOperationContext {
    *
    * <p>Cancellation callbacks may run on the Nexus timeout thread and must return promptly.
    */
+  @Experimental
   CancellationToken<CancellationException> getCancellationToken();
 
   /**
