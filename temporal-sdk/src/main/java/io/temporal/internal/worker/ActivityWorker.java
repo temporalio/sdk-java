@@ -27,6 +27,7 @@ import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.internal.logging.LoggerTag;
 import io.temporal.internal.logging.PrefixedMdc;
+import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
@@ -34,6 +35,7 @@ import io.temporal.internal.payload.storage.ActivityStorageTargets;
 import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.NexusStorageTargets;
 import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.internal.worker.ActivityTaskHandler.Result;
@@ -305,6 +307,19 @@ final class ActivityWorker implements SuspendableWorker {
             Strings.emptyToNull(execution.getRunId()),
             pollResponse.getWorkflowType().getName())
         .build();
+  }
+
+  // A standalone activity started from a Nexus operation handler returns its result and failure to
+  // the Nexus caller. Its heartbeat details never reach the caller: they go back to the activity's
+  // own next attempt.
+  static StorageDriverTargetInfo completionStorageTargetForActivityTask(
+      String namespace, PollActivityTaskQueueResponseOrBuilder pollResponse) {
+    if (pollResponse.hasPropagatedNexusSerializationContext()) {
+      return NexusStorageTargets.of(
+          PropagatedNexusSerializationContext.fromProto(
+              pollResponse.getPropagatedNexusSerializationContext()));
+    }
+    return storageTargetForActivityTask(namespace, pollResponse);
   }
 
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<ActivityTask> {
@@ -597,7 +612,7 @@ final class ActivityWorker implements SuspendableWorker {
         ExternalStorageOperations.store(
             externalStorageRunner,
             builder,
-            storageTargetForActivityTask(namespace, pollResponse),
+            completionStorageTargetForActivityTask(namespace, pollResponse),
             null,
             codec(ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))),
             storageCancellation.token());

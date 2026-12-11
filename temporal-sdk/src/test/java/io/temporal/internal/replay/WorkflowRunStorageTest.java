@@ -14,6 +14,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
+import io.temporal.api.command.v1.FailWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.RecordMarkerCommandAttributes;
 import io.temporal.api.command.v1.ScheduleActivityTaskCommandAttributes;
 import io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributes;
@@ -613,6 +614,62 @@ public class WorkflowRunStorageTest {
   }
 
   @Test
+  public void payloadsReturnedToANexusCallerHaveItsContextWithoutACodec() {
+    WorkflowRunStorage storage =
+        new WorkflowRunStorage(
+            NAMESPACE,
+            task(),
+            SingleWorkerOptions.newBuilder()
+                .setDataConverter(DefaultDataConverter.STANDARD_INSTANCE)
+                .setExternalStorageRunner(
+                    ExternalStorageRunner.create(
+                        ExternalStorage.newBuilder().setDriver(driver).build(), NAMESPACE))
+                .build());
+    PollWorkflowTaskQueueResponse.Builder task =
+        task(
+            HistoryEvent.newBuilder()
+                .setEventId(1)
+                .setEventType(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+                .setWorkflowExecutionStartedEventAttributes(
+                    WorkflowExecutionStartedEventAttributes.newBuilder()
+                        .setPropagatedNexusSerializationContext(propagatedNexusContext()))
+                .build(),
+            HistoryEvent.newBuilder()
+                .setEventId(5)
+                .setEventType(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_ACCEPTED)
+                .setWorkflowExecutionUpdateAcceptedEventAttributes(
+                    WorkflowExecutionUpdateAcceptedEventAttributes.newBuilder()
+                        .setAcceptedRequest(nexusUpdate("accepted")))
+                .build());
+    task.addMessages(message(nexusUpdate("in-task")));
+    storage.retrieveTask(task, null);
+
+    assertEquals(
+        NEXUS,
+        storage.returnedNexusContext(CompleteWorkflowExecutionCommandAttributes.newBuilder()));
+    assertEquals(
+        NEXUS, storage.returnedNexusContext(FailWorkflowExecutionCommandAttributes.newBuilder()));
+    assertEquals(NEXUS, storage.returnedNexusContext(response("accepted")));
+    assertEquals(NEXUS, storage.returnedNexusContext(response("in-task")));
+    assertEquals(
+        NEXUS,
+        storage.returnedNexusContext(
+            Rejection.newBuilder().setRejectedRequest(nexusUpdate("rejected"))));
+    assertNull(storage.returnedNexusContext(response("from-a-client")));
+    assertNull(storage.returnedNexusContext(ScheduleActivityTaskCommandAttributes.newBuilder()));
+  }
+
+  @Test
+  public void aResultIsNotReturnedToANexusCallerWhenNoNexusCallerStartedTheRun() {
+    WorkflowRunStorage storage = storage();
+    storage.retrieveTask(task(started()), null);
+
+    assertNull(
+        storage.returnedNexusContext(CompleteWorkflowExecutionCommandAttributes.newBuilder()));
+    assertNull(storage.returnedNexusContext(FailWorkflowExecutionCommandAttributes.newBuilder()));
+  }
+
+  @Test
   public void aCompletionsReferencesStayPlainWithReferenceEncodingOff() {
     WorkflowRunStorage storage = new WorkflowRunStorage(NAMESPACE, task(), options(false));
     storage.retrieveTask(task(started()), null);
@@ -761,6 +818,10 @@ public class WorkflowRunStorageTest {
         .setInput(Input.newBuilder().setName("u").setArgs(payloads("arg")))
         .setPropagatedNexusSerializationContext(propagatedNexusContext())
         .build();
+  }
+
+  private static Response.Builder response(String updateId) {
+    return Response.newBuilder().setMeta(Meta.newBuilder().setUpdateId(updateId));
   }
 
   private static PropagatedSerializationContext propagatedNexusContext() {

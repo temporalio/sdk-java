@@ -1,9 +1,11 @@
 package io.temporal.payload.storage.gcsdriver;
 
 import io.temporal.payload.storage.StorageDriverActivityInfo;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import java.nio.charset.StandardCharsets;
+import javax.annotation.Nullable;
 
 /** Builds versioned object names using the Go GCS driver's segment encoding. */
 final class GcsStorageKey {
@@ -15,14 +17,14 @@ final class GcsStorageKey {
 
   static String forPayload(StorageDriverTargetInfo target, String hexDigest) {
     String digest = "/d/sha256/" + hexDigest;
-    String namespace;
+    StorageDriverNexusInfo nexus = nexusWithEndpoint(target);
+    String prefix;
     String name;
     if (target instanceof StorageDriverWorkflowInfo) {
       StorageDriverWorkflowInfo workflow = (StorageDriverWorkflowInfo) target;
-      namespace = escapePathSegment(workflow.getNamespace());
+      prefix = "v0/ns/" + escapePathSegment(workflow.getNamespace());
       name =
-          "v0/ns/"
-              + namespace
+          prefix
               + "/wt/"
               + escapePathSegment(workflow.getType())
               + "/wi/"
@@ -32,10 +34,9 @@ final class GcsStorageKey {
               + digest;
     } else if (target instanceof StorageDriverActivityInfo) {
       StorageDriverActivityInfo activity = (StorageDriverActivityInfo) target;
-      namespace = escapePathSegment(activity.getNamespace());
+      prefix = "v0/ns/" + escapePathSegment(activity.getNamespace());
       name =
-          "v0/ns/"
-              + namespace
+          prefix
               + "/at/"
               + escapePathSegment(activity.getType())
               + "/ai/"
@@ -43,16 +44,37 @@ final class GcsStorageKey {
               + "/ri/"
               + escapePathSegment(activity.getRunId())
               + digest;
+    } else if (nexus != null) {
+      prefix = "v0/ep/" + escapePathSegment(nexus.getEndpoint());
+      name =
+          prefix
+              + "/sv/"
+              + escapePathSegment(nexus.getService())
+              + "/op/"
+              + escapePathSegment(nexus.getOperation())
+              + digest;
     } else {
       return "v0" + digest;
     }
     if (utf8Length(name) > MAX_NAME_BYTES) {
-      name = "v0/ns/" + namespace + digest;
+      // Keep the namespace or endpoint scope for authorization policies.
+      name = prefix + digest;
     }
     if (utf8Length(name) > MAX_NAME_BYTES) {
       throw new GcsStorageException("object name exceeds maximum 1024 UTF-8 bytes: " + name);
     }
     return name;
+  }
+
+  // Without an endpoint there is no authorization scope to key by.
+  private static @Nullable StorageDriverNexusInfo nexusWithEndpoint(
+      StorageDriverTargetInfo target) {
+    if (!(target instanceof StorageDriverNexusInfo)) {
+      return null;
+    }
+    StorageDriverNexusInfo nexus = (StorageDriverNexusInfo) target;
+    String endpoint = nexus.getEndpoint();
+    return endpoint != null && !endpoint.isEmpty() ? nexus : null;
   }
 
   private static int utf8Length(String value) {

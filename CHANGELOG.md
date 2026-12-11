@@ -23,8 +23,22 @@ to docs, or any other relevant information.
 - Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
   references, options builders, and outbound interceptor hooks. Requires a server supporting the
   system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
+- **Experimental**: Add `StorageDriverNexusInfo`, an external storage target that identifies a Nexus
+  operation by endpoint, service and operation. A workflow scheduling a Nexus operation, a
+  standalone Nexus client starting one, and the Nexus handler now store the operation's payloads
+  with this target. A summary that a workflow gives the operation keeps the workflow as its target,
+  and so do System Nexus operations that declare no target of their own.
 
 ### Changed
+- **Experimental**: External storage now stores the result and failure of a workflow or standalone
+  activity that a Nexus handler started, and the outcome of an update it sent, with the Nexus
+  operation as the target instead of the backing execution. Completing such an activity from a
+  client with a `NexusSerializationContext` does the same. Heartbeat details keep their usual
+  target.
+- **Experimental**: The S3 and GCS storage drivers now write payloads stored for a Nexus operation
+  under `v0/ep/{endpoint}/sv/{service}/op/{operation}/d/sha256/{hash}`, scoped by the endpoint
+  instead of a namespace, so the caller and the handler share one prefix. A policy that allows only
+  `v0/ns/*` must also allow `v0/ep/*`. Existing objects remain retrievable.
 - **Experimental**: Clients and workers with external storage configured now encode new storage
   references with the payload codec and mark them with `__temporal_external_storage_reference`
   metadata, so a codec can encrypt or sign references like any other payload.

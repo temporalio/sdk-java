@@ -37,6 +37,7 @@ import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.NexusStorageTargets;
 import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.codec.PayloadCodec;
@@ -833,7 +834,7 @@ final class NexusWorker implements SuspendableWorker {
         ExternalStorageOperations.store(
             externalStorageRunner,
             builder,
-            null,
+            serializationContext != null ? NexusStorageTargets.of(serializationContext) : null,
             null,
             codec(serializationContext),
             storageCancellation.token());
