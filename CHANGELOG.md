@@ -30,6 +30,9 @@ to docs, or any other relevant information.
   system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
 
 ### Fixed
+- Preserve workflow versioning overrides when describing schedules and updating their existing actions.
+- **Experimental**: External storage for workflow-side signal-with-start now selects drivers
+  using the destination workflow's namespace, ID, and type instead of the calling workflow.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
 

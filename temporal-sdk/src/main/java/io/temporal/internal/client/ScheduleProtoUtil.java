@@ -526,6 +526,14 @@ public class ScheduleProtoUtil {
         wfOptionsBuilder.setPriority(ProtoConverters.fromProto(startWfAction.getPriority()));
       }
 
+      if (startWfAction.hasVersioningOverride()) {
+        io.temporal.common.VersioningOverride versioningOverride =
+            ProtoConverters.fromProto(startWfAction.getVersioningOverride());
+        if (versioningOverride != null) {
+          wfOptionsBuilder.setVersioningOverride(versioningOverride);
+        }
+      }
+
       builder.setOptions(wfOptionsBuilder.build());
       ScheduleActionStartWorkflow result = builder.build();
       if (userMetadata != null && externalStorage != null) {

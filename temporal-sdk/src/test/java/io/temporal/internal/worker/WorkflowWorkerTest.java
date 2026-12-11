@@ -26,6 +26,7 @@ import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.ContinueAsNewWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.ScheduleActivityTaskCommandAttributes;
+import io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributes;
 import io.temporal.api.command.v1.SignalExternalWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.StartChildWorkflowExecutionCommandAttributes;
 import io.temporal.api.common.v1.ActivityType;
@@ -1224,6 +1225,138 @@ public class WorkflowWorkerTest {
   }
 
   /** One driver for these tests: stores in memory, and can block or fail on demand. */
+  @Test
+  public void deriveStorageTargetPointsSystemNexusAtTheDestinationNamespace() {
+    StorageDriverWorkflowInfo caller =
+        new StorageDriverWorkflowInfo("caller-ns", "caller", "caller-run", "Caller");
+    SignalWithStartWorkflowExecutionRequest request =
+        SignalWithStartWorkflowExecutionRequest.newBuilder()
+            .setNamespace("destination-ns")
+            .setWorkflowId("destination")
+            .setWorkflowType(WorkflowType.newBuilder().setName("Destination"))
+            .setInput(
+                Payloads.newBuilder()
+                    .addPayloads(Payload.newBuilder().setData(ByteString.copyFromUtf8("opaque"))))
+            .build();
+    Command command =
+        Command.newBuilder()
+            .setScheduleNexusOperationCommandAttributes(
+                ScheduleNexusOperationCommandAttributes.newBuilder()
+                    .setEndpoint(
+                        io.temporal.internal.nexus.system.SystemNexusDataConverter.ENDPOINT)
+                    .setService("temporal.api.workflowservice.v1.WorkflowService")
+                    .setOperation("SignalWithStartWorkflowExecution")
+                    .setInput(
+                        io.temporal.internal.payload.visitor.SystemNexusPayloads.pack(request)))
+            .build();
+
+    assertEquals(
+        new StorageDriverWorkflowInfo("destination-ns", "destination", null, "Destination"),
+        WorkflowWorker.deriveStorageTarget(
+            "caller-ns", caller, command.getScheduleNexusOperationCommandAttributes()));
+    assertSame(caller, WorkflowWorker.deriveStorageTarget("caller-ns", caller, command));
+
+    Payload summary =
+        Payload.newBuilder().setData(ByteString.copyFromUtf8("caller-summary")).build();
+    Payload followingSummary =
+        Payload.newBuilder().setData(ByteString.copyFromUtf8("following-summary")).build();
+    RespondWorkflowTaskCompletedRequest.Builder completion =
+        RespondWorkflowTaskCompletedRequest.newBuilder()
+            .addCommands(
+                command.toBuilder()
+                    .setUserMetadata(
+                        io.temporal.api.sdk.v1.UserMetadata.newBuilder().setSummary(summary)))
+            .addCommands(
+                Command.newBuilder()
+                    .setUserMetadata(
+                        io.temporal.api.sdk.v1.UserMetadata.newBuilder()
+                            .setSummary(followingSummary))
+                    .setScheduleNexusOperationCommandAttributes(
+                        ScheduleNexusOperationCommandAttributes.newBuilder()
+                            .setEndpoint("ordinary-endpoint")
+                            .setInput(
+                                Payload.newBuilder()
+                                    .setData(ByteString.copyFromUtf8("ordinary-input")))));
+    java.util.Map<String, StorageDriverTargetInfo> targets = new java.util.HashMap<>();
+    io.temporal.internal.payload.visitor.PayloadVisitors.visit(
+            completion,
+            io.temporal.internal.payload.visitor.PayloadVisitorOptions
+                .<StorageDriverTargetInfo>newBuilder(
+                    (target, payloads) -> {
+                      for (Payload payload : payloads) {
+                        targets.put(payload.getData().toStringUtf8(), target);
+                      }
+                      return CompletableFuture.completedFuture(payloads);
+                    })
+                .setInitialContext(caller)
+                .setMessageVisitor(
+                    (current, message) ->
+                        WorkflowWorker.deriveStorageTarget("caller-ns", current, message))
+                .build())
+        .join();
+    java.util.Map<String, StorageDriverTargetInfo> expected = new java.util.HashMap<>();
+    expected.put("caller-summary", caller);
+    expected.put(
+        "opaque",
+        new StorageDriverWorkflowInfo("destination-ns", "destination", null, "Destination"));
+    expected.put("following-summary", caller);
+    expected.put("ordinary-input", caller);
+    assertEquals(expected, targets);
+  }
+
+  @Test
+  @Parameters({"ordinary-endpoint,true", "__temporal_system,false"})
+  public void deriveStorageTargetKeepsNonSystemNexusOnTheCaller(
+      String endpoint, boolean markedPayload) {
+    StorageDriverWorkflowInfo caller =
+        new StorageDriverWorkflowInfo("caller-ns", "caller", "caller-run", "Caller");
+    Payload input =
+        markedPayload
+            ? io.temporal.internal.payload.visitor.SystemNexusPayloads.pack(
+                SignalWithStartWorkflowExecutionRequest.newBuilder()
+                    .setNamespace("destination-ns")
+                    .setWorkflowId("destination")
+                    .build())
+            : Payload.newBuilder().setData(ByteString.copyFromUtf8("opaque")).build();
+    Command command =
+        Command.newBuilder()
+            .setScheduleNexusOperationCommandAttributes(
+                ScheduleNexusOperationCommandAttributes.newBuilder()
+                    .setEndpoint(endpoint)
+                    .setService("temporal.api.workflowservice.v1.WorkflowService")
+                    .setOperation("SignalWithStartWorkflowExecution")
+                    .setInput(input))
+            .build();
+
+    assertSame(
+        caller,
+        WorkflowWorker.deriveStorageTarget(
+            "caller-ns", caller, command.getScheduleNexusOperationCommandAttributes()));
+  }
+
+  @Test
+  public void deriveStorageTargetKeepsUnknownSystemOperationsOnTheCaller() {
+    StorageDriverWorkflowInfo caller =
+        new StorageDriverWorkflowInfo("caller-ns", "caller", "caller-run", "Caller");
+    Command command =
+        Command.newBuilder()
+            .setScheduleNexusOperationCommandAttributes(
+                ScheduleNexusOperationCommandAttributes.newBuilder()
+                    .setEndpoint(
+                        io.temporal.internal.nexus.system.SystemNexusDataConverter.ENDPOINT)
+                    .setService("temporal.api.workflowservice.v1.WorkflowService")
+                    .setOperation("UnknownOperation")
+                    .setInput(
+                        io.temporal.internal.payload.visitor.SystemNexusPayloads.pack(
+                            SignalWithStartWorkflowExecutionRequest.getDefaultInstance())))
+            .build();
+
+    assertSame(
+        caller,
+        WorkflowWorker.deriveStorageTarget(
+            "caller-ns", caller, command.getScheduleNexusOperationCommandAttributes()));
+  }
+
   @Test
   public void deriveStorageTargetPointsACompletionAtItsParent() {
     StorageDriverTargetInfo child = new StorageDriverWorkflowInfo("ns", "child", "run-1", "Child");

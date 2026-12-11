@@ -27,6 +27,7 @@ import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
 import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.WorkflowReplayer;
@@ -60,8 +61,33 @@ public class SystemSignalWithStartIntegrationTest {
   private final boolean externalStorageEnabled;
   private final boolean batchCodecEnabled;
   private final TestStorageDriver storageDriver = TestStorageDriver.named("signal-with-start");
+  private final TestStorageDriver firstDestinationStorage =
+      TestStorageDriver.named("first-destination");
+  private final TestStorageDriver secondDestinationStorage =
+      TestStorageDriver.named("second-destination");
   private final ExternalStorage storage =
-      ExternalStorage.newBuilder().setDriver(storageDriver).setPayloadSizeThreshold(0).build();
+      ExternalStorage.newBuilder()
+          .setDrivers(
+              Arrays.asList(storageDriver, firstDestinationStorage, secondDestinationStorage))
+          .setDriverSelector(
+              (context, payload) -> {
+                if (context.getTarget() instanceof StorageDriverWorkflowInfo) {
+                  StorageDriverWorkflowInfo target =
+                      (StorageDriverWorkflowInfo) context.getTarget();
+                  if ("SystemSignalTarget".equals(target.getType())) {
+                    assertEquals(context.getNamespace(), target.getNamespace());
+                    if (payload.containsMetadata(DestinationCodec.KEY)) {
+                      assertEquals(
+                          target.getNamespace() + "/" + target.getId(),
+                          payload.getMetadataOrThrow(DestinationCodec.KEY).toStringUtf8());
+                    }
+                    return destinationStorage(target.getId());
+                  }
+                }
+                return storageDriver;
+              })
+          .setPayloadSizeThreshold(0)
+          .build();
 
   @Rule public final SDKTestWorkflowRule rule;
 
@@ -164,6 +190,7 @@ public class SystemSignalWithStartIntegrationTest {
         "start:first:second",
         rule.getWorkflowClient().newUntypedWorkflowStub(target).getResult(String.class));
     assertStorageUsed();
+    assertDestinationStorage(target);
     String callerId =
         io.temporal.client.WorkflowStub.fromTyped(caller).getExecution().getWorkflowId();
     WorkflowReplayer.replayWorkflowExecution(rule.getExecutionHistory(callerId), rule.getWorker());
@@ -179,6 +206,7 @@ public class SystemSignalWithStartIntegrationTest {
       assertEquals(
           "start:first:second",
           rule.getWorkflowClient().newUntypedWorkflowStub(target).getResult(String.class));
+      assertDestinationStorage(target);
     }
     assertStorageUsed();
     String callerId = WorkflowStub.fromTyped(caller).getExecution().getWorkflowId();
@@ -206,6 +234,11 @@ public class SystemSignalWithStartIntegrationTest {
               ExternalStorageReference.getDescriptor().getFullName(),
               payload.getMetadataOrThrow("messageType").toStringUtf8());
           assertTrue(payload.getExternalPayloadsCount() > 0);
+          ExternalStorageReference.Builder reference = ExternalStorageReference.newBuilder();
+          com.google.protobuf.util.JsonFormat.parser()
+              .merge(payload.getData().toStringUtf8(), reference);
+          assertEquals(
+              destinationStorage(request.getWorkflowId()).getName(), reference.getDriverName());
         }
         request =
             ExternalStorageRunner.create(storage, request.getNamespace())
@@ -239,13 +272,48 @@ public class SystemSignalWithStartIntegrationTest {
   }
 
   private void replayTarget(String workflowId) throws Exception {
-    int retrievesBeforeReplay = storageDriver.retrieves.get();
+    TestStorageDriver destination = destinationStorage(workflowId);
+    TestStorageDriver other =
+        destination == firstDestinationStorage ? secondDestinationStorage : firstDestinationStorage;
+    int retrievesBeforeReplay = destination.retrieves.get();
+    int otherRetrievesBeforeReplay = other.retrieves.get();
     WorkflowReplayer.replayWorkflowExecution(
         rule.getExecutionHistory(workflowId), rule.getWorker());
     if (externalStorageEnabled) {
       assertTrue(
           "Target replay must retrieve the stored workflow and signal inputs",
-          storageDriver.retrieves.get() > retrievesBeforeReplay);
+          destination.retrieves.get() > retrievesBeforeReplay);
+      assertEquals(
+          "Replay must not retrieve another destination's payloads",
+          otherRetrievesBeforeReplay,
+          other.retrieves.get());
+    }
+  }
+
+  private TestStorageDriver destinationStorage(String workflowId) {
+    return workflowId.endsWith("-second") ? secondDestinationStorage : firstDestinationStorage;
+  }
+
+  private void assertDestinationStorage(String workflowId) {
+    if (!externalStorageEnabled) return;
+    TestStorageDriver destination = destinationStorage(workflowId);
+    assertTrue("Destination driver must store payloads", destination.stores.get() > 0);
+    assertTrue("Destination driver must retrieve payloads", destination.retrieves.get() > 0);
+    boolean storedStartRequest = false;
+    for (io.temporal.payload.storage.StorageDriverTargetInfo target : destination.targets) {
+      assertTrue(target instanceof StorageDriverWorkflowInfo);
+      StorageDriverWorkflowInfo workflow = (StorageDriverWorkflowInfo) target;
+      assertEquals(rule.getWorkflowClient().getOptions().getNamespace(), workflow.getNamespace());
+      assertEquals(workflowId, workflow.getId());
+      assertEquals("SystemSignalTarget", workflow.getType());
+      if (workflow.getRunId() == null) storedStartRequest = true;
+    }
+    assertTrue("Start-request storage must not be pinned to a run", storedStartRequest);
+    for (io.temporal.payload.storage.StorageDriverTargetInfo target : storageDriver.targets) {
+      assertFalse(
+          "Destination payloads must not use caller storage",
+          target instanceof StorageDriverWorkflowInfo
+              && workflowId.equals(((StorageDriverWorkflowInfo) target).getId()));
     }
   }
 
@@ -253,14 +321,17 @@ public class SystemSignalWithStartIntegrationTest {
     if (externalStorageEnabled) {
       assertTrue("Workflow execution must offload payloads", storageDriver.stores.get() > 0);
       assertTrue("Workflow execution must retrieve payloads", storageDriver.retrieves.get() > 0);
-      for (Payload stored : storageDriver.storedPayloads()) {
+    }
+    for (TestStorageDriver driver :
+        Arrays.asList(storageDriver, firstDestinationStorage, secondDestinationStorage)) {
+      if (!externalStorageEnabled) {
+        assertEquals(0, driver.stores.get());
+        assertEquals(0, driver.retrieves.get());
+      }
+      for (Payload stored : driver.storedPayloads())
         assertFalse(
             "The outer system envelope must remain inline",
             SystemNexusPayloads.isSystemPayload(stored));
-      }
-    } else {
-      assertEquals(0, storageDriver.stores.get());
-      assertEquals(0, storageDriver.retrieves.get());
     }
   }
 
