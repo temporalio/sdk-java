@@ -174,7 +174,7 @@ public final class ActivityTaskHandlerImpl implements ActivityTaskHandler {
   }
 
   @SuppressWarnings("deprecation")
-  static ActivityTaskHandler.Result mapToActivityFailure(
+  public static ActivityTaskHandler.Result mapToActivityFailure(
       Throwable exception,
       String activityId,
       @Nullable Object lastHeartbeatDetails,

@@ -3,18 +3,25 @@ package io.temporal.internal.worker;
 import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY;
 
 import com.google.common.base.Strings;
+import com.google.common.util.concurrent.Uninterruptibles;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
 import com.uber.m3.tally.Scope;
 import com.uber.m3.tally.Stopwatch;
 import com.uber.m3.util.Duration;
 import com.uber.m3.util.ImmutableMap;
+import io.temporal.activity.ActivityInfo;
 import io.temporal.api.command.v1.ScheduleActivityTaskCommandAttributesOrBuilder;
 import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.enums.v1.ActivityTaskFailedCause;
 import io.temporal.api.workflowservice.v1.*;
+import io.temporal.client.ActivityWorkerShutdownException;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.activity.ActivityPollResponseToInfo;
+import io.temporal.internal.activity.ActivitySerializationContexts;
+import io.temporal.internal.activity.ActivityTaskHandlerImpl;
 import io.temporal.internal.common.FailureUtils;
+import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.MetricsUtils;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.concurrent.structured.CancelSource;
@@ -24,9 +31,14 @@ import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ActivityStorageTargets;
+import io.temporal.internal.payload.storage.ExternalStorageException;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.internal.worker.ActivityTaskHandler.Result;
+import io.temporal.payload.codec.PayloadCodec;
+import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.WorkflowServiceStubs;
@@ -39,6 +51,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -294,12 +307,6 @@ final class ActivityWorker implements SuspendableWorker {
         .build();
   }
 
-  private static final class ExternalStorageTaskFailure extends RuntimeException {
-    ExternalStorageTaskFailure(String message, Throwable cause) {
-      super(message, cause);
-    }
-  }
-
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<ActivityTask> {
 
     final ActivityTaskHandler handler;
@@ -386,7 +393,20 @@ final class ActivityWorker implements SuspendableWorker {
       try {
         task = retrieveInboundPayloads(task);
       } catch (Exception e) {
-        RespondActivityTaskFailedRequest sent = sendStorageFailure(taskToken, metricsScope, e);
+        if (isShutdownCancellation(e)) {
+          return reportWorkerShutdown(task.getResponse(), metricsScope, e);
+        }
+        if (e instanceof ReferenceCodecException) {
+          return sendReferenceCodecFailure(
+              task.getResponse(), metricsScope, (ReferenceCodecException) e);
+        }
+        RespondActivityTaskFailedRequest sent =
+            sendStorageFailure(
+                taskToken,
+                metricsScope,
+                e instanceof ExternalStorageException
+                    ? (ExternalStorageException) e
+                    : new ExternalStorageException("External storage retrieve failed", e));
         return new ActivityTaskHandler.Result(
             task.getResponse().getActivityId(),
             null,
@@ -410,10 +430,14 @@ final class ActivityWorker implements SuspendableWorker {
       }
 
       try {
-        sendReply(taskToken, result, metricsScope, activityStorageTarget(pollResponse));
-      } catch (ExternalStorageTaskFailure e) {
-        sendStorageFailure(taskToken, metricsScope, e.getCause());
+        sendReply(taskToken, result, metricsScope, pollResponse);
+      } catch (ExternalStorageException e) {
+        sendStorageFailure(taskToken, metricsScope, e);
         return result;
+      } catch (StoreCancelledByShutdown e) {
+        return reportWorkerShutdown(pollResponse, metricsScope, e.getCause());
+      } catch (ReferenceCodecException e) {
+        return sendReferenceCodecFailure(pollResponse, metricsScope, e);
       } catch (Exception e) {
         Optional<PayloadLimitViolationException> violationException =
             PayloadLimitViolationException.find(e);
@@ -461,7 +485,7 @@ final class ActivityWorker implements SuspendableWorker {
         ByteString taskToken,
         ActivityTaskHandler.Result response,
         Scope metricsScope,
-        @Nullable StorageDriverTargetInfo storageTarget) {
+        PollActivityTaskQueueResponseOrBuilder pollResponse) {
       RespondActivityTaskCompletedRequest taskCompleted = response.getTaskCompleted();
       if (taskCompleted != null) {
         RespondActivityTaskCompletedRequest.Builder completedBuilder =
@@ -470,7 +494,7 @@ final class ActivityWorker implements SuspendableWorker {
                 .setIdentity(options.getIdentity())
                 .setNamespace(namespace)
                 .setWorkerVersion(options.workerVersionStamp());
-        storeOutboundPayloads(completedBuilder, storageTarget);
+        storeOutboundPayloads(completedBuilder, pollResponse);
         RespondActivityTaskCompletedRequest request = completedBuilder.build();
 
         grpcRetryer.retry(
@@ -492,7 +516,7 @@ final class ActivityWorker implements SuspendableWorker {
                   .setIdentity(options.getIdentity())
                   .setNamespace(namespace)
                   .setWorkerVersion(options.workerVersionStamp());
-          storeOutboundPayloads(failedBuilder, storageTarget);
+          storeOutboundPayloads(failedBuilder, pollResponse);
           RespondActivityTaskFailedRequest request = failedBuilder.build();
 
           grpcRetryer.retry(
@@ -511,7 +535,7 @@ final class ActivityWorker implements SuspendableWorker {
                     .setIdentity(options.getIdentity())
                     .setNamespace(namespace)
                     .setWorkerVersion(options.workerVersionStamp());
-            storeOutboundPayloads(canceledBuilder, storageTarget);
+            storeOutboundPayloads(canceledBuilder, pollResponse);
             RespondActivityTaskCanceledRequest request = canceledBuilder.build();
 
             grpcRetryer.retry(
@@ -541,56 +565,172 @@ final class ActivityWorker implements SuspendableWorker {
         ExternalStorageRunner.throwIfContainsReference(built);
         return task;
       }
+      ActivityInfo info = activityInfo(built);
+      // Heartbeat details were written with the result context and the rest of the task with the
+      // activity context. Both are in one message, so the details go first.
+      PollActivityTaskQueueResponse.Builder builder = built.toBuilder();
+      if (built.hasHeartbeatDetails()) {
+        builder.setHeartbeatDetails(
+            ExternalStorageOperations.retrieve(
+                externalStorageRunner,
+                built.getHeartbeatDetails(),
+                codec(ActivitySerializationContexts.result(namespace, info)),
+                storageCancellation.token()));
+      }
       return new ActivityTask(
-          externalStorageRunner.retrieve(built, storageCancellation.token()),
+          ExternalStorageOperations.retrieve(
+              externalStorageRunner,
+              builder.build(),
+              codec(ActivitySerializationContexts.activity(namespace, info)),
+              storageCancellation.token()),
           task.getPermit(),
           task.getCompletionCallback());
     }
 
     private void storeOutboundPayloads(
-        Message.Builder builder, @Nullable StorageDriverTargetInfo target) {
+        Message.Builder builder, PollActivityTaskQueueResponseOrBuilder pollResponse) {
       ExternalStorageRunner externalStorageRunner = options.getExternalStorageRunner();
       if (externalStorageRunner == null) {
         return;
       }
       try {
-        externalStorageRunner.store(builder, target, null, storageCancellation.token());
+        ExternalStorageOperations.store(
+            externalStorageRunner,
+            builder,
+            storageTargetForActivityTask(namespace, pollResponse),
+            null,
+            codec(ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))),
+            storageCancellation.token());
+      } catch (ReferenceCodecException e) {
+        throw e;
       } catch (Throwable e) {
-        throw new ExternalStorageTaskFailure("External storage store failed", e);
+        if (isShutdownCancellation(e)) {
+          throw new StoreCancelledByShutdown(e);
+        }
+        throw new ExternalStorageException("External storage store failed", e);
       }
     }
 
+    /**
+     * True when {@code e} is external storage aborting because this worker is shutting down. A
+     * storage driver that breaks at the same moment is still reported to the server.
+     */
+    private boolean isShutdownCancellation(Throwable e) {
+      return e instanceof CancellationException
+          && storageCancellation.token().isCancellationRequested();
+    }
+
+    /**
+     * Fails a task that a forced worker shutdown interrupted, as an activity that the shutdown
+     * interrupts fails. The failure is retryable, so the server retries the activity now rather
+     * than after its timeout.
+     */
+    private ActivityTaskHandler.Result reportWorkerShutdown(
+        PollActivityTaskQueueResponseOrBuilder pollResponse, Scope metricsScope, Throwable e) {
+      log.debug("A forced worker shutdown interrupted an activity task", e);
+      ActivityInfo info = activityInfo(pollResponse);
+      ActivityTaskHandler.Result result =
+          mapToActivityFailure(
+              pollResponse, metricsScope, new ActivityWorkerShutdownException(info));
+      RespondActivityTaskFailedRequest sent = failedRequest(pollResponse, result);
+      // The shutdown interrupts this thread, possibly more than once, and an interrupt cancels a
+      // blocking call. A future stub's call does not depend on the waiting thread.
+      try {
+        Uninterruptibles.getUninterruptibly(
+            service
+                .futureStub()
+                .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                .respondActivityTaskFailed(sent));
+      } catch (ExecutionException reportFailure) {
+        log.warn(
+            "Could not report an activity task interrupted by worker shutdown; it is retried after"
+                + " its timeout",
+            reportFailure.getCause());
+      }
+      return result;
+    }
+
+    /**
+     * Fails a task whose payload codec failed on an external storage reference, as the handler
+     * fails an activity whose codec fails on its result.
+     */
+    private ActivityTaskHandler.Result sendReferenceCodecFailure(
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
+        Scope metricsScope,
+        ReferenceCodecException e) {
+      log.warn("The payload codec failed on an external storage reference of an activity task", e);
+      ActivityTaskHandler.Result result =
+          mapToActivityFailure(pollResponse, metricsScope, e.getCause());
+      RespondActivityTaskFailedRequest request = failedRequest(pollResponse, result);
+      grpcRetryer.retry(
+          () ->
+              service
+                  .blockingStub()
+                  .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                  .respondActivityTaskFailed(request),
+          replyGrpcRetryerOptions);
+      return result;
+    }
+
+    /** Fails the task with {@code failure}, as the handler fails an activity that throws it. */
+    private ActivityTaskHandler.Result mapToActivityFailure(
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
+        Scope metricsScope,
+        Throwable failure) {
+      return ActivityTaskHandlerImpl.mapToActivityFailure(
+          failure,
+          pollResponse.getActivityId(),
+          null,
+          metricsScope,
+          false,
+          options
+              .getDataConverter()
+              .withContext(
+                  ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))));
+    }
+
+    /** The request that reports {@code result}, a failure, for the task of {@code pollResponse}. */
     @SuppressWarnings("deprecation")
+    private RespondActivityTaskFailedRequest failedRequest(
+        PollActivityTaskQueueResponseOrBuilder pollResponse, ActivityTaskHandler.Result result) {
+      return result.getTaskFailed().getTaskFailedRequest().toBuilder()
+          .setTaskToken(pollResponse.getTaskToken())
+          .setIdentity(options.getIdentity())
+          .setNamespace(namespace)
+          .setWorkerVersion(options.workerVersionStamp())
+          .build();
+    }
+
     private RespondActivityTaskFailedRequest sendStorageFailure(
-        ByteString taskToken, Scope metricsScope, Throwable e) {
+        ByteString taskToken, Scope metricsScope, ExternalStorageException e) {
       log.warn("External storage failed for an activity task", e);
-      ApplicationFailure applicationFailure =
-          ApplicationFailure.newBuilder()
-              .setMessage("External storage failed: " + e.getMessage())
-              .setType(ExternalStorageTaskFailure.class.getSimpleName())
-              .build();
-      applicationFailure.setStackTrace(new StackTraceElement[0]);
-      return sendFailure(taskToken, metricsScope, applicationFailure);
+      MetricsUtils.countExternalStorageFailure(
+          metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
+      return sendFailure(
+          taskToken,
+          metricsScope,
+          FailureUtils.newExternalStorageFailure(null, e),
+          ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE);
     }
 
     private void sendPayloadsTooLargeFailure(
         ByteString taskToken, Scope metricsScope, PayloadLimitViolation violation) {
       MetricsUtils.countPayloadsTooLargeFailure(
           metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
-      sendFailure(taskToken, metricsScope, FailureUtils.newPayloadsTooLargeFailure(violation));
+      sendFailure(
+          taskToken,
+          metricsScope,
+          FailureUtils.newPayloadsTooLargeFailure(violation),
+          ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED);
     }
 
-    @SuppressWarnings("deprecation")
     private RespondActivityTaskFailedRequest sendFailure(
-        ByteString taskToken, Scope metricsScope, ApplicationFailure applicationFailure) {
+        ByteString taskToken,
+        Scope metricsScope,
+        ApplicationFailure applicationFailure,
+        ActivityTaskFailedCause cause) {
       RespondActivityTaskFailedRequest request =
-          RespondActivityTaskFailedRequest.newBuilder()
-              .setTaskToken(taskToken)
-              .setIdentity(options.getIdentity())
-              .setNamespace(namespace)
-              .setWorkerVersion(options.workerVersionStamp())
-              .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
-              .build();
+          failureRequest(taskToken, applicationFailure, cause);
       grpcRetryer.retry(
           () ->
               service
@@ -601,13 +741,32 @@ final class ActivityWorker implements SuspendableWorker {
       return request;
     }
 
+    @SuppressWarnings("deprecation")
+    private RespondActivityTaskFailedRequest failureRequest(
+        ByteString taskToken,
+        ApplicationFailure applicationFailure,
+        ActivityTaskFailedCause cause) {
+      return RespondActivityTaskFailedRequest.newBuilder()
+          .setTaskToken(taskToken)
+          .setIdentity(options.getIdentity())
+          .setNamespace(namespace)
+          .setWorkerVersion(options.workerVersionStamp())
+          .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
+          .setCause(cause)
+          .build();
+    }
+
+    private ActivityInfo activityInfo(PollActivityTaskQueueResponseOrBuilder pollResponse) {
+      return ActivityPollResponseToInfo.toActivityInfoImpl(
+          pollResponse, namespace, taskQueue, false);
+    }
+
+    /** The codec for the references of a task in {@code context}. */
     @Nullable
-    private StorageDriverTargetInfo activityStorageTarget(
-        PollActivityTaskQueueResponseOrBuilder pollResponse) {
-      if (options.getExternalStorageRunner() == null) {
-        return null;
-      }
-      return storageTargetForActivityTask(namespace, pollResponse);
+    private PayloadCodec codec(SerializationContext context) {
+      return ReferenceCodecException.thrownBy(
+          HeaderUtils.withContext(
+              HeaderUtils.resolveHeaderCodec(options.getDataConverter()), context));
     }
 
     private void logExceptionDuringResultReporting(
@@ -673,6 +832,16 @@ final class ActivityWorker implements SuspendableWorker {
               () ->
                   ActivityWorker.this.slotSupplier.releaseSlot(
                       SlotReleaseReason.taskComplete(), permit)));
+    }
+  }
+
+  /**
+   * A result store that a forced shutdown cancelled. A reply that the shutdown's interrupt cancels
+   * is a {@link CancellationException} too, and must still be reported as is.
+   */
+  private static final class StoreCancelledByShutdown extends RuntimeException {
+    StoreCancelledByShutdown(Throwable cancellation) {
+      super(cancellation);
     }
   }
 }

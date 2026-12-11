@@ -75,6 +75,8 @@ class ReplayWorkflowRunTaskHandler implements WorkflowRunTaskHandler {
 
   private final GetSystemInfoResponse.Capabilities capabilities;
 
+  private final WorkflowRunStorage storage;
+
   ReplayWorkflowRunTaskHandler(
       String namespace,
       ReplayWorkflow workflow,
@@ -82,7 +84,8 @@ class ReplayWorkflowRunTaskHandler implements WorkflowRunTaskHandler {
       SingleWorkerOptions workerOptions,
       Scope metricsScope,
       LocalActivityDispatcher localActivityDispatcher,
-      GetSystemInfoResponse.Capabilities capabilities) {
+      GetSystemInfoResponse.Capabilities capabilities,
+      WorkflowRunStorage storage) {
     HistoryEvent startedEvent = workflowTask.getHistory().getEvents(0);
     if (!startedEvent.hasWorkflowExecutionStartedEventAttributes()) {
       throw new IllegalArgumentException(
@@ -118,6 +121,12 @@ class ReplayWorkflowRunTaskHandler implements WorkflowRunTaskHandler {
     this.localActivityCompletionSink = localActivityCompletionQueue::add;
     this.localActivityMeteringHelper = new LocalActivityMeteringHelper();
     this.capabilities = capabilities;
+    this.storage = storage;
+  }
+
+  @Override
+  public WorkflowRunStorage getStorage() {
+    return storage;
   }
 
   @Override
