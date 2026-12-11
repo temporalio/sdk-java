@@ -20,6 +20,9 @@ to docs, or any other relevant information.
 ## [Unreleased]
 
 ### Added
+- The Spring Boot starter now accepts inline `spring.temporal.connection.mtls.key` and
+  `cert-chain` PEM values whose line breaks are written as the two characters `\n`, as happens when
+  they come from environment variables.
 - Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
   references, options builders, and outbound interceptor hooks. Requires a server supporting the
   system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
