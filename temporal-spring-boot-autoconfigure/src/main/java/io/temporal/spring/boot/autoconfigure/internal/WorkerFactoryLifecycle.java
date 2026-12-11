@@ -18,6 +18,12 @@ public final class WorkerFactoryLifecycle implements SmartLifecycle, DisposableB
     return false;
   }
 
+  // Overrides SmartLifecycle on Spring 7 while remaining compatible with older Spring versions.
+  public boolean isPauseable() {
+    // A shut down factory cannot be restarted when a paused context is reused.
+    return false;
+  }
+
   @Override
   public void start() {
     // Worker startup is controlled by the existing application event listeners.

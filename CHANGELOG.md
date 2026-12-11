@@ -36,7 +36,8 @@ to docs, or any other relevant information.
 ### Fixed
 - Spring Boot now drains root and non-root workers during application context shutdown, including
   SIGINT and SIGTERM, within `spring.lifecycle.timeout-per-shutdown-phase`. Closing a child context
-  no longer shuts down its parent's non-root workers.
+  no longer shuts down its parent's non-root workers. Pausing a Spring Framework 7 context keeps
+  workers running so the context can be reused.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers
   using the destination workflow's namespace, ID, and type instead of the calling workflow.

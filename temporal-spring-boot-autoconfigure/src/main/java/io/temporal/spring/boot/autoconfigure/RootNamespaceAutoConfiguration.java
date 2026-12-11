@@ -244,7 +244,7 @@ public class RootNamespaceAutoConfiguration {
   }
 
   @Primary
-  @Bean(name = "temporalWorkerFactory", destroyMethod = "")
+  @Bean(name = "temporalWorkerFactory", destroyMethod = "shutdown")
   @Conditional(WorkersPresentCondition.class)
   public WorkerFactory workerFactory(
       @Qualifier("temporalWorkersTemplate") WorkersTemplate workersTemplate) {
@@ -253,7 +253,8 @@ public class RootNamespaceAutoConfiguration {
 
   @Bean
   @Conditional(WorkersPresentCondition.class)
-  public SmartLifecycle temporalWorkerFactoryLifecycle(WorkerFactory workerFactory) {
+  public SmartLifecycle temporalWorkerFactoryLifecycle(
+      @Qualifier("temporalWorkerFactory") WorkerFactory workerFactory) {
     return new WorkerFactoryLifecycle(workerFactory);
   }
 

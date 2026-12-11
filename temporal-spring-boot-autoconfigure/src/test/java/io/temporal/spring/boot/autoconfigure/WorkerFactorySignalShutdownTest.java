@@ -1,6 +1,7 @@
 package io.temporal.spring.boot.autoconfigure;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
@@ -22,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -64,8 +66,17 @@ class WorkerFactorySignalShutdownTest {
     runChild("spring", "child-close");
   }
 
+  @Test
+  void pausingAndRestartingContextLeavesWorkersRunning() throws Exception {
+    assumeTrue(
+        Arrays.stream(ConfigurableApplicationContext.class.getMethods())
+            .anyMatch(method -> method.getName().equals("pause")),
+        "Context pausing requires Spring Framework 7.");
+    runChild("spring", "pause-restart");
+  }
+
   private static boolean manualClose(String action) {
-    return "close".equals(action) || "child-close".equals(action);
+    return "close".equals(action) || "child-close".equals(action) || "pause-restart".equals(action);
   }
 
   private void runChild(String hosting, String signal) throws Exception {
@@ -197,6 +208,12 @@ class WorkerFactorySignalShutdownTest {
         WorkerFactory root = context.getBean("temporalWorkerFactory", WorkerFactory.class);
         WorkerFactory secondary = context.getBean("secondaryWorkerFactory", WorkerFactory.class);
         assertNotSame(root, secondary);
+        if ("pause-restart".equals(args[2])) {
+          ConfigurableApplicationContext.class.getMethod("pause").invoke(context);
+          ConfigurableApplicationContext.class.getMethod("restart").invoke(context);
+          assertFalse(root.isShutdown());
+          assertFalse(secondary.isShutdown());
+        }
         if ("child-close".equals(args[2])) {
           try (GenericApplicationContext unrelated = new GenericApplicationContext(context)) {
             unrelated.refresh();
