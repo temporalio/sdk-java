@@ -5,6 +5,8 @@ import io.temporal.common.converter.DataConverter;
 import io.temporal.internal.common.converter.TemporalTransferTypeDataConverter;
 import io.temporal.internal.payload.storage.ExternalStorageDataConverter;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.NexusStorageTargets;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
@@ -48,6 +50,11 @@ public final class ClientDataConverterFactory {
     return converter instanceof ExternalStorageDataConverter
         ? ((ExternalStorageDataConverter) converter).withStorageTarget(storageTarget)
         : converter;
+  }
+
+  public static DataConverter forNexusOperation(
+      DataConverter converter, NexusSerializationContext context) {
+    return withStorageTarget(converter, NexusStorageTargets.of(context)).withContext(context);
   }
 
   private static DataConverter transferAware(DataConverter configured) {

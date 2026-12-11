@@ -5,6 +5,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import io.temporal.payload.storage.StorageDriverActivityInfo;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +52,32 @@ public class GcsStorageKeyTest {
     assertEquals(
         "v0/d/sha256/" + DIGEST,
         GcsStorageKey.forPayload(new StorageDriverTargetInfo() {}, DIGEST));
+  }
+
+  @Test
+  public void aNexusTargetIsScopedByItsEndpoint() {
+    assertEquals(
+        "v0/ep/payments ep/sv/Charge%2FService/op/charge+1/d/sha256/" + DIGEST,
+        GcsStorageKey.forPayload(
+            new StorageDriverNexusInfo("payments ep", "Charge/Service", "charge+1"), DIGEST));
+    assertEquals(
+        "v0/ep/ep/sv/null/op/null/d/sha256/" + DIGEST,
+        GcsStorageKey.forPayload(new StorageDriverNexusInfo("ep", null, ""), DIGEST));
+    // Without an endpoint, as on a handler before server 1.30.0, it is keyed as with no target.
+    assertEquals(
+        "v0/d/sha256/" + DIGEST,
+        GcsStorageKey.forPayload(new StorageDriverNexusInfo(null, "svc", "op"), DIGEST));
+    assertEquals(
+        "v0/d/sha256/" + DIGEST,
+        GcsStorageKey.forPayload(new StorageDriverNexusInfo("", "svc", "op"), DIGEST));
+  }
+
+  @Test
+  public void aLongNexusNameFallsBackWhilePreservingTheEndpoint() {
+    String longField = repeat("日", 200);
+    assertEquals(
+        "v0/ep/ep%2F日/d/sha256/" + DIGEST,
+        GcsStorageKey.forPayload(new StorageDriverNexusInfo("ep/日", longField, longField), DIGEST));
   }
 
   @Test

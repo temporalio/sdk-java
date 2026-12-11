@@ -56,11 +56,14 @@ import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.ReferenceFailingCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
 import io.temporal.payload.storage.StorageDriverStoreContext;
+import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.testUtils.Eventually;
@@ -76,6 +79,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -175,6 +179,31 @@ public class NexusWorkerTest {
 
     verify(fixture.blockingStub, never()).respondNexusTaskCompleted(any());
     assertEquals("the report must not go through storage again", 1, driver.stores.get());
+  }
+
+  @Test
+  public void aReplyIsStoredUnderTheOperationItAnswers() throws Exception {
+    BlockingDriver driver = brokenDriver();
+    NexusTaskHandler.Result handled = syncSuccess();
+    Fixture fixture =
+        new Fixture(
+            driver,
+            new NoopScope(),
+            new NexusTaskHandler.Result(
+                handled.getResponse(),
+                new NexusSerializationContext("endpoint", "service", "operation")));
+    CountDownLatch reported = reportedLatch(fixture);
+
+    try {
+      assertTrue(fixture.worker.start());
+      assertTrue(reported.await(10, TimeUnit.SECONDS));
+    } finally {
+      shutdown(fixture);
+    }
+
+    assertEquals(
+        Collections.singletonList(new StorageDriverNexusInfo("endpoint", "service", "operation")),
+        driver.targets);
   }
 
   /**
@@ -703,6 +732,7 @@ public class NexusWorkerTest {
     private final CountDownLatch storeEntered;
     private final CompletableFuture<List<StorageDriverClaim>> answer;
     final AtomicInteger stores = new AtomicInteger();
+    final List<StorageDriverTargetInfo> targets = new CopyOnWriteArrayList<>();
 
     BlockingDriver(
         CountDownLatch storeEntered, CompletableFuture<List<StorageDriverClaim>> answer) {
@@ -727,6 +757,7 @@ public class NexusWorkerTest {
     public CompletableFuture<List<StorageDriverClaim>> store(
         @Nonnull StorageDriverStoreContext context, @Nonnull List<Payload> payloads) {
       stores.incrementAndGet();
+      targets.add(context.getTarget());
       storeEntered.countDown();
       return answer;
     }

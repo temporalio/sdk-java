@@ -1,5 +1,6 @@
 package io.temporal.internal.client.external;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -15,21 +16,27 @@ import io.temporal.client.ActivityCompletionFailureException;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverClaim;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
 import io.temporal.payload.storage.StorageDriverStoreContext;
+import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.Before;
 import org.junit.Test;
 
 public class ManualActivityCompletionClientImplTest {
   private final RuntimeException storageFailure = new RuntimeException("storage failed");
+  private final List<StorageDriverTargetInfo> targets = new CopyOnWriteArrayList<>();
   private WorkflowServiceStubs service;
   private ExternalStorageRunner externalStorage;
 
@@ -87,6 +94,36 @@ public class ManualActivityCompletionClientImplTest {
     verify(service, never()).blockingStub();
   }
 
+  @Test
+  public void anOutcomeForANexusCallerTargetsTheOperationAndAHeartbeatTheActivity() {
+    StorageDriverActivityInfo activity =
+        new StorageDriverActivityInfo(
+            "test-namespace", "activity-id", "activity-run-id", "activity-type");
+    StorageDriverNexusInfo operation = new StorageDriverNexusInfo("endpoint", "svc", "op");
+    ManualActivityCompletionClientImpl client =
+        new ManualActivityCompletionClientImpl(
+            service,
+            "test-namespace",
+            "test-identity",
+            DefaultDataConverter.newDefaultInstance(),
+            new NoopScope(),
+            null,
+            WorkflowExecution.newBuilder().setRunId("activity-run-id").build(),
+            "activity-id",
+            new NexusSerializationContext("endpoint", "svc", "op"),
+            activity,
+            externalStorage);
+
+    assertThrows(ActivityCompletionFailureException.class, () -> client.complete("result"));
+    assertThrows(
+        ActivityCompletionFailureException.class,
+        () -> client.fail(ApplicationFailure.newFailure("activity failed", "test", "details")));
+    client.reportCancellation("details");
+    assertThrows(ActivityCompletionFailureException.class, () -> client.recordHeartbeat("beat"));
+
+    assertEquals(Arrays.asList(operation, operation, operation, activity), targets);
+  }
+
   private ManualActivityCompletionClientImpl taskTokenClient() {
     return new ManualActivityCompletionClientImpl(
         service,
@@ -133,6 +170,7 @@ public class ManualActivityCompletionClientImplTest {
     @Override
     public CompletableFuture<List<StorageDriverClaim>> store(
         StorageDriverStoreContext context, List<Payload> payloads) {
+      targets.add(context.getTarget());
       CompletableFuture<List<StorageDriverClaim>> result = new CompletableFuture<>();
       result.completeExceptionally(storageFailure);
       return result;

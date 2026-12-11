@@ -10,6 +10,7 @@ import com.google.protobuf.ByteString;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverClaim;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
 import io.temporal.payload.storage.StorageDriverStoreContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
@@ -348,6 +349,31 @@ public class S3StorageDriverTest {
     assertEquals(
         "v0/ns/payments%20prod/d/sha256/" + fallbackDigest,
         S3StorageKey.forPayload(null, "payments prod", "sha256", fallbackDigest));
+  }
+
+  @Test
+  public void aNexusTargetIsScopedByItsEndpoint() {
+    String digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    assertEquals(
+        "v0/ep/payments%20ep/sv/Charge%2FService/op/charge%2B1/d/sha256/" + digest,
+        S3StorageKey.forPayload(
+            new StorageDriverNexusInfo("payments ep", "Charge/Service", "charge+1"),
+            "caller-ns",
+            "sha256",
+            digest));
+    assertEquals(
+        "v0/ep/ep/sv/null/op/null/d/sha256/" + digest,
+        S3StorageKey.forPayload(
+            new StorageDriverNexusInfo("ep", null, ""), "caller-ns", "sha256", digest));
+    // Without an endpoint, as on a handler before server 1.30.0, the namespace scopes it.
+    assertEquals(
+        "v0/ns/handler-ns/d/sha256/" + digest,
+        S3StorageKey.forPayload(
+            new StorageDriverNexusInfo(null, "svc", "op"), "handler-ns", "sha256", digest));
+    assertEquals(
+        "v0/ns/handler-ns/d/sha256/" + digest,
+        S3StorageKey.forPayload(
+            new StorageDriverNexusInfo("", "svc", "op"), "handler-ns", "sha256", digest));
   }
 
   @Test

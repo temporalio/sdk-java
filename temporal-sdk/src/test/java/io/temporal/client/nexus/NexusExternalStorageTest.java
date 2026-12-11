@@ -11,6 +11,7 @@ import io.temporal.client.WorkflowClientOptions;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
 import io.temporal.payload.storage.StorageDriverStoreContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
@@ -96,17 +97,27 @@ public class NexusExternalStorageTest {
   }
 
   @Test
-  public void nexusPayloadsAreStoredWithoutATarget() {
+  public void nexusPayloadsAreStoredUnderTheOperation() {
+    String summary = "extstore-summary-" + UUID.randomUUID();
     buildServiceClient()
         .execute(
             TestNexusServices.TestNexusService1::operation,
-            newOptionsWithId(),
+            StartNexusOperationOptions.newBuilder()
+                .setId(UUID.randomUUID().toString())
+                .setSummary(summary)
+                .build(),
             "extstore-target-" + UUID.randomUUID());
 
+    Assert.assertTrue("expected the summary to be offloaded", driver.stored(summary));
+    StorageDriverNexusInfo operation =
+        new StorageDriverNexusInfo(
+            testWorkflowRule.getNexusEndpoint().getSpec().getName(),
+            "TestNexusService1",
+            "operation");
     Assert.assertFalse("expected the driver to have been used", driver.targets.isEmpty());
-    Assert.assertTrue(
-        "Nexus payloads are stored without a StorageDriverTargetInfo",
-        driver.targets.stream().allMatch(target -> target == null));
+    for (StorageDriverTargetInfo target : driver.targets) {
+      Assert.assertEquals(operation, target);
+    }
   }
 
   @Test
