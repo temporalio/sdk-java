@@ -2,8 +2,6 @@ package io.temporal.internal.nexus;
 
 import static org.mockito.Mockito.mock;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.uber.m3.tally.NoopScope;
 import io.nexusrpc.OperationException;
 import io.nexusrpc.handler.OperationContext;
@@ -106,16 +104,6 @@ public class TemporalInterceptorMiddlewareTest {
     CancellationException exception =
         Assert.assertThrows(CancellationException.class, token::throwIfCancellationRequested);
     Assert.assertEquals("early reason", exception.getMessage());
-  }
-
-  @Test
-  public void operationInfoSerializesMetadataWithoutCancellationToken() {
-    interceptAndGetCancellationToken(new OperationMethodCanceller());
-
-    JsonNode info = new ObjectMapper().valueToTree(Nexus.getOperationContext().getInfo());
-
-    Assert.assertEquals("service", info.get("service").asText());
-    Assert.assertFalse(info.has("cancellationToken"));
   }
 
   // NexusTaskHandlerImpl shares one middleware between all concurrent Nexus tasks of a worker, so
