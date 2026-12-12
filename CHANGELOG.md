@@ -53,8 +53,7 @@ to docs, or any other relevant information.
   Ruby v1.13.0, Rust v1.4.0, or later. Older releases can't read encoded references.
 - **Experimental**: The SDK no longer wraps an exception from `TransferTypeConverter.toTransferType`
   or `fromTransferType` in a `DataConverterException`. Thus an exception from a data converter or a
-  payload codec that the converter calls keeps its type. If the conversion of a signal argument
-  throws, the workflow task now fails. Before, the worker dropped the signal.
+  payload codec that the converter calls keeps its type.
 
 ### Fixed
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
