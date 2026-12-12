@@ -61,8 +61,7 @@ to docs, or any other relevant information.
   and retryable instead of non-retryable `BAD_REQUEST`, so a fixed handler can succeed on a later attempt.
 - **Experimental**: The SDK no longer wraps an exception from `TransferTypeConverter.toTransferType`
   or `fromTransferType` in a `DataConverterException`. Thus an exception from a data converter or a
-  payload codec that the converter calls keeps its type. If the conversion of a signal argument
-  throws, the workflow task now fails. Before, the worker dropped the signal.
+  payload codec that the converter calls keeps its type.
 
 ### Fixed
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
