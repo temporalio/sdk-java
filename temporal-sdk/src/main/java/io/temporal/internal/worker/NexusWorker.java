@@ -39,6 +39,7 @@ import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.NexusStorageTargets;
 import io.temporal.internal.payload.storage.ReferenceCodecException;
+import io.temporal.internal.payload.visitor.SystemPayloadException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
@@ -50,8 +51,10 @@ import io.temporal.worker.WorkerMetricsTag;
 import io.temporal.worker.tuning.*;
 import io.temporal.worker.tuning.PollerBehaviorAutoscaling;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -362,6 +365,33 @@ final class NexusWorker implements SuspendableWorker {
         options.getIdentity(), namespace, taskQueue);
   }
 
+  private static @Nullable SystemPayloadException findSystemPayloadException(Throwable e) {
+    // The identity set stops the search if the causes make a loop.
+    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    for (Throwable cause = e; cause != null && seen.add(cause); cause = cause.getCause()) {
+      if (cause instanceof SystemPayloadException) {
+        return (SystemPayloadException) cause;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Converts an invalid system Nexus envelope to a handler error. Only an unknown message type is
+   * retryable, because a worker with a newer SDK can know it.
+   */
+  private static HandlerException systemPayloadToHandlerException(SystemPayloadException e) {
+    if (e.getReason() == SystemPayloadException.Reason.UNKNOWN_MESSAGE_TYPE) {
+      return new HandlerException(
+          HandlerException.ErrorType.INTERNAL,
+          "unrecognized system Nexus envelope message type \"" + e.getMessageType() + "\"",
+          e,
+          HandlerException.RetryBehavior.RETRYABLE);
+    }
+    return new HandlerException(
+        HandlerException.ErrorType.BAD_REQUEST, "invalid system Nexus operation input", e);
+  }
+
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<NexusTask> {
 
     final NexusTaskHandler handler;
@@ -425,6 +455,16 @@ final class NexusWorker implements SuspendableWorker {
             return;
           }
           taskFailed = true;
+          SystemPayloadException invalidEnvelope = findSystemPayloadException(e);
+          if (invalidEnvelope != null) {
+            sendInvalidSystemPayloadFailure(
+                pollResponse.getTaskToken(),
+                supportsTemporalFailure(pollResponse),
+                metricsScope,
+                invalidEnvelope,
+                NexusSerializationContexts.forRequest(pollResponse.getRequest()));
+            return;
+          }
           recordInternalHandlerError(metricsScope);
           if (e instanceof ReferenceCodecException) {
             sendReferenceCodecFailure(
@@ -737,6 +777,32 @@ final class NexusWorker implements SuspendableWorker {
           supportTemporalFailure,
           new NexusTaskHandler.Result(
               new HandlerException(HandlerException.ErrorType.INTERNAL, message, e)),
+          metricsScope,
+          false);
+    }
+
+    /**
+     * Reports an input that has the system Nexus marker but is not a valid system Nexus envelope.
+     * The handler does not run. The reply bypasses external storage.
+     */
+    private void sendInvalidSystemPayloadFailure(
+        ByteString taskToken,
+        boolean supportTemporalFailure,
+        Scope metricsScope,
+        SystemPayloadException e,
+        @Nullable NexusSerializationContext serializationContext) {
+      log.warn("Invalid system Nexus operation input", e);
+      HandlerException handlerException = systemPayloadToHandlerException(e);
+      metricsScope
+          .tagged(
+              Collections.singletonMap(
+                  TASK_FAILURE_TYPE, "handler_error_" + handlerException.getErrorType()))
+          .counter(MetricsType.NEXUS_EXEC_FAILED_COUNTER)
+          .inc(1);
+      sendReply(
+          taskToken,
+          supportTemporalFailure,
+          new NexusTaskHandler.Result(handlerException, serializationContext),
           metricsScope,
           false);
     }

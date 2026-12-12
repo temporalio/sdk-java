@@ -7,6 +7,8 @@ import io.temporal.api.common.v1.Payload;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DataConverterException;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.internal.nexus.system.SystemNexusDataConverter;
+import io.temporal.internal.payload.visitor.SystemNexusPayloads;
 import io.temporal.payload.context.NexusSerializationContext;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -78,6 +80,9 @@ class PayloadSerializer implements Serializer {
     try {
       Payload payload = Payload.parseFrom(content.getData());
       DataConverter dataConverter = dataConverter();
+      if (SystemNexusPayloads.isSystemPayload(payload)) {
+        dataConverter = new SystemNexusDataConverter(dataConverter);
+      }
       if ((type instanceof Class)) {
         return dataConverter.fromPayload(payload, (Class<?>) type, type);
       } else if (type instanceof ParameterizedType) {

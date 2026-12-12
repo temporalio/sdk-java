@@ -426,12 +426,25 @@ public class TemporalTransferTypeDataConverterTest {
   }
 
   @Test
-  public void callbackFailuresAreWrappedWithTheirCause() {
+  public void conversionCallbackFailuresPropagateWithoutAWrapper() {
     Payload payload = DefaultDataConverter.newDefaultInstance().toPayload("value").get();
 
-    assertCallbackFailure(() -> converter.toPayload(new FailingModel()));
-    assertCallbackFailure(
-        () -> converter.fromPayload(payload, FailingModel.class, FailingModel.class));
+    assertEquals(
+        "callback",
+        assertThrows(CallbackException.class, () -> converter.toPayload(new FailingModel()))
+            .getMessage());
+    assertEquals(
+        "callback",
+        assertThrows(
+                CallbackException.class,
+                () -> converter.fromPayload(payload, FailingModel.class, FailingModel.class))
+            .getMessage());
+  }
+
+  @Test
+  public void transferTypeLookupFailureIsWrappedWithItsCause() {
+    Payload payload = DefaultDataConverter.newDefaultInstance().toPayload("value").get();
+
     assertCallbackFailure(
         () ->
             converter.fromPayload(

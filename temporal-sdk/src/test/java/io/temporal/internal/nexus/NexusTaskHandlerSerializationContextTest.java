@@ -6,7 +6,9 @@ import com.google.protobuf.ByteString;
 import com.uber.m3.tally.RootScopeBuilder;
 import com.uber.m3.tally.Scope;
 import com.uber.m3.util.Duration;
+import io.nexusrpc.Operation;
 import io.nexusrpc.OperationException;
+import io.nexusrpc.Service;
 import io.nexusrpc.handler.OperationHandler;
 import io.nexusrpc.handler.OperationImpl;
 import io.nexusrpc.handler.ServiceImpl;
@@ -22,11 +24,14 @@ import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.common.interceptors.WorkerInterceptor;
 import io.temporal.common.reporter.TestStatsReporter;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.internal.nexus.system.SystemNexusDataConverter;
+import io.temporal.internal.payload.visitor.SystemNexusPayloads;
 import io.temporal.internal.worker.NexusTask;
 import io.temporal.internal.worker.NexusTaskHandler;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
+import io.temporal.workflow.SignalWithStartWorkflowRequest;
 import io.temporal.workflow.shared.TestNexusServices;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -86,6 +91,44 @@ public class NexusTaskHandlerSerializationContextTest {
             .fromPayload(resultPayload, String.class, String.class));
     Assert.assertEquals(
         "the handler should decode the input and encode the result under the operation's context",
+        java.util.Arrays.asList(expected, expected),
+        handlerCodec.contexts());
+  }
+
+  @Test
+  public void systemEnvelopeInputUsesOperationContextForEmbeddedPayloads() throws TimeoutException {
+    NexusSerializationContext expected =
+        new NexusSerializationContext(ENDPOINT, SERVICE, OPERATION);
+    DataConverter callerConverter = signingConverter(new SigningCodec());
+    SigningCodec handlerCodec = new SigningCodec();
+    DataConverter handlerConverter = signingConverter(handlerCodec);
+    // The caller codec encodes the embedded argument under the operation context. The envelope
+    // does not go through the codec.
+    Payload input =
+        new SystemNexusDataConverter(callerConverter.withContext(expected))
+            .toPayload(
+                SignalWithStartWorkflowRequest.newBuilder()
+                    .setArgs(Collections.singletonList("system-input"))
+                    .build())
+            .get();
+    Assert.assertTrue(SystemNexusPayloads.isSystemPayload(input));
+
+    NexusTaskHandler.Result result =
+        handle(handlerConverter, new SystemInputServiceImpl(), startTask(input));
+
+    Assert.assertNull(result.getHandlerException());
+    Payload resultPayload = result.getResponse().getStartOperation().getSyncSuccess().getPayload();
+    Assert.assertFalse(
+        "the operation result is an ordinary payload",
+        SystemNexusPayloads.isSystemPayload(resultPayload));
+    Assert.assertEquals(
+        "Hello, system-input!",
+        callerConverter
+            .withContext(expected)
+            .fromPayload(resultPayload, String.class, String.class));
+    Assert.assertEquals(
+        "the handler should decode the embedded argument and encode the result under the "
+            + "operation's context",
         java.util.Arrays.asList(expected, expected),
         handlerCodec.contexts());
   }
@@ -254,6 +297,21 @@ public class NexusTaskHandlerSerializationContextTest {
     }
   }
 
+  @Service(name = SERVICE)
+  public interface SystemInputService {
+    @Operation(name = OPERATION)
+    String operation(SignalWithStartWorkflowRequest input);
+  }
+
+  @ServiceImpl(service = SystemInputService.class)
+  public static class SystemInputServiceImpl {
+    @OperationImpl
+    public OperationHandler<SignalWithStartWorkflowRequest, String> operation() {
+      return io.nexusrpc.handler.OperationHandler.sync(
+          (ctx, details, input) -> "Hello, " + input.getArgs().get(0) + "!");
+    }
+  }
+
   @ServiceImpl(service = TestNexusServices.TestNexusService1.class)
   public static class ThrowingServiceImpl {
     @OperationImpl
@@ -316,6 +374,7 @@ public class NexusTaskHandlerSerializationContextTest {
     @Nonnull
     public List<Payload> encode(@Nonnull List<Payload> payloads) {
       seen.add(context);
+      assertNoSystemEnvelope(payloads);
       if (!(context instanceof NexusSerializationContext)) {
         return payloads;
       }
@@ -335,6 +394,7 @@ public class NexusTaskHandlerSerializationContextTest {
     @Nonnull
     public List<Payload> decode(@Nonnull List<Payload> payloads) {
       seen.add(context);
+      assertNoSystemEnvelope(payloads);
       if (!(context instanceof NexusSerializationContext)) {
         return payloads;
       }
@@ -354,6 +414,14 @@ public class NexusTaskHandlerSerializationContextTest {
         }
       }
       return decoded;
+    }
+
+    private static void assertNoSystemEnvelope(List<Payload> payloads) {
+      for (Payload payload : payloads) {
+        Assert.assertFalse(
+            "a user codec must not receive a system Nexus envelope",
+            SystemNexusPayloads.isSystemPayload(payload));
+      }
     }
   }
 }

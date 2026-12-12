@@ -170,26 +170,15 @@ public final class TemporalTransferTypeDataConverter
     if (descriptor == null) {
       return value;
     }
-    try {
-      return descriptor.converter().toTransferType(value);
-    } catch (DataConverterException e) {
-      throw e;
-    } catch (Exception e) {
-      throw new DataConverterException("Failed to convert " + descriptor.modelClass.getName(), e);
-    }
+    // An exception from the converter propagates without a wrapper. The converter can call a data
+    // converter or a payload codec, and callers classify their exceptions by type.
+    return descriptor.converter().toTransferType(value);
   }
 
   private static <T> T fromTransferValue(
       Object value, ConverterDescriptor descriptor, Type valueType, Class<T> valueClass) {
-    Object result;
-    try {
-      result = descriptor.converter().fromTransferType(value, valueType);
-    } catch (DataConverterException e) {
-      throw e;
-    } catch (Exception e) {
-      throw new DataConverterException(
-          "Failed to reconstruct " + descriptor.modelClass.getName(), e);
-    }
+    // An exception from the converter propagates without a wrapper, as in toTransferValue.
+    Object result = descriptor.converter().fromTransferType(value, valueType);
     if (result != null && !valueClass.isInstance(result)) {
       throw new DataConverterException(
           "Transfer type converter "

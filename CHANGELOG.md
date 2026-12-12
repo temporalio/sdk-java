@@ -28,6 +28,11 @@ to docs, or any other relevant information.
   standalone Nexus client starting one, and the Nexus handler now store the operation's payloads
   with this target. A summary that a workflow gives the operation keeps the workflow as its target,
   and so do System Nexus operations that declare no target of their own.
+- Nexus workers now decode a System Nexus envelope in the input of an operation. The payload codec
+  does not get the envelope. The configured data converter and payload codec decode each user value
+  in the envelope. If the envelope has a valid message type that the worker does not know, the task
+  fails with a retryable internal handler error. Any other invalid envelope fails the task with a
+  bad-request handler error.
 
 ### Changed
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
@@ -46,6 +51,10 @@ to docs, or any other relevant information.
   this release, upgrade every client and worker that reads them, in any SDK, to a release that reads
   encoded references: Java 1.42.0, Go v1.53.0, Python 1.38.0, TypeScript v1.28.0, .NET 1.23.0,
   Ruby v1.13.0, Rust v1.4.0, or later. Older releases can't read encoded references.
+- **Experimental**: The SDK no longer wraps an exception from `TransferTypeConverter.toTransferType`
+  or `fromTransferType` in a `DataConverterException`. Thus an exception from a data converter or a
+  payload codec that the converter calls keeps its type. If the conversion of a signal argument
+  throws, the workflow task now fails. Before, the worker dropped the signal.
 
 ### Fixed
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.

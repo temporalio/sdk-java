@@ -23,6 +23,7 @@ import com.uber.m3.tally.RootScopeBuilder;
 import com.uber.m3.tally.Scope;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.nexusrpc.handler.HandlerException;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.enums.v1.NexusHandlerErrorRetryBehavior;
@@ -41,6 +42,7 @@ import io.temporal.api.workflowservice.v1.RespondNexusTaskCompletedRequest;
 import io.temporal.api.workflowservice.v1.RespondNexusTaskFailedRequest;
 import io.temporal.api.workflowservice.v1.ShutdownWorkerRequest;
 import io.temporal.api.workflowservice.v1.ShutdownWorkerResponse;
+import io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest;
 import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
 import io.temporal.common.CancellationToken;
 import io.temporal.common.converter.CodecDataConverter;
@@ -56,6 +58,8 @@ import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.ReferenceFailingCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
+import io.temporal.internal.payload.visitor.SystemNexusPayloads;
+import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
@@ -84,12 +88,17 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.stubbing.Answer;
 import org.slf4j.LoggerFactory;
 
 public class NexusWorkerTest {
+
+  private static final String KNOWN_SYSTEM_TYPE =
+      SignalWithStartWorkflowExecutionRequest.getDescriptor().getFullName();
+  private static final String INVALID_ENVELOPE_WARNING = "Invalid system Nexus operation input";
 
   private final TestStatsReporter reporter = new TestStatsReporter();
   private final Scope metricsScope =
@@ -364,6 +373,209 @@ public class NexusWorkerTest {
         ArgumentCaptor.forClass(RespondNexusTaskFailedRequest.class);
     verify(fixture.blockingStub).respondNexusTaskFailed(sent.capture());
     return sent.getValue();
+  }
+
+  /**
+   * A worker with a newer SDK can know a message type that this worker does not know. Thus the task
+   * fails with a retryable internal handler error.
+   */
+  @Test
+  public void aSystemEnvelopeOfAnUnknownMessageTypeIsARetryableInternalHandlerError()
+      throws Exception {
+    String type = "temporal.api.workflowservice.v1.UnknownRequest";
+    assertInvalidSystemEnvelope(
+        systemEnvelope("binary/protobuf", type, ByteString.EMPTY),
+        HandlerException.ErrorType.INTERNAL,
+        "unrecognized system Nexus envelope message type \"" + type + "\"",
+        NexusHandlerErrorRetryBehavior.NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_RETRYABLE);
+  }
+
+  @Test
+  public void aSystemEnvelopeWithNoMessageTypeIsABadRequest() throws Exception {
+    assertBadSystemEnvelope(systemEnvelope("binary/protobuf", null, ByteString.EMPTY));
+  }
+
+  @Test
+  public void aSystemEnvelopeWithAnUnsupportedEncodingIsABadRequest() throws Exception {
+    assertBadSystemEnvelope(
+        systemEnvelope("json/plain", KNOWN_SYSTEM_TYPE, ByteString.copyFrom("{}", UTF_8)));
+  }
+
+  @Test
+  public void aSystemEnvelopeWithMalformedDataIsABadRequest() throws Exception {
+    assertBadSystemEnvelope(
+        systemEnvelope(
+            "binary/protobuf", KNOWN_SYSTEM_TYPE, ByteString.copyFrom(new byte[] {(byte) 0xff})));
+  }
+
+  /** A storage failure in a valid envelope is a storage failure, not an invalid envelope. */
+  @Test
+  public void aStorageFailureInASystemEnvelopeIsReportedAsAStorageFailure() throws Exception {
+    TestStorageDriver driver = TestStorageDriver.create();
+    ExternalStorageRunner storage = encodingStorage(driver);
+    Payloads.Builder input =
+        Payloads.newBuilder()
+            .addPayloads(Payload.newBuilder().setData(ByteString.copyFrom("input", UTF_8)));
+    storage.store(input, null, null, CancellationToken.none());
+    driver.failRetrieves(100);
+    Payload envelope =
+        SystemNexusPayloads.pack(
+            SignalWithStartWorkflowExecutionRequest.newBuilder().setInput(input).build());
+    Fixture fixture =
+        new Fixture(
+            storage,
+            envelopeRejectingConverter(),
+            envelope,
+            metricsScope,
+            syncSuccess(),
+            new NamespaceCapabilities());
+
+    RespondNexusTaskFailedRequest sent;
+    try (WarningCapture warnings = new WarningCapture()) {
+      sent = runToFailure(fixture);
+      assertFalse(warnings.messages.contains(INVALID_ENVELOPE_WARNING));
+    }
+
+    verify(fixture.handler, never()).handle(any(), any());
+    assertTrue("the worker must have tried to retrieve", driver.injectedFailures.get() > 0);
+    Failure failure = sent.getFailure();
+    assertEquals("External storage failed for a nexus task", failure.getMessage());
+    assertEquals("INTERNAL", failure.getNexusHandlerFailureInfo().getType());
+    Eventually.assertEventually(
+        Duration.ofSeconds(10),
+        () ->
+            reporter.assertCounter(
+                MetricsType.NEXUS_EXEC_FAILED_COUNTER,
+                execFailedTags(MetricsTag.TASK_FAILURE_VALUE_HANDLER_ERROR_INTERNAL),
+                1));
+  }
+
+  private static void assertBadSystemEnvelope(Payload envelope) throws Exception {
+    assertInvalidSystemEnvelope(
+        envelope,
+        HandlerException.ErrorType.BAD_REQUEST,
+        "invalid system Nexus operation input",
+        NexusHandlerErrorRetryBehavior.NEXUS_HANDLER_ERROR_RETRY_BEHAVIOR_UNSPECIFIED);
+  }
+
+  /**
+   * Runs a task with {@code envelope} as its input, one time without external storage and one time
+   * with external storage. Each run must fail the task before the handler runs.
+   */
+  private static void assertInvalidSystemEnvelope(
+      Payload envelope,
+      HandlerException.ErrorType type,
+      String message,
+      NexusHandlerErrorRetryBehavior retryBehavior)
+      throws Exception {
+    for (boolean withStorage : new boolean[] {false, true}) {
+      String mode = withStorage ? "with storage" : "without storage";
+      TestStatsReporter reporter = new TestStatsReporter();
+      try (Scope scope =
+          new RootScopeBuilder()
+              .reporter(reporter)
+              .reportEvery(com.uber.m3.util.Duration.ofMillis(10))) {
+        Fixture fixture =
+            new Fixture(
+                withStorage ? encodingStorage(TestStorageDriver.create()) : null,
+                envelopeRejectingConverter(),
+                envelope,
+                scope,
+                syncSuccess(),
+                new NamespaceCapabilities());
+
+        RespondNexusTaskFailedRequest sent;
+        try (WarningCapture warnings = new WarningCapture()) {
+          sent = runToFailure(fixture);
+          assertTrue(mode, warnings.messages.contains(INVALID_ENVELOPE_WARNING));
+        }
+
+        verify(fixture.handler, never()).handle(any(), any());
+        Failure failure = sent.getFailure();
+        assertEquals(mode, message, failure.getMessage());
+        assertEquals(mode, type.name(), failure.getNexusHandlerFailureInfo().getType());
+        assertEquals(mode, retryBehavior, failure.getNexusHandlerFailureInfo().getRetryBehavior());
+        Eventually.assertEventually(
+            Duration.ofSeconds(10),
+            () ->
+                reporter.assertCounter(
+                    MetricsType.NEXUS_EXEC_FAILED_COUNTER,
+                    execFailedTags("handler_error_" + type.name()),
+                    1));
+      }
+    }
+  }
+
+  /** A payload with the system Nexus marker and the given encoding, message type, and data. */
+  private static Payload systemEnvelope(
+      String encoding, @Nullable String messageType, ByteString data) {
+    Payload.Builder payload =
+        Payload.newBuilder()
+            .putMetadata("__temporal_system_payload", ByteString.copyFrom("true", UTF_8))
+            .putMetadata("encoding", ByteString.copyFrom(encoding, UTF_8))
+            .setData(data);
+    if (messageType != null) {
+      payload.putMetadata("messageType", ByteString.copyFrom(messageType, UTF_8));
+    }
+    return payload.build();
+  }
+
+  /** A converter whose codec fails if it gets a system Nexus envelope. */
+  private static DataConverter envelopeRejectingConverter() {
+    PayloadCodec codec =
+        new PayloadCodec() {
+          @Nonnull
+          @Override
+          public List<Payload> encode(@Nonnull List<Payload> payloads) {
+            return rejectEnvelopes(payloads);
+          }
+
+          @Nonnull
+          @Override
+          public List<Payload> decode(@Nonnull List<Payload> payloads) {
+            return rejectEnvelopes(payloads);
+          }
+        };
+    return new CodecDataConverter(
+        DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));
+  }
+
+  private static List<Payload> rejectEnvelopes(List<Payload> payloads) {
+    for (Payload payload : payloads) {
+      if (SystemNexusPayloads.isSystemPayload(payload)) {
+        throw new IllegalStateException("The codec got a system Nexus envelope");
+      }
+    }
+    return payloads;
+  }
+
+  /** Collects the messages that {@link NexusWorker} logs at the WARN level and higher. */
+  private static final class WarningCapture implements AutoCloseable {
+    final List<String> messages = new CopyOnWriteArrayList<>();
+    private final Logger logger = (Logger) LoggerFactory.getLogger(NexusWorker.class);
+    private final Level previousLevel = logger.getLevel();
+    private final AppenderBase<ILoggingEvent> appender =
+        new AppenderBase<ILoggingEvent>() {
+          @Override
+          protected void append(ILoggingEvent event) {
+            if (event.getLevel().isGreaterOrEqual(Level.WARN)) {
+              messages.add(event.getFormattedMessage());
+            }
+          }
+        };
+
+    WarningCapture() {
+      appender.start();
+      logger.addAppender(appender);
+      logger.setLevel(Level.WARN);
+    }
+
+    @Override
+    public void close() {
+      logger.detachAppender(appender);
+      logger.setLevel(previousLevel);
+      appender.stop();
+    }
   }
 
   /**
