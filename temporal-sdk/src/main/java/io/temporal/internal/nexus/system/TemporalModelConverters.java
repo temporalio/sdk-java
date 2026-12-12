@@ -13,6 +13,7 @@ import io.temporal.internal.sync.ExternalWorkflowInvocationHandler;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.workflow.*;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,10 +32,16 @@ public final class TemporalModelConverters {
     return Workflow.getInfo().getNamespace();
   }
 
-  /** Workflow-side bindings encode arguments but do not decode unknown-arity payload sequences. */
+  /**
+   * Decodes each payload of the sequence as an {@link Object}. The codec of the converter decodes
+   * each payload separately, so a codec that changes the number of payloads is not supported.
+   */
   public static List<Object> payloadsFromProto(DataConverter converter, Payloads value) {
-    throw new UnsupportedOperationException(
-        "Decoding payload sequences is not implemented for workflow-side bindings");
+    List<Object> result = new ArrayList<>(value.getPayloadsCount());
+    for (Payload payload : value.getPayloadsList()) {
+      result.add(converter.fromPayload(payload, Object.class, Object.class));
+    }
+    return result;
   }
 
   /** Returns a handle bound to the execution reported by signal with start. */
