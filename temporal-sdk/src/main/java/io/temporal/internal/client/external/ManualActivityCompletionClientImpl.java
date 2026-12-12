@@ -17,10 +17,14 @@ import io.temporal.common.CancellationToken;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.internal.client.ActivityClientHelper;
+import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.OptionsUtils;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.NexusStorageTargets;
 import io.temporal.internal.retryer.GrpcRetryer;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.serviceclient.RpcRetryOptions;
@@ -47,6 +51,7 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
   private final GrpcRetryer grpcRetryer;
   private final GrpcRetryer.GrpcRetryerOptions replyGrpcRetryerOptions;
   private final @Nullable StorageDriverTargetInfo storageTarget;
+  private final @Nullable StorageDriverTargetInfo completionStorageTarget;
   private final @Nullable ExternalStorageRunner externalStorage;
 
   ManualActivityCompletionClientImpl(
@@ -64,6 +69,13 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
     this.service = service;
     this.externalStorage = externalStorage;
     this.storageTarget = storageTarget;
+    // An activity started from a Nexus operation handler returns its outcome to the Nexus caller.
+    // Its heartbeat details never reach the caller: they go back to the activity's own next
+    // attempt.
+    this.completionStorageTarget =
+        context instanceof NexusSerializationContext
+            ? NexusStorageTargets.of((NexusSerializationContext) context)
+            : storageTarget;
     this.dataConverterWithActivityExecutionContext =
         context != null ? dataConverter.withContext(context) : dataConverter;
     this.namespace = namespace;
@@ -86,12 +98,18 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
     this.activityId = activityId;
   }
 
-  private <T extends Message> T storeOutbound(T request) {
+  private <T extends Message> T storeOutbound(T request, @Nullable StorageDriverTargetInfo target) {
     if (externalStorage == null) {
       return request;
     }
     Message.Builder builder = request.toBuilder();
-    externalStorage.store(builder, storageTarget, null, CancellationToken.none());
+    ExternalStorageOperations.store(
+        externalStorage,
+        builder,
+        target,
+        null,
+        HeaderUtils.resolveHeaderCodec(dataConverterWithActivityExecutionContext),
+        CancellationToken.none());
     @SuppressWarnings("unchecked")
     T stored = (T) builder.build();
     return stored;
@@ -108,7 +126,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setTaskToken(ByteString.copyFrom(taskToken));
       payloads.ifPresent(builder::setResult);
       try {
-        RespondActivityTaskCompletedRequest request = storeOutbound(builder.build());
+        RespondActivityTaskCompletedRequest request =
+            storeOutbound(builder.build(), completionStorageTarget);
         grpcRetryer.retry(
             () ->
                 service
@@ -131,7 +150,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setRunId(execution.getRunId());
       payloads.ifPresent(builder::setResult);
       try {
-        RespondActivityTaskCompletedByIdRequest request = storeOutbound(builder.build());
+        RespondActivityTaskCompletedByIdRequest request =
+            storeOutbound(builder.build(), completionStorageTarget);
         grpcRetryer.retry(
             () ->
                 service
@@ -156,7 +176,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setNamespace(namespace)
               .setTaskToken(ByteString.copyFrom(taskToken));
       try {
-        RespondActivityTaskFailedRequest request = storeOutbound(builder.build());
+        RespondActivityTaskFailedRequest request =
+            storeOutbound(builder.build(), completionStorageTarget);
         grpcRetryer.retry(
             () ->
                 service
@@ -184,7 +205,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setRunId(execution.getRunId())
               .setActivityId(activityId);
       try {
-        RespondActivityTaskFailedByIdRequest request = storeOutbound(builder.build());
+        RespondActivityTaskFailedByIdRequest request =
+            storeOutbound(builder.build(), completionStorageTarget);
         grpcRetryer.retry(
             () ->
                 service
@@ -209,7 +231,7 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
                 .setIdentity(identity)
                 .setTaskToken(ByteString.copyFrom(taskToken));
         payloads.ifPresent(builder::setDetails);
-        RecordActivityTaskHeartbeatRequest request = storeOutbound(builder.build());
+        RecordActivityTaskHeartbeatRequest request = storeOutbound(builder.build(), storageTarget);
         RecordActivityTaskHeartbeatResponse status =
             ActivityClientHelper.sendHeartbeatRequest(
                 service, request, metricsScope, PayloadErrorLimits.NONE);
@@ -229,7 +251,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
                 .setRunId(execution.getRunId())
                 .setActivityId(activityId);
         payloads.ifPresent(builder::setDetails);
-        RecordActivityTaskHeartbeatByIdRequest request = storeOutbound(builder.build());
+        RecordActivityTaskHeartbeatByIdRequest request =
+            storeOutbound(builder.build(), storageTarget);
         RecordActivityTaskHeartbeatByIdResponse status =
             ActivityClientHelper.recordActivityTaskHeartbeatById(service, request, metricsScope);
         if (status.getCancelRequested()) {
@@ -256,7 +279,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setTaskToken(ByteString.copyFrom(taskToken));
       convertedDetails.ifPresent(builder::setDetails);
       try {
-        RespondActivityTaskCanceledRequest request = storeOutbound(builder.build());
+        RespondActivityTaskCanceledRequest request =
+            storeOutbound(builder.build(), completionStorageTarget);
         grpcRetryer.retry(
             () ->
                 service
@@ -281,7 +305,8 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setActivityId(activityId);
       convertedDetails.ifPresent(builder::setDetails);
       try {
-        RespondActivityTaskCanceledByIdRequest request = storeOutbound(builder.build());
+        RespondActivityTaskCanceledByIdRequest request =
+            storeOutbound(builder.build(), completionStorageTarget);
         grpcRetryer.retry(
             () ->
                 service

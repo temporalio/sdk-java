@@ -19,6 +19,8 @@ import io.temporal.api.common.v1.ActivityType;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.enums.v1.EventType;
+import io.temporal.api.enums.v1.WorkflowTaskFailedCause;
+import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.History;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.taskqueue.v1.StickyExecutionAttributes;
@@ -124,7 +126,9 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             SingleWorkerOptions.newBuilder().build(),
             new NoopScope(),
             dispatcher,
-            GetSystemInfoResponse.Capabilities.newBuilder().build());
+            GetSystemInfoResponse.Capabilities.newBuilder().build(),
+            new WorkflowRunStorage(
+                "namespace", workflowTask, SingleWorkerOptions.newBuilder().build()));
     stateMachines.set(handler.getWorkflowStateMachines());
 
     WorkflowTaskResult result =
@@ -380,10 +384,71 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     assertNotNull(
         "a failed download must be reported rather than ending the task", result.getTaskFailed());
     assertTrue(result.getTaskFailed().hasFailure());
+    Failure failure = result.getTaskFailed().getFailure();
+    assertEquals("External storage retrieve failed", failure.getMessage());
+    assertTrue(
+        "the driver's error must be the failure's cause, got: " + failure.getCause().getMessage(),
+        failure.getCause().getMessage().contains("storage unavailable"));
+    assertEquals(
+        WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE,
+        result.getTaskFailed().getCause());
+    assertEquals(
+        "ExternalStorageException",
+        result.getTaskFailed().getFailure().getApplicationFailureInfo().getType());
+  }
+
+  @Test
+  public void aReferenceWithoutStorageConfiguredIsReportedAsAStorageFailure() throws Throwable {
+    ExternalStorageRunner externalStorage =
+        ExternalStorageRunner.create(
+            ExternalStorage.newBuilder()
+                .setDriver(TestStorageDriver.create())
+                .setPayloadSizeThreshold(0)
+                .build(),
+            "default");
+    PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
+    HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
+    Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
+    History.Builder storedHistory =
+        fullTask.getHistory().toBuilder()
+            .setEvents(
+                0,
+                startedEvent.toBuilder()
+                    .setWorkflowExecutionStartedEventAttributes(
+                        startedEvent.getWorkflowExecutionStartedEventAttributes().toBuilder()
+                            .setInput(Payloads.newBuilder().addPayloads(input))));
+    externalStorage.store(storedHistory, null, null, CancellationToken.none());
+
+    WorkflowServiceStubs client = mock(WorkflowServiceStubs.class);
+    when(client.getServerCapabilities())
+        .thenReturn(() -> GetSystemInfoResponse.Capabilities.newBuilder().build());
+
+    WorkflowTaskHandler taskHandler =
+        new ReplayWorkflowTaskHandler(
+            "namespace",
+            setUpMockWorkflowFactory(),
+            new WorkflowExecutorCache(10, new WorkflowRunLockManager(), new NoopScope()),
+            SingleWorkerOptions.newBuilder().build(),
+            null,
+            Duration.ofSeconds(5),
+            client,
+            null);
+
+    WorkflowTaskHandler.Result result =
+        taskHandler.handleWorkflowTask(
+            fullTask.toBuilder().setHistory(storedHistory).build(), null);
+
+    assertNotNull(result.getTaskFailed());
     assertTrue(
         "the reported failure must say what went wrong, got: "
             + result.getTaskFailed().getFailure().getMessage(),
-        result.getTaskFailed().getFailure().getMessage().contains("storage unavailable"));
+        result.getTaskFailed().getFailure().getMessage().contains("TMPRL1105"));
+    assertEquals(
+        WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE,
+        result.getTaskFailed().getCause());
+    assertEquals(
+        "ExternalStorageException",
+        result.getTaskFailed().getFailure().getApplicationFailureInfo().getType());
   }
 
   @Test

@@ -31,6 +31,7 @@ import io.temporal.internal.common.ProtoConverters;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.common.RetryOptionsUtils;
 import io.temporal.internal.common.SearchAttributesUtil;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.WorkflowSerializationContext;
@@ -187,16 +188,19 @@ public class ScheduleProtoUtil {
         workflowRequest.setUserMetadata(userMetadata);
       }
 
+      PayloadCodec workflowHeaderCodec =
+          HeaderUtils.withContext(
+              headerCodec, new WorkflowSerializationContext(namespace, wfOptions.getWorkflowId()));
       Header grpcHeader =
           toHeaderGrpc(
               startWorkflowAction.getHeader(),
               HeaderUtils.fromContextPropagators(
                   MoreObjects.firstNonNull(wfOptions.getContextPropagators(), contextPropagators)),
-              HeaderUtils.withContext(
-                  headerCodec,
-                  new WorkflowSerializationContext(namespace, wfOptions.getWorkflowId())));
+              workflowHeaderCodec);
       if (externalStorage != null) {
-        grpcHeader = storeHeader(externalStorage, grpcHeader, describedAction, storageTarget);
+        grpcHeader =
+            storeHeader(
+                externalStorage, grpcHeader, workflowHeaderCodec, describedAction, storageTarget);
       }
       workflowRequest.setHeader(grpcHeader);
 
@@ -522,6 +526,14 @@ public class ScheduleProtoUtil {
         wfOptionsBuilder.setPriority(ProtoConverters.fromProto(startWfAction.getPriority()));
       }
 
+      if (startWfAction.hasVersioningOverride()) {
+        io.temporal.common.VersioningOverride versioningOverride =
+            ProtoConverters.fromProto(startWfAction.getVersioningOverride());
+        if (versioningOverride != null) {
+          wfOptionsBuilder.setVersioningOverride(versioningOverride);
+        }
+      }
+
       builder.setOptions(wfOptionsBuilder.build());
       ScheduleActionStartWorkflow result = builder.build();
       if (userMetadata != null && externalStorage != null) {
@@ -537,6 +549,7 @@ public class ScheduleProtoUtil {
   private static Header storeHeader(
       ExternalStorageRunner externalStorage,
       Header header,
+      @Nullable PayloadCodec codec,
       @Nullable io.temporal.client.schedules.ScheduleAction describedAction,
       @Nullable StorageDriverWorkflowInfo storageTarget) {
     Map<String, Payload> described =
@@ -551,7 +564,8 @@ public class ScheduleProtoUtil {
             (key, value) ->
                 (value.equals(described.get(key)) ? unchanged : toStore).putFields(key, value));
     if (toStore.getFieldsCount() > 0) {
-      externalStorage.store(toStore, storageTarget, null, CancellationToken.none());
+      ExternalStorageOperations.store(
+          externalStorage, toStore, storageTarget, null, codec, CancellationToken.none());
     }
     return toStore.putAllFields(unchanged.getFieldsMap()).build();
   }

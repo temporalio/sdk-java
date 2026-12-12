@@ -53,7 +53,7 @@ import org.slf4j.Logger;
  *
  * @see io.temporal.workflow
  */
-public final class Workflow {
+public final class Workflow extends WorkflowOperations {
   public static final int DEFAULT_VERSION = WorkflowInternal.DEFAULT_VERSION;
 
   /**
@@ -1068,6 +1068,10 @@ public final class Workflow {
    *
    * <p>Must be used instead of {@link UUID#randomUUID()} which relies on a random generator, thus
    * leads to non-deterministic code which is prohibited inside a workflow.
+   *
+   * <p>During replay, the same sequence of calls produces the same UUIDs. After a workflow reset,
+   * calls before the reset point reproduce the original UUIDs, while calls after it use the new run
+   * ID and generate different UUIDs.
    */
   public static UUID randomUUID() {
     return WorkflowInternal.randomUUID();

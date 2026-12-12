@@ -1,6 +1,7 @@
 package io.temporal.payload.storage.s3driver;
 
 import io.temporal.payload.storage.StorageDriverActivityInfo;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +22,6 @@ final class S3StorageKey {
 
   private S3StorageKey() {}
 
-  /** Uses {@code namespace} only when {@code target} carries no namespace of its own. */
   static String forPayload(
       @Nullable StorageDriverTargetInfo target,
       @Nullable String namespace,
@@ -53,6 +53,20 @@ final class S3StorageKey {
           + "/ri/"
           + escapePathSegment(act.getRunId())
           + digestSegment;
+    }
+    if (target instanceof StorageDriverNexusInfo) {
+      StorageDriverNexusInfo nexus = (StorageDriverNexusInfo) target;
+      // Without an endpoint there is no authorization scope to key by.
+      if (nexus.getEndpoint() != null && !nexus.getEndpoint().isEmpty()) {
+        return KEY_VERSION
+            + "/ep/"
+            + escapePathSegment(nexus.getEndpoint())
+            + "/sv/"
+            + escapePathSegment(nexus.getService())
+            + "/op/"
+            + escapePathSegment(nexus.getOperation())
+            + digestSegment;
+      }
     }
     return KEY_VERSION + "/ns/" + escapePathSegment(namespace) + digestSegment;
   }

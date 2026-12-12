@@ -9,9 +9,7 @@ import io.temporal.common.SimplePlugin;
 import io.temporal.testing.CloudTestExclusion.RequiresLocalServer;
 import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.TestWorkflowEnvironment;
-import java.util.Collections;
-import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Arrays;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
@@ -20,8 +18,10 @@ import org.junit.experimental.categories.Category;
 public class WorkerHeartbeatPluginsTest {
 
   @Test
-  public void pluginRegisteredOnClientAndFactoryIsReportedOnce() {
-    SimplePlugin plugin = SimplePlugin.newBuilder("test-plugin").build();
+  public void reportsFirstVersionPerPluginName() {
+    SimplePlugin plugin = SimplePlugin.newBuilder("test-plugin").setVersion("1.2.3").build();
+    SimplePlugin sameName = SimplePlugin.newBuilder("test-plugin").setVersion("2.0.0").build();
+    SimplePlugin unversioned = SimplePlugin.newBuilder("unversioned-plugin").build();
 
     try (TestWorkflowEnvironment env = TestWorkflowEnvironment.newInstance()) {
       WorkflowClient client =
@@ -33,17 +33,20 @@ public class WorkerHeartbeatPluginsTest {
                   .build());
       WorkerFactory factory =
           WorkerFactory.newInstance(
-              client, WorkerFactoryOptions.newBuilder().setPlugins(plugin).build());
-      Worker worker = factory.newWorker("test-queue");
-      factory.start();
+              client,
+              WorkerFactoryOptions.newBuilder().setPlugins(plugin, sameName, unversioned).build());
+      try {
+        Worker worker = factory.newWorker("test-queue");
+        factory.start();
 
-      List<String> reportedPlugins =
-          worker.buildHeartbeatCallback("test-worker-group", null).get().getPluginsList().stream()
-              .map(PluginInfo::getName)
-              .collect(Collectors.toList());
-      assertEquals(Collections.singletonList("test-plugin"), reportedPlugins);
-
-      factory.shutdownNow();
+        assertEquals(
+            Arrays.asList(
+                PluginInfo.newBuilder().setName("test-plugin").setVersion("1.2.3").build(),
+                PluginInfo.newBuilder().setName("unversioned-plugin").build()),
+            worker.buildHeartbeatCallback("test-worker-group", null).get().getPluginsList());
+      } finally {
+        factory.shutdownNow();
+      }
     }
   }
 }

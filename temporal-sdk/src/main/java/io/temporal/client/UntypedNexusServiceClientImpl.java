@@ -6,6 +6,7 @@ import io.temporal.common.converter.DataConverter;
 import io.temporal.common.interceptors.NexusClientCallsInterceptor;
 import io.temporal.common.interceptors.NexusClientCallsInterceptor.StartNexusOperationExecutionInput;
 import io.temporal.common.interceptors.NexusClientCallsInterceptor.StartNexusOperationExecutionOutput;
+import io.temporal.internal.client.ClientDataConverterFactory;
 import io.temporal.internal.client.NexusClientResolvedOptions;
 import io.temporal.internal.client.NexusOperationHandleImpl;
 import io.temporal.payload.context.NexusSerializationContext;
@@ -80,8 +81,8 @@ class UntypedNexusServiceClientImpl implements UntypedNexusServiceClient {
       return null;
     }
     Class<?> argClass = arg.getClass();
-    return dataConverter
-        .withContext(new NexusSerializationContext(endpoint, serviceName, operation))
+    return ClientDataConverterFactory.forNexusOperation(
+            dataConverter, new NexusSerializationContext(endpoint, serviceName, operation))
         .toPayload(arg)
         .orElseThrow(
             () ->

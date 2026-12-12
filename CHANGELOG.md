@@ -19,7 +19,50 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### Added
+- Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
+  references, options builders, and outbound interceptor hooks. Requires a server supporting the
+  system workflow service. Task queue defaults to the calling workflow's task queue at invocation.
+- **Experimental**: Add `StorageDriverNexusInfo`, an external storage target that identifies a Nexus
+  operation by endpoint, service and operation. A workflow scheduling a Nexus operation, a
+  standalone Nexus client starting one, and the Nexus handler now store the operation's payloads
+  with this target. A summary that a workflow gives the operation keeps the workflow as its target,
+  and so do System Nexus operations that declare no target of their own.
+
+### Changed
+- **Experimental**: External storage now stores the result and failure of a workflow or standalone
+  activity that a Nexus handler started, and the outcome of an update it sent, with the Nexus
+  operation as the target instead of the backing execution. Completing such an activity from a
+  client with a `NexusSerializationContext` does the same. Heartbeat details keep their usual
+  target.
+- **Experimental**: The S3 and GCS storage drivers now write payloads stored for a Nexus operation
+  under `v0/ep/{endpoint}/sv/{service}/op/{operation}/d/sha256/{hash}`, scoped by the endpoint
+  instead of a namespace, so the caller and the handler share one prefix. A policy that allows only
+  `v0/ns/*` must also allow `v0/ep/*`. Existing objects remain retrievable.
+- **Experimental**: Clients and workers with external storage configured now encode new storage
+  references with the payload codec and mark them with `__temporal_external_storage_reference`
+  metadata, so a codec can encrypt or sign references like any other payload.
+- **Experimental**: Before upgrading a client or worker that writes external storage references to
+  this release, upgrade every client and worker that reads them, in any SDK, to a release that reads
+  encoded references: Java 1.42.0, Go v1.53.0, Python 1.38.0, TypeScript v1.28.0, .NET 1.23.0,
+  Ruby v1.13.0, Rust v1.4.0, or later. Older releases can't read encoded references.
+
+### Fixed
+- Keep Nexus response request counters and latency metrics compatible with Prometheus by including
+  `nexus_service` and `nexus_operation` on regular gRPC request metrics, where they default to `none`.
+- Preserve workflow versioning overrides when describing schedules and updating their existing actions.
+- **Experimental**: External storage for workflow-side signal-with-start now selects drivers
+  using the destination workflow's namespace, ID, and type instead of the calling workflow.
+- Graceful worker factory shutdown keeps the shared worker-command poller available while
+  activities drain and lets supported servers complete its outstanding poll.
+
+## [1.42.0] - 2026-12-08
+
 ### :boom: Breaking Changes
+- Removed `io.temporal:temporal-spring-ai` from the SDK BOM after publishing the relocation POM in 1.41.0 and 1.41.1.
+  Declare `io.temporal:spring-ai` with an explicit version for
+  [the standalone integration](https://github.com/temporalio/ai-integrations/tree/main/java/spring-ai).
+  Spring AI 1 / Spring Boot 3 applications should pin `io.temporal:temporal-spring-ai:1.40.x` until they migrate.
 - `WorkflowOutboundCallsInterceptor` has new `getVersion(..., GetVersionOptions)`,
   `upsertTypedSearchAttributes(UpsertSearchAttributesOptions, ...)`, and
   `upsertMemo(Map, UpsertMemoOptions)` methods. Implementations that don't extend
@@ -32,6 +75,8 @@ to docs, or any other relevant information.
   in cancel handlers).
   Request headers remain available to interceptors. Callbacks and Nexus links are no longer exposed
   to Temporal operation handlers.
+- **Update Prometheus queries that rely on exact RPC metric label sets.** Adding `worker_commands`
+  changes series identity.
 
 ### Added
 - Experimental Event Groups associate related workflow commands so their history events can be
@@ -43,14 +88,49 @@ to docs, or any other relevant information.
   supported.
 - **Experimental**: Worker heartbeats now report the types of the external storage drivers configured
   on the worker's client, listing each type once.
+- **Experimental**: Worker heartbeats now report optional plugin versions. Set a version with
+  `SimplePlugin.Builder.setVersion` or override `WorkerPlugin.getVersion`. When multiple plugins
+  share a name, the first registration is reported (client plugins before worker factory plugins).
+- Added the experimental `temporal-aws-secrets-manager` module, a `temporal-envconfig` extension that loads the client
+  API key and mTLS material from AWS Secrets Manager secret IDs.
+- `temporal-aws-lambda` now loads Temporal client credentials from AWS Secrets Manager when secret IDs are configured
+  with `TEMPORAL_EXT_AWS_SECRETS_MANAGER_*` environment variables or in the TOML config.
+- Spring Boot now auto-configures `ActivityClient` for root and non-root namespaces, with namespace-specific
+  data converters, options customization, and root activity client interceptor registration.
+- Spring Boot now provides singleton `NexusClient` beans for the root and configured non-root namespaces,
+  with namespace-specific data converters and `TemporalOptionsCustomizer<NexusClientOptions.Builder>`
+  customization. `NexusClientInterceptor` beans are automatically registered for the root client.
+- **Experimental**: External storage in clients and in workflow, activity, and Nexus workers can now read references
+  that were encoded with the configured payload codec and marked with `__temporal_external_storage_reference` metadata.
+- Added experimental Google Cloud Storage external payload storage through the optional
+  `temporal-payload-storage-gcsdriver` and `temporal-payload-storage-gcsdriver-gcssdk` modules.
+  Uploads skip objects that already exist and never overwrite them, buckets can be chosen per
+  payload, and downloads are verified against their SHA-256 hash. The Google client adapter runs
+  calls on its own thread pool or on an application-supplied executor.
 
 ### Changed
+- Upgraded gRPC Java from 1.76.0 to 1.86.0. The bundled BoringSSL provider prefers the
+  hybrid post-quantum `X25519MLKEM768` key-exchange group for TLS 1.3. Negotiation depends
+  on the active TLS provider, runtime, client configuration, and server or TLS terminator.
+  **This does not add post-quantum certificate authentication.**
 - Updated Cloud API bindings to v0.27.0, including opt-in user group memberships, projects,
   project-scoped custom roles, and caller rate limits.
+- **Experimental**: Workflow and Activity tasks that fail because of external storage now report the
+  `EXTERNAL_STORAGE_FAILURE` cause, are counted with `failure_reason="ExternalStorageError"`, and fail with an
+  `ExternalStorageException` application failure whose cause is the driver's error.
+- **Experimental**: The TMPRL1105 error (an external storage reference with no external storage configured) is now a
+  `TemporalException` instead of a `DataConverterException`.
 
 ### Fixed
-- Keep Nexus response request counters and latency metrics compatible with Prometheus by including
-  `nexus_service` and `nexus_operation` on regular gRPC request metrics, where they default to `none`.
+- Worker, poller, and Nexus task metrics exclude the internal worker-command worker by default.
+  Set `TEMPORAL_ENABLE_WORKER_COMMAND_METRICS=true` at startup to include its metrics with
+  `task_queue=temporal-sys-worker-commands`.
+  Standard RPC metrics distinguish command traffic with `worker_commands=true` and report
+  `worker_commands=false` for other calls. Worker-command poll and reply failure logs include the
+  control queue.
+- **Experimental**: An Activity task whose external storage a forced worker shutdown interrupts now fails with
+  `ActivityWorkerShutdownException`, as an Activity that the shutdown interrupts does, instead of an external storage
+  failure, and is no longer counted with `failure_reason="ExternalStorageError"`.
 - Autoscaling workflow pollers now prioritize meaningful sticky backlog up to the sticky pool's
   target and use advertised slot capacity to balance sticky and non-sticky admission. Without an
   advertised maximum, additional polls of one queue type wait until the other has an active poll.
@@ -60,8 +140,15 @@ to docs, or any other relevant information.
   credentials set through `setHeaders` no longer appear in logs.
 - The JavaDoc of `WorkflowClient.startUpdate` and `WorkflowClient.startUpdateWithStart` no longer describes these calls
   as asynchronous.
+- Concurrent Nexus operations on the same worker no longer risk being executed by another
+  operation's handler. The shared Nexus interceptor middleware kept each request's root
+  interceptor in an instance field, which a concurrent request could overwrite.
+- The Javadoc for `Workflow.randomUUID()` now explains that UUIDs are reproduced during replay
+  but change for calls after a workflow reset point (#3238).
 - Client request metrics (`temporal_long_request_latency` etc.) now always carry the `update_name` tag (default
   `none`), fixing Prometheus tag-key conflicts when Workflow Updates are used (#3210).
+- Spring Boot now applies `TemporalOptionsCustomizer` beans in the same order as an injected
+  list of beans, honoring `Ordered`, `PriorityOrdered`, and ordering annotations (#3244).
 
 ## [1.41.1] - 2026-11-16
 
