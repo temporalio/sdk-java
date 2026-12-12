@@ -48,6 +48,8 @@ to docs, or any other relevant information.
   Ruby v1.13.0, Rust v1.4.0, or later. Older releases can't read encoded references.
 
 ### Fixed
+- Keep Nexus response request counters and latency metrics compatible with Prometheus by including
+  `nexus_service` and `nexus_operation` on regular gRPC request metrics, where they default to `none`.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
