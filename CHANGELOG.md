@@ -53,6 +53,8 @@ to docs, or any other relevant information.
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
+- Opt-in worker-command metrics use the full control queue as the `task_queue` label, so
+  workers on different control queues report separate slot and poller gauges.
 
 ## [1.42.0] - 2026-12-08
 
