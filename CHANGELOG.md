@@ -19,6 +19,11 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### :boom: Breaking Changes
+- **Update queries for opt-in worker-command metrics.** The `task_queue` label now uses the
+  full control queue name so workers on different control queues report separate gauges.
+  Queries that match `task_queue=temporal-sys-worker-commands` need to match the full queue names.
+
 ### Added
 - Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
   references, options builders, and outbound interceptor hooks. Requires a server supporting the
@@ -53,8 +58,6 @@ to docs, or any other relevant information.
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
-- Opt-in worker-command metrics use the full control queue as the `task_queue` label, so
-  workers on different control queues report separate slot and poller gauges.
 
 ## [1.42.0] - 2026-12-08
 
