@@ -342,25 +342,24 @@ tasks.named('check') {
 
 // Explicit regeneration keeps normal SDK builds independent of the Rust toolchain.
 // Use -PnexgenBinary=/path/to/nexgen to test an unreleased generator.
-def nexusGeneratedDir = layout.buildDirectory.dir('generated/nexus/workflow').get().asFile
-def nexusCheckedInDir = file('src/main/generated/io/temporal/workflow')
 def nexgenVersion = '0.2.15'
 def nexusApiDir = project(':temporal-serviceclient').file('src/main/proto/nexus')
-tasks.register('generateNexusSystemApi', Exec) {
+def nexusDescriptors = project(':temporal-serviceclient').layout.buildDirectory.file('generated/descriptors/temporal-api.desc')
+// Each WIT file generates one package. nexgen requires that the output directory has the name of
+// the last package segment.
+def nexusSystemApis = [
+    [wit: 'workflow-service.wit', packageName: 'io.temporal.workflow', targets: ['--targets', 'workflow']],
+    // The notification service has no operations, so nexgen generates only its models.
+    [wit: 'notification-service.wit', packageName: 'io.temporal.nexus', targets: []],
+]
+tasks.register('generateNexusSystemApi') {
     dependsOn ':temporal-serviceclient:generateProto'
     def binary = providers.gradleProperty('nexgenBinary').orElse('nexgen')
     inputs.dir(nexusApiDir)
-    inputs.file(project(':temporal-serviceclient').layout.buildDirectory.file('generated/descriptors/temporal-api.desc'))
+    inputs.file(nexusDescriptors)
     inputs.property('nexgenVersion', nexgenVersion)
-    outputs.dir(nexusGeneratedDir)
     outputs.upToDateWhen { false }
-    commandLine binary.get(), 'java', new File(nexusApiDir, 'workflow-service.wit'),
-        new File(nexusApiDir, 'deps'), '--targets', 'workflow', '--system-nexus', '--format',
-        '--support-package', 'io.temporal.internal.nexus.system.TemporalModelConverters',
-        '--package-name', 'io.temporal.workflow',
-        '--descriptors', project(':temporal-serviceclient').layout.buildDirectory.file('generated/descriptors/temporal-api.desc').get().asFile,
-        '--output', nexusGeneratedDir
-    doFirst {
+    doLast {
         def versionOutput = new ByteArrayOutputStream()
         project.exec { invocation ->
             invocation.commandLine(binary.get(), '--version')
@@ -370,9 +369,21 @@ tasks.register('generateNexusSystemApi', Exec) {
             && versionOutput.toString('UTF-8').trim() != "nexgen ${nexgenVersion}") {
             throw new GradleException("System Nexus regeneration requires nexgen ${nexgenVersion} with the advanced feature.")
         }
-        delete nexusGeneratedDir
+        nexusSystemApis.each { api ->
+            def packagePath = api.packageName.replace('.', '/')
+            def generatedDir = layout.buildDirectory.dir("generated/nexus/${packagePath}").get().asFile
+            delete generatedDir
+            project.exec { invocation ->
+                invocation.commandLine([binary.get(), 'java', new File(nexusApiDir, api.wit),
+                    new File(nexusApiDir, 'deps')] + api.targets + ['--system-nexus', '--format',
+                    '--support-package', 'io.temporal.internal.nexus.system.TemporalModelConverters',
+                    '--package-name', api.packageName,
+                    '--descriptors', nexusDescriptors.get().asFile,
+                    '--output', generatedDir])
+            }
+            project.sync { spec -> spec.from(generatedDir); spec.into(file("src/main/generated/${packagePath}")) }
+        }
     }
-    doLast { project.sync { spec -> spec.from(nexusGeneratedDir); spec.into(nexusCheckedInDir) } }
 }
 tasks.matching { it.name == 'compileJava' || it.name.startsWith('spotless') }.configureEach {
     mustRunAfter 'generateNexusSystemApi'
