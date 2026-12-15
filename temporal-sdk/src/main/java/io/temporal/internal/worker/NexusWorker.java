@@ -51,10 +51,8 @@ import io.temporal.worker.WorkerMetricsTag;
 import io.temporal.worker.tuning.*;
 import io.temporal.worker.tuning.PollerBehaviorAutoscaling;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -363,17 +361,6 @@ final class NexusWorker implements SuspendableWorker {
         options.getIdentity(), namespace, taskQueue);
   }
 
-  private static @Nullable SystemPayloadException findSystemPayloadException(Throwable e) {
-    // The identity set stops the search if the causes make a loop.
-    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-    for (Throwable cause = e; cause != null && seen.add(cause); cause = cause.getCause()) {
-      if (cause instanceof SystemPayloadException) {
-        return (SystemPayloadException) cause;
-      }
-    }
-    return null;
-  }
-
   /**
    * Converts an invalid system Nexus envelope to a handler error. Only an unknown message type is
    * retryable, because a worker with a newer SDK can know it.
@@ -453,13 +440,12 @@ final class NexusWorker implements SuspendableWorker {
             return;
           }
           taskFailed = true;
-          SystemPayloadException invalidEnvelope = findSystemPayloadException(e);
-          if (invalidEnvelope != null) {
+          if (e instanceof SystemPayloadException) {
             sendInvalidSystemPayloadFailure(
                 pollResponse.getTaskToken(),
                 supportsTemporalFailure(pollResponse),
                 metricsScope,
-                invalidEnvelope,
+                (SystemPayloadException) e,
                 NexusSerializationContexts.forRequest(pollResponse.getRequest()));
             return;
           }
