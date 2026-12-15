@@ -342,7 +342,10 @@ tasks.named('check') {
 
 // Explicit regeneration keeps normal SDK builds independent of the Rust toolchain.
 // Use -PnexgenBinary=/path/to/nexgen to test an unreleased generator.
+// No nexgen release writes the roots for the notification models yet. Regeneration uses a build of
+// the nexgen main branch at nexgenRevision. That build reports nexgenVersion.
 def nexgenVersion = '0.2.15'
+def nexgenRevision = '68537dc6510d528859c7b543fb911c52fae5b691'
 def nexusApiDir = project(':temporal-serviceclient').file('src/main/proto/nexus')
 def nexusDescriptors = project(':temporal-serviceclient').layout.buildDirectory.file('generated/descriptors/temporal-api.desc')
 // Each WIT file generates one package. nexgen requires that the output directory has the name of
@@ -358,6 +361,7 @@ tasks.register('generateNexusSystemApi') {
     inputs.dir(nexusApiDir)
     inputs.file(nexusDescriptors)
     inputs.property('nexgenVersion', nexgenVersion)
+    inputs.property('nexgenRevision', nexgenRevision)
     outputs.upToDateWhen { false }
     doLast {
         def versionOutput = new ByteArrayOutputStream()
@@ -367,7 +371,7 @@ tasks.register('generateNexusSystemApi') {
         }
         if (!providers.gradleProperty('nexgenBinary').isPresent()
             && versionOutput.toString('UTF-8').trim() != "nexgen ${nexgenVersion}") {
-            throw new GradleException("System Nexus regeneration requires nexgen ${nexgenVersion} with the advanced feature.")
+            throw new GradleException("System Nexus regeneration requires nexgen ${nexgenVersion} built from revision ${nexgenRevision} with the advanced feature. See temporal-sdk/src/main/nexus/README.md.")
         }
         nexusSystemApis.each { api ->
             def packagePath = api.packageName.replace('.', '/')
