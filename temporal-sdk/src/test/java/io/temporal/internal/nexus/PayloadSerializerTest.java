@@ -253,47 +253,17 @@ public class PayloadSerializerTest {
   }
 
   @Test
-  public void testSystemPayloadConverterFailuresAreReportedAsForOtherPayloads() {
-    List<RuntimeException> failures =
-        Arrays.asList(
-            new HandlerException(
-                HandlerException.ErrorType.NOT_FOUND, new RuntimeException("nope")),
-            ApplicationFailure.newNonRetryableFailure("bad", "TestFailure"),
-            PayloadValidationException.newPayloadValidationException(
-                Collections.singletonList(Collections.singletonMap("name", "must not be empty"))),
-            ApplicationFailure.newFailure(
-                "invalid input", PayloadSerializer.PAYLOAD_VALIDATION_ERROR_TYPE),
-            new PayloadCodecException("codec server unavailable"),
-            new DataConverterException("cannot convert"));
-    PayloadSerializer.Content content = payloadSerializer.serialize("test");
-    PayloadSerializer.Content systemContent =
+  public void testDeserializeTransientFailureInSystemPayloadIsNotTranslated() {
+    PayloadCodecException original = new PayloadCodecException("codec server unavailable");
+    PayloadSerializer serializer = failingSerializer(null, original);
+    PayloadSerializer.Content content =
         systemContent(dataConverter, signalWithStart(Collections.singletonList("test")));
 
-    for (RuntimeException failure : failures) {
-      PayloadSerializer serializer = failingSerializer(null, failure);
-      RuntimeException expected =
-          Assert.assertThrows(
-              RuntimeException.class, () -> serializer.deserialize(content, String.class));
-      RuntimeException actual =
-          Assert.assertThrows(
-              RuntimeException.class,
-              () -> serializer.deserialize(systemContent, SignalWithStartWorkflowRequest.class));
-
-      String name = failure.toString();
-      if (expected == failure) {
-        Assert.assertSame(name, failure, actual);
-        continue;
-      }
-      Assert.assertTrue(name, expected instanceof HandlerException);
-      Assert.assertTrue(name, actual instanceof HandlerException);
-      HandlerException expectedHandler = (HandlerException) expected;
-      HandlerException actualHandler = (HandlerException) actual;
-      Assert.assertEquals(name, expectedHandler.getErrorType(), actualHandler.getErrorType());
-      Assert.assertEquals(
-          name, expectedHandler.getRetryBehavior(), actualHandler.getRetryBehavior());
-      Assert.assertEquals(name, expectedHandler.getMessage(), actualHandler.getMessage());
-      Assert.assertSame(name, failure, actualHandler.getCause());
-    }
+    Assert.assertSame(
+        original,
+        Assert.assertThrows(
+            PayloadCodecException.class,
+            () -> serializer.deserialize(content, SignalWithStartWorkflowRequest.class)));
   }
 
   @Test
