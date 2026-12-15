@@ -171,7 +171,7 @@ public class InternalNexusOperationContext {
   public void claimSignal() {
     if (signalDeduplication && !signalClaimed.compareAndSet(false, true)) {
       throw new HandlerException(
-          HandlerException.ErrorType.BAD_REQUEST,
+          HandlerException.ErrorType.INTERNAL,
           new IllegalStateException("Only one signal can be sent per Nexus operation invocation."));
     }
   }
@@ -184,7 +184,7 @@ public class InternalNexusOperationContext {
   public void claimSignalWithStart(@Nullable String workflowId) {
     if (signalDeduplication && Strings.isNullOrEmpty(workflowId)) {
       throw new HandlerException(
-          HandlerException.ErrorType.BAD_REQUEST,
+          HandlerException.ErrorType.INTERNAL,
           new IllegalArgumentException(
               "signalWithStart from a Nexus operation handler requires a workflow ID."));
     }

@@ -46,6 +46,9 @@ to docs, or any other relevant information.
   this release, upgrade every client and worker that reads them, in any SDK, to a release that reads
   encoded references: Java 1.42.0, Go v1.53.0, Python 1.38.0, TypeScript v1.28.0, .NET 1.23.0,
   Ruby v1.13.0, Rust v1.4.0, or later. Older releases can't read encoded references.
+- **Experimental**: Nexus handler errors from SDK checks on `TemporalNexusClient` calls (starting more than one async
+  operation, sending more than one signal, or calling `signalWithStart` without a workflow ID) are now `INTERNAL`
+  and retryable instead of non-retryable `BAD_REQUEST`, so a fixed handler can succeed on a later attempt.
 
 ### Fixed
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
