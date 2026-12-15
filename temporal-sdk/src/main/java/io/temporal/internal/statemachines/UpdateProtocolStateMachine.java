@@ -8,6 +8,7 @@ import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.enums.v1.CommandType;
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.failure.v1.Failure;
+import io.temporal.api.nexus.v1.PropagatedSerializationContext;
 import io.temporal.api.protocol.v1.Message;
 import io.temporal.api.update.v1.Acceptance;
 import io.temporal.api.update.v1.Meta;
@@ -60,6 +61,7 @@ final class UpdateProtocolStateMachine
   private long requestSeqID;
   private Meta meta;
   private Optional<Request> originalRequest = Optional.empty();
+  private PropagatedSerializationContext nexusOutcomeContext;
   private String messageId;
 
   public static final StateMachineDefinition<State, ExplicitEvent, UpdateProtocolStateMachine>
@@ -157,7 +159,12 @@ final class UpdateProtocolStateMachine
     requestSeqID = this.currentMessage.getEventId();
     try {
       originalRequest = Optional.of(this.currentMessage.getBody().unpack(Request.class));
-      meta = originalRequest.get().getMeta();
+      Request request = originalRequest.get();
+      meta = request.getMeta();
+      nexusOutcomeContext =
+          request.hasPropagatedNexusSerializationContext()
+              ? request.getPropagatedNexusSerializationContext()
+              : null;
     } catch (InvalidProtocolBufferException e) {
       throw new IllegalArgumentException("Current message not an update:" + this.currentMessage);
     }
@@ -222,7 +229,11 @@ final class UpdateProtocolStateMachine
       outcome = outcome.setSuccess(payload.isPresent() ? payload.get() : null);
     }
 
-    Response outcomeResponse = Response.newBuilder().setOutcome(outcome).setMeta(meta).build();
+    Response.Builder response = Response.newBuilder().setOutcome(outcome).setMeta(meta);
+    if (nexusOutcomeContext != null) {
+      response.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+    }
+    Response outcomeResponse = response.build();
 
     messageId = requestMsgId + "/complete";
     sendHandle.apply(

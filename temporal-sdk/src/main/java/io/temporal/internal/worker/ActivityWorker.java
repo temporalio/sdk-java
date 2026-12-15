@@ -417,7 +417,7 @@ final class ActivityWorker implements SuspendableWorker {
         }
         RespondActivityTaskFailedRequest sent =
             sendStorageFailure(
-                taskToken,
+                task.getResponse(),
                 metricsScope,
                 e instanceof ExternalStorageException
                     ? (ExternalStorageException) e
@@ -447,7 +447,7 @@ final class ActivityWorker implements SuspendableWorker {
       try {
         sendReply(taskToken, result, metricsScope, pollResponse);
       } catch (ExternalStorageException e) {
-        sendStorageFailure(taskToken, metricsScope, e);
+        sendStorageFailure(pollResponse, metricsScope, e);
         return result;
       } catch (StoreCancelledByShutdown e) {
         return reportWorkerShutdown(pollResponse, metricsScope, e.getCause());
@@ -458,7 +458,7 @@ final class ActivityWorker implements SuspendableWorker {
             PayloadLimitViolationException.find(e);
         if (violationException.isPresent()) {
           sendPayloadsTooLargeFailure(
-              taskToken, metricsScope, violationException.get().getViolation());
+              pollResponse, metricsScope, violationException.get().getViolation());
           return result;
         }
         logExceptionDuringResultReporting(e, pollResponse, result);
@@ -509,6 +509,10 @@ final class ActivityWorker implements SuspendableWorker {
                 .setIdentity(options.getIdentity())
                 .setNamespace(namespace)
                 .setWorkerVersion(options.workerVersionStamp());
+        if (pollResponse.hasPropagatedNexusSerializationContext()) {
+          completedBuilder.setPropagatedNexusSerializationContext(
+              pollResponse.getPropagatedNexusSerializationContext());
+        }
         storeOutboundPayloads(completedBuilder, pollResponse);
         RespondActivityTaskCompletedRequest request = completedBuilder.build();
 
@@ -531,6 +535,10 @@ final class ActivityWorker implements SuspendableWorker {
                   .setIdentity(options.getIdentity())
                   .setNamespace(namespace)
                   .setWorkerVersion(options.workerVersionStamp());
+          if (pollResponse.hasPropagatedNexusSerializationContext()) {
+            failedBuilder.setPropagatedNexusSerializationContext(
+                pollResponse.getPropagatedNexusSerializationContext());
+          }
           storeOutboundPayloads(failedBuilder, pollResponse);
           RespondActivityTaskFailedRequest request = failedBuilder.build();
 
@@ -550,6 +558,10 @@ final class ActivityWorker implements SuspendableWorker {
                     .setIdentity(options.getIdentity())
                     .setNamespace(namespace)
                     .setWorkerVersion(options.workerVersionStamp());
+            if (pollResponse.hasPropagatedNexusSerializationContext()) {
+              canceledBuilder.setPropagatedNexusSerializationContext(
+                  pollResponse.getPropagatedNexusSerializationContext());
+            }
             storeOutboundPayloads(canceledBuilder, pollResponse);
             RespondActivityTaskCanceledRequest request = canceledBuilder.build();
 
@@ -708,44 +720,53 @@ final class ActivityWorker implements SuspendableWorker {
     @SuppressWarnings("deprecation")
     private RespondActivityTaskFailedRequest failedRequest(
         PollActivityTaskQueueResponseOrBuilder pollResponse, ActivityTaskHandler.Result result) {
-      return result.getTaskFailed().getTaskFailedRequest().toBuilder()
-          .setTaskToken(pollResponse.getTaskToken())
-          .setIdentity(options.getIdentity())
-          .setNamespace(namespace)
-          .setWorkerVersion(options.workerVersionStamp())
-          .build();
+      RespondActivityTaskFailedRequest.Builder request =
+          result.getTaskFailed().getTaskFailedRequest().toBuilder()
+              .setTaskToken(pollResponse.getTaskToken())
+              .setIdentity(options.getIdentity())
+              .setNamespace(namespace)
+              .setWorkerVersion(options.workerVersionStamp());
+      if (pollResponse.hasPropagatedNexusSerializationContext()) {
+        request.setPropagatedNexusSerializationContext(
+            pollResponse.getPropagatedNexusSerializationContext());
+      }
+      return request.build();
     }
 
     private RespondActivityTaskFailedRequest sendStorageFailure(
-        ByteString taskToken, Scope metricsScope, ExternalStorageException e) {
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
+        Scope metricsScope,
+        ExternalStorageException e) {
       log.warn("External storage failed for an activity task", e);
       MetricsUtils.countExternalStorageFailure(
           metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
       return sendFailure(
-          taskToken,
+          pollResponse,
           metricsScope,
           FailureUtils.newExternalStorageFailure(null, e),
           ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE);
     }
 
     private void sendPayloadsTooLargeFailure(
-        ByteString taskToken, Scope metricsScope, PayloadLimitViolation violation) {
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
+        Scope metricsScope,
+        PayloadLimitViolation violation) {
       MetricsUtils.countPayloadsTooLargeFailure(
           metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
       sendFailure(
-          taskToken,
+          pollResponse,
           metricsScope,
           FailureUtils.newPayloadsTooLargeFailure(violation),
           ActivityTaskFailedCause.ACTIVITY_TASK_FAILED_CAUSE_UNSPECIFIED);
     }
 
     private RespondActivityTaskFailedRequest sendFailure(
-        ByteString taskToken,
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
         Scope metricsScope,
         ApplicationFailure applicationFailure,
         ActivityTaskFailedCause cause) {
       RespondActivityTaskFailedRequest request =
-          failureRequest(taskToken, applicationFailure, cause);
+          failureRequest(pollResponse, applicationFailure, cause);
       grpcRetryer.retry(
           () ->
               service
@@ -758,17 +779,22 @@ final class ActivityWorker implements SuspendableWorker {
 
     @SuppressWarnings("deprecation")
     private RespondActivityTaskFailedRequest failureRequest(
-        ByteString taskToken,
+        PollActivityTaskQueueResponseOrBuilder pollResponse,
         ApplicationFailure applicationFailure,
         ActivityTaskFailedCause cause) {
-      return RespondActivityTaskFailedRequest.newBuilder()
-          .setTaskToken(taskToken)
-          .setIdentity(options.getIdentity())
-          .setNamespace(namespace)
-          .setWorkerVersion(options.workerVersionStamp())
-          .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
-          .setCause(cause)
-          .build();
+      RespondActivityTaskFailedRequest.Builder request =
+          RespondActivityTaskFailedRequest.newBuilder()
+              .setTaskToken(pollResponse.getTaskToken())
+              .setIdentity(options.getIdentity())
+              .setNamespace(namespace)
+              .setWorkerVersion(options.workerVersionStamp())
+              .setFailure(options.getDataConverter().exceptionToFailure(applicationFailure))
+              .setCause(cause);
+      if (pollResponse.hasPropagatedNexusSerializationContext()) {
+        request.setPropagatedNexusSerializationContext(
+            pollResponse.getPropagatedNexusSerializationContext());
+      }
+      return request.build();
     }
 
     private ActivityInfo activityInfo(PollActivityTaskQueueResponseOrBuilder pollResponse) {

@@ -427,16 +427,12 @@ final class NexusWorker implements SuspendableWorker {
           if (e instanceof ReferenceCodecException) {
             sendReferenceCodecFailure(
                 pollResponse.getTaskToken(),
-                supportsTemporalFailure(pollResponse),
+                pollResponse,
                 metricsScope,
                 (ReferenceCodecException) e,
                 NexusSerializationContexts.forRequest(pollResponse.getRequest()));
           } else {
-            sendStorageFailure(
-                pollResponse.getTaskToken(),
-                supportsTemporalFailure(pollResponse),
-                metricsScope,
-                e);
+            sendStorageFailure(pollResponse.getTaskToken(), pollResponse, metricsScope, e);
           }
           return;
         }
@@ -535,24 +531,19 @@ final class NexusWorker implements SuspendableWorker {
       }
 
       try {
-        sendReply(taskToken, supportsTemporalFailure(pollResponse), result, metricsScope, true);
+        sendReply(taskToken, pollResponse, result, metricsScope, true);
       } catch (ReferenceCodecException e) {
         if (!failed) {
           recordInternalHandlerError(metricsScope);
         }
         sendReferenceCodecFailure(
-            taskToken,
-            supportsTemporalFailure(pollResponse),
-            metricsScope,
-            e,
-            result.getSerializationContext());
+            taskToken, pollResponse, metricsScope, e, result.getSerializationContext());
         return true;
       } catch (ExternalStorageException e) {
         if (!failed) {
           recordInternalHandlerError(metricsScope);
         }
-        sendStorageFailure(
-            taskToken, supportsTemporalFailure(pollResponse), metricsScope, e.getCause());
+        sendStorageFailure(taskToken, pollResponse, metricsScope, e.getCause());
         return true;
       } catch (CancellationException e) {
         // Absorbed by handle() when this worker is shutting down.
@@ -573,10 +564,7 @@ final class NexusWorker implements SuspendableWorker {
               metricsScope, MetricsType.NEXUS_EXEC_FAILED_COUNTER);
         }
         sendPayloadsTooLargeFailure(
-            taskToken,
-            supportsTemporalFailure(pollResponse),
-            metricsScope,
-            violationException.get().getViolation());
+            taskToken, pollResponse, metricsScope, violationException.get().getViolation());
         return true;
       } catch (Exception e) {
         logExceptionDuringResultReporting(e, result);
@@ -628,7 +616,7 @@ final class NexusWorker implements SuspendableWorker {
     @SuppressWarnings("deprecation") // Uses setError() for backward compat with old servers
     private void sendReply(
         ByteString taskToken,
-        boolean supportTemporalFailure,
+        PollNexusTaskQueueResponseOrBuilder pollResponse,
         NexusTaskHandler.Result response,
         Scope metricsScope,
         boolean useExternalStorage) {
@@ -638,6 +626,16 @@ final class NexusWorker implements SuspendableWorker {
               .blockingStub()
               .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, replyMetricsScope)
               .withOption(WORKER_COMMANDS_CALL_OPTIONS_KEY, workerCommandsTaskQueue);
+      boolean supportTemporalFailure = supportsTemporalFailure(pollResponse);
+      String endpoint = pollResponse.getRequest().getEndpoint();
+      PropagatedSerializationContext propagated =
+          endpoint.isEmpty()
+              ? null
+              : PropagatedSerializationContext.newBuilder()
+                  .setEndpoint(endpoint)
+                  .setService(getNexusTaskService(pollResponse))
+                  .setOperation(getNexusTaskOperation(pollResponse))
+                  .build();
       Response taskResponse = response.getResponse();
       if (taskResponse != null) {
         // For old servers that do not support TemporalFailure in Failure proto,
@@ -651,6 +649,9 @@ final class NexusWorker implements SuspendableWorker {
                 .setIdentity(options.getIdentity())
                 .setNamespace(namespace)
                 .setResponse(taskResponse);
+        if (propagated != null) {
+          requestBuilder.setPropagatedNexusSerializationContext(propagated);
+        }
         if (useExternalStorage) {
           storeOutbound(requestBuilder, response.getSerializationContext());
         }
@@ -672,6 +673,9 @@ final class NexusWorker implements SuspendableWorker {
                   .setTaskToken(taskToken)
                   .setIdentity(options.getIdentity())
                   .setNamespace(namespace);
+          if (propagated != null) {
+            request.setPropagatedNexusSerializationContext(propagated);
+          }
           // The caller decodes this failure with the operation's context, so it has to be encoded
           // with the same one. The context rides on the result because it is no longer in scope by
           // the time the reply is built.
@@ -723,7 +727,10 @@ final class NexusWorker implements SuspendableWorker {
      * recovery attempt and it bypasses external storage.
      */
     private void sendStorageFailure(
-        ByteString taskToken, boolean supportTemporalFailure, Scope metricsScope, Throwable e) {
+        ByteString taskToken,
+        PollNexusTaskQueueResponseOrBuilder pollResponse,
+        Scope metricsScope,
+        Throwable e) {
       String message =
           e instanceof ExternalStorageNotConfiguredException
               ? "Nexus task has externally stored payloads but this worker has no external storage"
@@ -732,7 +739,7 @@ final class NexusWorker implements SuspendableWorker {
       log.warn(message, e);
       sendReply(
           taskToken,
-          supportTemporalFailure,
+          pollResponse,
           new NexusTaskHandler.Result(
               new HandlerException(HandlerException.ErrorType.INTERNAL, message, e)),
           metricsScope,
@@ -745,14 +752,14 @@ final class NexusWorker implements SuspendableWorker {
      */
     private void sendReferenceCodecFailure(
         ByteString taskToken,
-        boolean supportTemporalFailure,
+        PollNexusTaskQueueResponseOrBuilder pollResponse,
         Scope metricsScope,
         ReferenceCodecException e,
         @Nullable NexusSerializationContext serializationContext) {
       log.warn("The payload codec failed on an external storage reference of a nexus task", e);
       sendReply(
           taskToken,
-          supportTemporalFailure,
+          pollResponse,
           new NexusTaskHandler.Result(
               new HandlerException(
                   HandlerException.ErrorType.INTERNAL, "internal handler error", e.getCause()),
@@ -767,12 +774,12 @@ final class NexusWorker implements SuspendableWorker {
      */
     private void sendPayloadsTooLargeFailure(
         ByteString taskToken,
-        boolean supportTemporalFailure,
+        PollNexusTaskQueueResponseOrBuilder pollResponse,
         Scope metricsScope,
         PayloadLimitViolation violation) {
       sendReply(
           taskToken,
-          supportTemporalFailure,
+          pollResponse,
           new NexusTaskHandler.Result(
               new HandlerException(
                   HandlerException.ErrorType.INTERNAL,

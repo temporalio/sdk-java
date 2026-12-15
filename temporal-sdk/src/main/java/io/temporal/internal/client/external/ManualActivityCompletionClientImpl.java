@@ -11,6 +11,7 @@ import io.grpc.StatusRuntimeException;
 import io.temporal.activity.ManualActivityCompletionClient;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.nexus.v1.PropagatedSerializationContext;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.client.*;
 import io.temporal.common.CancellationToken;
@@ -19,6 +20,7 @@ import io.temporal.failure.CanceledFailure;
 import io.temporal.internal.client.ActivityClientHelper;
 import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.OptionsUtils;
+import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
@@ -53,6 +55,7 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
   private final @Nullable StorageDriverTargetInfo storageTarget;
   private final @Nullable StorageDriverTargetInfo completionStorageTarget;
   private final @Nullable ExternalStorageRunner externalStorage;
+  private final @Nullable PropagatedSerializationContext nexusOutcomeContext;
 
   ManualActivityCompletionClientImpl(
       @Nonnull WorkflowServiceStubs service,
@@ -68,6 +71,10 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
       @Nullable ExternalStorageRunner externalStorage) {
     this.service = service;
     this.externalStorage = externalStorage;
+    this.nexusOutcomeContext =
+        context instanceof NexusSerializationContext
+            ? PropagatedNexusSerializationContext.toProto((NexusSerializationContext) context)
+            : null;
     this.storageTarget = storageTarget;
     // An activity started from a Nexus operation handler returns its outcome to the Nexus caller.
     // Its heartbeat details never reach the caller: they go back to the activity's own next
@@ -124,6 +131,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setNamespace(namespace)
               .setIdentity(identity)
               .setTaskToken(ByteString.copyFrom(taskToken));
+      if (nexusOutcomeContext != null) {
+        builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+      }
       payloads.ifPresent(builder::setResult);
       try {
         RespondActivityTaskCompletedRequest request =
@@ -148,6 +158,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setNamespace(namespace)
               .setWorkflowId(execution.getWorkflowId())
               .setRunId(execution.getRunId());
+      if (nexusOutcomeContext != null) {
+        builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+      }
       payloads.ifPresent(builder::setResult);
       try {
         RespondActivityTaskCompletedByIdRequest request =
@@ -175,6 +188,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setFailure(dataConverterWithActivityExecutionContext.exceptionToFailure(exception))
               .setNamespace(namespace)
               .setTaskToken(ByteString.copyFrom(taskToken));
+      if (nexusOutcomeContext != null) {
+        builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+      }
       try {
         RespondActivityTaskFailedRequest request =
             storeOutbound(builder.build(), completionStorageTarget);
@@ -204,6 +220,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setWorkflowId(execution.getWorkflowId())
               .setRunId(execution.getRunId())
               .setActivityId(activityId);
+      if (nexusOutcomeContext != null) {
+        builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+      }
       try {
         RespondActivityTaskFailedByIdRequest request =
             storeOutbound(builder.build(), completionStorageTarget);
@@ -230,6 +249,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
                 .setNamespace(namespace)
                 .setIdentity(identity)
                 .setTaskToken(ByteString.copyFrom(taskToken));
+        if (nexusOutcomeContext != null) {
+          builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+        }
         payloads.ifPresent(builder::setDetails);
         RecordActivityTaskHeartbeatRequest request = storeOutbound(builder.build(), storageTarget);
         RecordActivityTaskHeartbeatResponse status =
@@ -250,6 +272,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
                 .setWorkflowId(execution.getWorkflowId())
                 .setRunId(execution.getRunId())
                 .setActivityId(activityId);
+        if (nexusOutcomeContext != null) {
+          builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+        }
         payloads.ifPresent(builder::setDetails);
         RecordActivityTaskHeartbeatByIdRequest request =
             storeOutbound(builder.build(), storageTarget);
@@ -277,6 +302,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
           RespondActivityTaskCanceledRequest.newBuilder()
               .setNamespace(namespace)
               .setTaskToken(ByteString.copyFrom(taskToken));
+      if (nexusOutcomeContext != null) {
+        builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+      }
       convertedDetails.ifPresent(builder::setDetails);
       try {
         RespondActivityTaskCanceledRequest request =
@@ -303,6 +331,9 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
               .setWorkflowId(execution.getWorkflowId())
               .setRunId(OptionsUtils.safeGet(execution.getRunId()))
               .setActivityId(activityId);
+      if (nexusOutcomeContext != null) {
+        builder.setPropagatedNexusSerializationContext(nexusOutcomeContext);
+      }
       convertedDetails.ifPresent(builder::setDetails);
       try {
         RespondActivityTaskCanceledByIdRequest request =

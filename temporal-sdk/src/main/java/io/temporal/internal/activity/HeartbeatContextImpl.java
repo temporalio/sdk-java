@@ -24,6 +24,7 @@ import io.temporal.internal.common.FailureUtils;
 import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.MetricsUtils;
 import io.temporal.internal.concurrent.structured.CancelSource;
+import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
@@ -480,6 +481,10 @@ class HeartbeatContextImpl implements HeartbeatContext {
               .setTaskToken(ByteString.copyFrom(info.getTaskToken()))
               .setNamespace(namespace)
               .setIdentity(identity);
+      if (info.getNexusSerializationContext() != null) {
+        builder.setPropagatedNexusSerializationContext(
+            PropagatedNexusSerializationContext.toProto(info.getNexusSerializationContext()));
+      }
       heartbeatDataConverter.toPayloads(details).ifPresent(builder::setDetails);
       if (externalStorage != null) {
         offloadHeartbeat(builder);
@@ -525,17 +530,19 @@ class HeartbeatContextImpl implements HeartbeatContext {
         metricsScope, MetricsType.ACTIVITY_EXEC_FAILED_COUNTER);
     // Set before cancellation is requested, so an activity that sees the cancellation also sees how
     // its outcome must be reported.
-    payloadLimitFailure =
-        new PayloadLimitFailure(
-            violation,
-            RespondActivityTaskFailedRequest.newBuilder()
-                .setTaskToken(ByteString.copyFrom(info.getTaskToken()))
-                .setNamespace(namespace)
-                .setIdentity(identity)
-                .setFailure(
-                    heartbeatDataConverter.exceptionToFailure(
-                        FailureUtils.newPayloadsTooLargeFailure(violation)))
-                .build());
+    RespondActivityTaskFailedRequest.Builder failure =
+        RespondActivityTaskFailedRequest.newBuilder()
+            .setTaskToken(ByteString.copyFrom(info.getTaskToken()))
+            .setNamespace(namespace)
+            .setIdentity(identity)
+            .setFailure(
+                heartbeatDataConverter.exceptionToFailure(
+                    FailureUtils.newPayloadsTooLargeFailure(violation)));
+    if (info.getNexusSerializationContext() != null) {
+      failure.setPropagatedNexusSerializationContext(
+          PropagatedNexusSerializationContext.toProto(info.getNexusSerializationContext()));
+    }
+    payloadLimitFailure = new PayloadLimitFailure(violation, failure.build());
   }
 
   /** Sends the failure queued by an oversized heartbeat, if any. Called without the lock held. */

@@ -17,6 +17,7 @@ import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.failure.v1.CanceledFailureInfo;
 import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.*;
+import io.temporal.api.nexus.v1.PropagatedSerializationContext;
 import io.temporal.api.protocol.v1.Message;
 import io.temporal.api.sdk.v1.EventGroupMarker;
 import io.temporal.api.sdk.v1.UserMetadata;
@@ -112,6 +113,8 @@ public final class WorkflowStateMachines {
    * deterministically.
    */
   private String currentRunId;
+
+  private PropagatedSerializationContext nexusOutcomeContext;
 
   /** Used Workflow.newRandom and randomUUID together with currentRunId. */
   private long idCounter;
@@ -716,7 +719,38 @@ public final class WorkflowStateMachines {
     List<Command> result = new ArrayList<>(commands.size());
     for (CancellableCommand command : commands) {
       if (!command.isCanceled()) {
-        result.add(command.getCommand());
+        Command proto = command.getCommand();
+        if (nexusOutcomeContext != null) {
+          switch (proto.getCommandType()) {
+            case COMMAND_TYPE_COMPLETE_WORKFLOW_EXECUTION:
+              proto =
+                  proto.toBuilder()
+                      .setCompleteWorkflowExecutionCommandAttributes(
+                          proto.getCompleteWorkflowExecutionCommandAttributes().toBuilder()
+                              .setPropagatedNexusSerializationContext(nexusOutcomeContext))
+                      .build();
+              break;
+            case COMMAND_TYPE_FAIL_WORKFLOW_EXECUTION:
+              proto =
+                  proto.toBuilder()
+                      .setFailWorkflowExecutionCommandAttributes(
+                          proto.getFailWorkflowExecutionCommandAttributes().toBuilder()
+                              .setPropagatedNexusSerializationContext(nexusOutcomeContext))
+                      .build();
+              break;
+            case COMMAND_TYPE_CANCEL_WORKFLOW_EXECUTION:
+              proto =
+                  proto.toBuilder()
+                      .setCancelWorkflowExecutionCommandAttributes(
+                          proto.getCancelWorkflowExecutionCommandAttributes().toBuilder()
+                              .setPropagatedNexusSerializationContext(nexusOutcomeContext))
+                      .build();
+              break;
+            default:
+              break;
+          }
+        }
+        result.add(proto);
       }
     }
     return result;
@@ -863,6 +897,12 @@ public final class WorkflowStateMachines {
       case EVENT_TYPE_WORKFLOW_EXECUTION_STARTED:
         this.currentRunId =
             event.getWorkflowExecutionStartedEventAttributes().getOriginalExecutionRunId();
+        WorkflowExecutionStartedEventAttributes started =
+            event.getWorkflowExecutionStartedEventAttributes();
+        nexusOutcomeContext =
+            started.hasPropagatedNexusSerializationContext()
+                ? started.getPropagatedNexusSerializationContext()
+                : null;
         callbacks.start(event);
         break;
       case EVENT_TYPE_WORKFLOW_TASK_SCHEDULED:
