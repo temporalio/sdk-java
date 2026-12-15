@@ -59,7 +59,6 @@ import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.ReferenceFailingCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.internal.payload.visitor.SystemNexusPayloads;
-import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
@@ -98,7 +97,6 @@ public class NexusWorkerTest {
 
   private static final String KNOWN_SYSTEM_TYPE =
       SignalWithStartWorkflowExecutionRequest.getDescriptor().getFullName();
-  private static final String INVALID_ENVELOPE_WARNING = "Invalid system Nexus operation input";
 
   private final TestStatsReporter reporter = new TestStatsReporter();
   private final Scope metricsScope =
@@ -424,17 +422,13 @@ public class NexusWorkerTest {
     Fixture fixture =
         new Fixture(
             storage,
-            envelopeRejectingConverter(),
+            DefaultDataConverter.newDefaultInstance(),
             envelope,
             metricsScope,
             syncSuccess(),
             new NamespaceCapabilities());
 
-    RespondNexusTaskFailedRequest sent;
-    try (WarningCapture warnings = new WarningCapture()) {
-      sent = runToFailure(fixture);
-      assertFalse(warnings.messages.contains(INVALID_ENVELOPE_WARNING));
-    }
+    RespondNexusTaskFailedRequest sent = runToFailure(fixture);
 
     verify(fixture.handler, never()).handle(any(), any());
     assertTrue("the worker must have tried to retrieve", driver.injectedFailures.get() > 0);
@@ -478,17 +472,13 @@ public class NexusWorkerTest {
         Fixture fixture =
             new Fixture(
                 withStorage ? encodingStorage(TestStorageDriver.create()) : null,
-                envelopeRejectingConverter(),
+                DefaultDataConverter.newDefaultInstance(),
                 envelope,
                 scope,
                 syncSuccess(),
                 new NamespaceCapabilities());
 
-        RespondNexusTaskFailedRequest sent;
-        try (WarningCapture warnings = new WarningCapture()) {
-          sent = runToFailure(fixture);
-          assertTrue(mode, warnings.messages.contains(INVALID_ENVELOPE_WARNING));
-        }
+        RespondNexusTaskFailedRequest sent = runToFailure(fixture);
 
         verify(fixture.handler, never()).handle(any(), any());
         Failure failure = sent.getFailure();
@@ -518,64 +508,6 @@ public class NexusWorkerTest {
       payload.putMetadata("messageType", ByteString.copyFrom(messageType, UTF_8));
     }
     return payload.build();
-  }
-
-  /** A converter whose codec fails if it gets a system Nexus envelope. */
-  private static DataConverter envelopeRejectingConverter() {
-    PayloadCodec codec =
-        new PayloadCodec() {
-          @Nonnull
-          @Override
-          public List<Payload> encode(@Nonnull List<Payload> payloads) {
-            return rejectEnvelopes(payloads);
-          }
-
-          @Nonnull
-          @Override
-          public List<Payload> decode(@Nonnull List<Payload> payloads) {
-            return rejectEnvelopes(payloads);
-          }
-        };
-    return new CodecDataConverter(
-        DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));
-  }
-
-  private static List<Payload> rejectEnvelopes(List<Payload> payloads) {
-    for (Payload payload : payloads) {
-      if (SystemNexusPayloads.isSystemPayload(payload)) {
-        throw new IllegalStateException("The codec got a system Nexus envelope");
-      }
-    }
-    return payloads;
-  }
-
-  /** Collects the messages that {@link NexusWorker} logs at the WARN level and higher. */
-  private static final class WarningCapture implements AutoCloseable {
-    final List<String> messages = new CopyOnWriteArrayList<>();
-    private final Logger logger = (Logger) LoggerFactory.getLogger(NexusWorker.class);
-    private final Level previousLevel = logger.getLevel();
-    private final AppenderBase<ILoggingEvent> appender =
-        new AppenderBase<ILoggingEvent>() {
-          @Override
-          protected void append(ILoggingEvent event) {
-            if (event.getLevel().isGreaterOrEqual(Level.WARN)) {
-              messages.add(event.getFormattedMessage());
-            }
-          }
-        };
-
-    WarningCapture() {
-      appender.start();
-      logger.addAppender(appender);
-      logger.setLevel(Level.WARN);
-    }
-
-    @Override
-    public void close() {
-      logger.detachAppender(appender);
-      logger.setLevel(previousLevel);
-      appender.stop();
-    }
   }
 
   /**

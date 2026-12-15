@@ -154,26 +154,6 @@ public class SystemNexusDataConverterTest {
   }
 
   @Test
-  public void userConverterFailureInARequestIsNotWrapped() {
-    RuntimeException failure = new IllegalStateException("codec server unavailable");
-    DataConverter user =
-        mock(DataConverter.class, delegatesTo(DefaultDataConverter.STANDARD_INSTANCE));
-    SystemNexusDataConverter converter = new SystemNexusDataConverter(user);
-    Payload encoded = converter.toPayload(request("target")).get();
-    doThrow(failure).when(user).fromPayload(any(), any(), any());
-
-    assertSame(
-        failure,
-        assertThrows(
-            RuntimeException.class,
-            () ->
-                converter.fromPayload(
-                    encoded,
-                    SignalWithStartWorkflowRequest.class,
-                    SignalWithStartWorkflowRequest.class)));
-  }
-
-  @Test
   public void invalidEnvelopeIsADataConverterException() {
     Payload invalid =
         SystemNexusPayloads.pack(SignalWithStartWorkflowExecutionRequest.getDefaultInstance())

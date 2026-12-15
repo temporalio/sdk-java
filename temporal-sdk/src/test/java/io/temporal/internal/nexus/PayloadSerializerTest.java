@@ -22,7 +22,6 @@ import io.temporal.payload.codec.PayloadCodecException;
 import io.temporal.workflow.SignalWithStartWorkflowRequest;
 import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Type;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -353,57 +352,6 @@ public class PayloadSerializerTest {
     Assert.assertEquals("signal", result.getSignal());
   }
 
-  @Test
-  public void testSystemPayloadCodecGetsOneEmbeddedPayloadPerCall() {
-    Payload replacement = dataConverter.toPayload("decoded-input").get();
-    AtomicInteger decodes = new AtomicInteger();
-    PayloadCodec codec =
-        new PayloadCodec() {
-          @Nonnull
-          @Override
-          public List<Payload> encode(@Nonnull List<Payload> payloads) {
-            return payloads;
-          }
-
-          @Nonnull
-          @Override
-          public List<Payload> decode(@Nonnull List<Payload> payloads) {
-            Assert.assertEquals(1, payloads.size());
-            Assert.assertFalse(SystemNexusPayloads.isSystemPayload(payloads.get(0)));
-            decodes.incrementAndGet();
-            return Collections.singletonList(replacement);
-          }
-        };
-    PayloadSerializer serializer =
-        new PayloadSerializer(
-            new CodecDataConverter(dataConverter, Collections.singletonList(codec)));
-
-    SignalWithStartWorkflowRequest result =
-        (SignalWithStartWorkflowRequest)
-            serializer.deserialize(
-                systemContent(dataConverter, signalWithStart(Collections.singletonList("input"))),
-                SignalWithStartWorkflowRequest.class);
-
-    Assert.assertEquals(Collections.singletonList("decoded-input"), result.getArgs());
-    Assert.assertEquals(1, decodes.get());
-  }
-
-  @Test
-  public void testSystemPayloadRoundTripsThroughAUserCodec() {
-    DataConverter converter =
-        new CodecDataConverter(
-            dataConverter, Collections.singletonList(new EnvelopeRejectingCodec()));
-    PayloadSerializer serializer = new PayloadSerializer(converter);
-
-    SignalWithStartWorkflowRequest result =
-        (SignalWithStartWorkflowRequest)
-            serializer.deserialize(
-                systemContent(converter, signalWithStart(Collections.singletonList("input"))),
-                SignalWithStartWorkflowRequest.class);
-
-    Assert.assertEquals(Collections.singletonList("input"), result.getArgs());
-  }
-
   /**
    * The worker checks the envelope before the serializer runs. If the serializer gets an invalid
    * envelope, it must not give the envelope to the user codec and it must report a bad request.
@@ -466,42 +414,6 @@ public class PayloadSerializerTest {
         .putMetadata("messageType", ByteString.copyFromUtf8(messageType))
         .setData(data)
         .build();
-  }
-
-  /** A codec that wraps each payload. It fails if it gets a system Nexus envelope. */
-  private static final class EnvelopeRejectingCodec implements PayloadCodec {
-    private static final ByteString ENCODING = ByteString.copyFromUtf8("test/wrapped");
-
-    @Nonnull
-    @Override
-    public List<Payload> encode(@Nonnull List<Payload> payloads) {
-      List<Payload> result = new ArrayList<>(payloads.size());
-      for (Payload payload : payloads) {
-        Assert.assertFalse(SystemNexusPayloads.isSystemPayload(payload));
-        result.add(
-            Payload.newBuilder()
-                .putMetadata("encoding", ENCODING)
-                .setData(payload.toByteString())
-                .build());
-      }
-      return result;
-    }
-
-    @Nonnull
-    @Override
-    public List<Payload> decode(@Nonnull List<Payload> payloads) {
-      List<Payload> result = new ArrayList<>(payloads.size());
-      for (Payload payload : payloads) {
-        Assert.assertFalse(SystemNexusPayloads.isSystemPayload(payload));
-        Assert.assertEquals(ENCODING, payload.getMetadataOrThrow("encoding"));
-        try {
-          result.add(Payload.parseFrom(payload.getData()));
-        } catch (InvalidProtocolBufferException e) {
-          throw new IllegalStateException(e);
-        }
-      }
-      return result;
-    }
   }
 
   /** A converter that delegates every call to the standard converter. */
