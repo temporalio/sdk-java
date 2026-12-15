@@ -19,6 +19,7 @@ import io.temporal.api.enums.v1.TaskQueueKind;
 import io.temporal.api.enums.v1.WorkflowTaskFailedCause;
 import io.temporal.api.errordetails.v1.WorkflowTaskCompletionBufferLostFailure;
 import io.temporal.api.failure.v1.Failure;
+import io.temporal.api.sdk.v1.EventGroupMarkerOrBuilder;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.common.FailureUtils;
@@ -584,22 +585,29 @@ final class WorkflowWorker implements SuspendableWorker {
       StorageDriverTargetInfo current,
       MessageOrBuilder message,
       @Nullable StorageDriverTargetInfo parentTarget) {
-    return deriveStorageTarget(namespace, current, message, parentTarget, m -> null);
+    // Only for a message whose target in scope is still the workflow's own.
+    return deriveStorageTarget(namespace, current, current, message, parentTarget, m -> null);
   }
 
   /**
+   * @param workflow the target of the workflow whose task completion holds the message
    * @param parentTarget the target of the workflow's result, when it goes to a parent workflow
    * @param returnedNexusContexts the Nexus context of the payloads in a message that go back to the
    *     Nexus caller that started the workflow or sent an update, or null when they don't
    */
   static StorageDriverTargetInfo deriveStorageTarget(
       String namespace,
+      StorageDriverTargetInfo workflow,
       StorageDriverTargetInfo current,
       MessageOrBuilder message,
       @Nullable StorageDriverTargetInfo parentTarget,
       Function<MessageOrBuilder, NexusSerializationContext> returnedNexusContexts) {
     if (message instanceof CommandOrBuilder) {
       return commandStorageTarget(namespace, current, (CommandOrBuilder) message);
+    }
+    if (message instanceof EventGroupMarkerOrBuilder) {
+      // The server keeps a command's event group markers only on this workflow's event.
+      return workflow;
     }
     NexusSerializationContext returnedNexusContext = returnedNexusContexts.apply(message);
     if (returnedNexusContext != null) {
@@ -1195,14 +1203,13 @@ final class WorkflowWorker implements SuspendableWorker {
 
       Function<MessageOrBuilder, NexusSerializationContext> returnedNexusContexts =
           storage != null ? storage::returnedNexusContext : message -> null;
+      StorageDriverTargetInfo workflowTarget =
+          workflowStorageTarget(workflowExecution, workflowType);
       MessageVisitor<StorageDriverTargetInfo> storageTargetVisitor =
           (current, message) ->
-              deriveStorageTarget(namespace, current, message, parentTarget, returnedNexusContexts);
-      storeOutboundPayloads(
-          taskCompleted,
-          workflowStorageTarget(workflowExecution, workflowType),
-          storageTargetVisitor,
-          uploadMetrics);
+              deriveStorageTarget(
+                  namespace, workflowTarget, current, message, parentTarget, returnedNexusContexts);
+      storeOutboundPayloads(taskCompleted, workflowTarget, storageTargetVisitor, uploadMetrics);
       if (storage != null) {
         storage.encodeReferences(taskCompleted);
       } else {
