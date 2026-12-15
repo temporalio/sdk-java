@@ -18,12 +18,18 @@ import ch.qos.logback.core.AppenderBase;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.util.concurrent.Futures;
 import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
 import com.uber.m3.tally.NoopScope;
 import com.uber.m3.tally.RootScopeBuilder;
 import com.uber.m3.tally.Scope;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.nexusrpc.Operation;
+import io.nexusrpc.Service;
 import io.nexusrpc.handler.HandlerException;
+import io.nexusrpc.handler.OperationHandler;
+import io.nexusrpc.handler.OperationImpl;
+import io.nexusrpc.handler.ServiceImpl;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.enums.v1.NexusHandlerErrorRetryBehavior;
@@ -44,11 +50,14 @@ import io.temporal.api.workflowservice.v1.ShutdownWorkerRequest;
 import io.temporal.api.workflowservice.v1.ShutdownWorkerResponse;
 import io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest;
 import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
+import io.temporal.client.WorkflowClient;
 import io.temporal.common.CancellationToken;
 import io.temporal.common.converter.CodecDataConverter;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DefaultDataConverter;
+import io.temporal.common.interceptors.WorkerInterceptor;
 import io.temporal.common.reporter.TestStatsReporter;
+import io.temporal.internal.nexus.NexusTaskHandlerImpl;
 import io.temporal.internal.payload.limits.LimitClass;
 import io.temporal.internal.payload.limits.LimitSeverity;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
@@ -59,6 +68,7 @@ import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.ReferenceFailingCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.internal.payload.visitor.SystemNexusPayloads;
+import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
@@ -75,6 +85,7 @@ import io.temporal.worker.WorkerMetricsTag;
 import io.temporal.worker.tuning.FixedSizeSlotSupplier;
 import io.temporal.worker.tuning.PollerBehaviorSimpleMaximum;
 import io.temporal.worker.tuning.SlotSupplier;
+import io.temporal.workflow.SignalWithStartWorkflowRequest;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -371,6 +382,129 @@ public class NexusWorkerTest {
         ArgumentCaptor.forClass(RespondNexusTaskFailedRequest.class);
     verify(fixture.blockingStub).respondNexusTaskFailed(sent.capture());
     return sent.getValue();
+  }
+
+  @Service(name = "service")
+  public interface SystemInputService {
+    @Operation(name = "operation")
+    String operation(SignalWithStartWorkflowRequest input);
+  }
+
+  @ServiceImpl(service = SystemInputService.class)
+  public static class SystemInputServiceImpl {
+    volatile SignalWithStartWorkflowRequest input;
+
+    @OperationImpl
+    public OperationHandler<SignalWithStartWorkflowRequest, String> operation() {
+      return OperationHandler.sync(
+          (context, details, request) -> {
+            input = request;
+            return "handled";
+          });
+    }
+  }
+
+  /** Wraps each payload. It fails to decode a payload that it did not wrap, such as an envelope. */
+  private static final class WrappingCodec implements PayloadCodec {
+    private static final ByteString ENCODING = ByteString.copyFrom("test/wrapped", UTF_8);
+
+    @Nonnull
+    @Override
+    public List<Payload> encode(@Nonnull List<Payload> payloads) {
+      List<Payload> result = new ArrayList<>(payloads.size());
+      for (Payload payload : payloads) {
+        result.add(
+            Payload.newBuilder()
+                .putMetadata("encoding", ENCODING)
+                .setData(payload.toByteString())
+                .build());
+      }
+      return result;
+    }
+
+    @Nonnull
+    @Override
+    public List<Payload> decode(@Nonnull List<Payload> payloads) {
+      List<Payload> result = new ArrayList<>(payloads.size());
+      for (Payload payload : payloads) {
+        if (!ENCODING.equals(payload.getMetadataMap().get("encoding"))) {
+          throw new IllegalStateException("The codec got a payload that it did not wrap");
+        }
+        try {
+          result.add(Payload.parseFrom(payload.getData()));
+        } catch (InvalidProtocolBufferException e) {
+          throw new IllegalStateException(e);
+        }
+      }
+      return result;
+    }
+  }
+
+  /**
+   * The worker polls a valid envelope. The real task handler decodes the user value in the envelope
+   * with the user codec, and the codec gets only the payloads in the envelope.
+   */
+  @Test
+  public void aSystemEnvelopeReachesTheHandlerWithItsUserValueDecoded() throws Exception {
+    for (boolean withStorage : new boolean[] {false, true}) {
+      String mode = withStorage ? "with storage" : "without storage";
+      WrappingCodec codec = new WrappingCodec();
+      DataConverter converter =
+          new CodecDataConverter(
+              DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));
+      TestStorageDriver driver = TestStorageDriver.create();
+      ExternalStorageRunner storage = withStorage ? encodingStorage(driver) : null;
+      SignalWithStartWorkflowExecutionRequest.Builder request =
+          SignalWithStartWorkflowExecutionRequest.newBuilder()
+              .setInput(converter.toPayloads("workflow-input").get());
+      if (storage != null) {
+        storage.store(request, null, null, CancellationToken.none());
+        ExternalStorageOperations.encodeReferences(storage, request, codec);
+      }
+      SystemInputServiceImpl service = new SystemInputServiceImpl();
+      NexusTaskHandlerImpl taskHandler =
+          new NexusTaskHandlerImpl(
+              mock(WorkflowClient.class),
+              "namespace",
+              "task_queue",
+              converter,
+              new WorkerInterceptor[] {});
+      taskHandler.registerNexusServiceImplementations(new Object[] {service});
+      Fixture fixture =
+          new Fixture(
+              storage,
+              converter,
+              SystemNexusPayloads.pack(request.build()),
+              new NoopScope(),
+              taskHandler,
+              new NamespaceCapabilities());
+
+      CountDownLatch replied = new CountDownLatch(1);
+      Answer<Object> countDown =
+          invocation -> {
+            replied.countDown();
+            return null;
+          };
+      when(fixture.blockingStub.respondNexusTaskCompleted(
+              any(RespondNexusTaskCompletedRequest.class)))
+          .thenAnswer(countDown);
+      when(fixture.blockingStub.respondNexusTaskFailed(any(RespondNexusTaskFailedRequest.class)))
+          .thenAnswer(countDown);
+      try {
+        assertTrue(fixture.worker.start());
+        assertTrue(mode, replied.await(10, TimeUnit.SECONDS));
+      } finally {
+        shutdown(fixture);
+      }
+
+      verify(fixture.blockingStub, never()).respondNexusTaskFailed(any());
+      ArgumentCaptor<RespondNexusTaskCompletedRequest> sent =
+          ArgumentCaptor.forClass(RespondNexusTaskCompletedRequest.class);
+      verify(fixture.blockingStub).respondNexusTaskCompleted(sent.capture());
+      assertTrue(mode, sent.getValue().getResponse().getStartOperation().hasSyncSuccess());
+      assertEquals(mode, Collections.singletonList("workflow-input"), service.input.getArgs());
+      assertEquals(mode, withStorage, driver.retrieves.get() > 0);
+    }
   }
 
   /**
@@ -700,6 +834,24 @@ public class NexusWorkerTest {
         NexusTaskHandler.Result handlerResult,
         NamespaceCapabilities namespaceCapabilities)
         throws Exception {
+      this(
+          storage,
+          dataConverter,
+          inboundPayload,
+          metricsScope,
+          mockHandler(handlerResult),
+          namespaceCapabilities);
+    }
+
+    Fixture(
+        ExternalStorageRunner storage,
+        DataConverter dataConverter,
+        Payload inboundPayload,
+        Scope metricsScope,
+        NexusTaskHandler handler,
+        NamespaceCapabilities namespaceCapabilities)
+        throws Exception {
+      this.handler = handler;
       WorkflowServiceStubs service = mock(WorkflowServiceStubs.class);
       when(service.getServerCapabilities())
           .thenReturn(() -> GetSystemInfoResponse.Capabilities.getDefaultInstance());
@@ -732,10 +884,6 @@ public class NexusWorkerTest {
                     return null;
                   });
 
-      handler = mock(NexusTaskHandler.class);
-      when(handler.start()).thenReturn(true);
-      when(handler.handle(any(), any())).thenReturn(handlerResult);
-
       worker =
           new NexusWorker(
               service,
@@ -757,6 +905,13 @@ public class NexusWorkerTest {
               new FixedSizeSlotSupplier<>(10),
               namespaceCapabilities);
     }
+  }
+
+  private static NexusTaskHandler mockHandler(NexusTaskHandler.Result result) throws Exception {
+    NexusTaskHandler handler = mock(NexusTaskHandler.class);
+    when(handler.start()).thenReturn(true);
+    when(handler.handle(any(), any())).thenReturn(result);
+    return handler;
   }
 
   /** Counts down once the worker reports a task failure to the server. */
