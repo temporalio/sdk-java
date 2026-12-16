@@ -19,6 +19,11 @@ to docs, or any other relevant information.
 
 ## [Unreleased]
 
+### :boom: Breaking Changes
+- **Update queries for opt-in worker-command metrics.** The `task_queue` label now uses the
+  full control queue name so workers on different control queues report separate gauges.
+  Queries that match `task_queue=temporal-sys-worker-commands` need to match the full queue names.
+
 ### Added
 - Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
   references, options builders, and outbound interceptor hooks. Requires a server supporting the
@@ -54,8 +59,14 @@ to docs, or any other relevant information.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
+- **Experimental**: External storage now stores the Event Group labels of a child workflow start
+  with the calling workflow as their target instead of the child, because only the calling
+  workflow's history keeps them.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
+- **Experimental**: Clients and workers with external storage configured no longer hang on a
+  message with thousands of payloads queued behind slower store or retrieve calls. Until now these
+  could overflow the stack, and the operation never completed.
 
 ## [1.42.0] - 2026-12-08
 
