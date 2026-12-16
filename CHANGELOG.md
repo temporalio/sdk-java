@@ -56,6 +56,8 @@ to docs, or any other relevant information.
   and retryable instead of non-retryable `BAD_REQUEST`, so a fixed handler can succeed on a later attempt.
 
 ### Fixed
+- Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
+  one of `staticSummary` or `staticDetails` set. Unset fields now remain `null`.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
