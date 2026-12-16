@@ -43,6 +43,7 @@ import io.temporal.api.failure.v1.ApplicationFailureInfo;
 import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.namespace.v1.NamespaceInfo;
 import io.temporal.api.query.v1.WorkflowQuery;
+import io.temporal.api.sdk.v1.EventGroupMarker;
 import io.temporal.api.update.v1.Input;
 import io.temporal.api.update.v1.Meta;
 import io.temporal.api.update.v1.Outcome;
@@ -1582,6 +1583,33 @@ public class WorkflowWorkerTest {
   }
 
   @Test
+  public void deriveStorageTargetKeepsAChildStartsEventGroupMarkersOnTheWorkflow() {
+    StorageDriverWorkflowInfo self =
+        new StorageDriverWorkflowInfo("ns", "self", "self-run", "Self");
+    RespondWorkflowTaskCompletedRequest.Builder completion =
+        RespondWorkflowTaskCompletedRequest.newBuilder()
+            .addCommands(
+                withSummary(
+                    "child-summary",
+                    Command.newBuilder()
+                        .addEventGroupMarkers(
+                            EventGroupMarker.newBuilder()
+                                .setLabel(
+                                    EventGroupMarker.Label.newBuilder()
+                                        .setId("group")
+                                        .setLabel(payload("child-group-label"))))
+                        .setStartChildWorkflowExecutionCommandAttributes(
+                            StartChildWorkflowExecutionCommandAttributes.newBuilder()
+                                .setWorkflowId("child")
+                                .setWorkflowType(WorkflowType.newBuilder().setName("Child")))));
+
+    java.util.Map<String, StorageDriverTargetInfo> expected = new java.util.HashMap<>();
+    expected.put("child-summary", new StorageDriverWorkflowInfo("ns", "child", null, "Child"));
+    expected.put("child-group-label", self);
+    assertEquals(expected, storageTargets("ns", self, completion, null, m -> null));
+  }
+
+  @Test
   public void deriveStorageTargetPointsWhatGoesBackToANexusCallerAtTheOperation() {
     StorageDriverWorkflowInfo self =
         new StorageDriverWorkflowInfo("ns", "self", "self-run", "Self");
@@ -1676,7 +1704,7 @@ public class WorkflowWorkerTest {
                 .setMessageVisitor(
                     (current, message) ->
                         WorkflowWorker.deriveStorageTarget(
-                            namespace, current, message, parent, returnedNexusContexts))
+                            namespace, workflow, current, message, parent, returnedNexusContexts))
                 .build())
         .join();
     return targets;

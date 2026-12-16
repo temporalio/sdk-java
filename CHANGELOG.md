@@ -56,6 +56,9 @@ to docs, or any other relevant information.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
+- **Experimental**: External storage now stores the Event Group labels of a child workflow start
+  with the calling workflow as their target instead of the child, because only the calling
+  workflow's history keeps them.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
 
