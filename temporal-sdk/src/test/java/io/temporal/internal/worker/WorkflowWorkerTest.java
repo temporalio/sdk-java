@@ -1085,7 +1085,11 @@ public class WorkflowWorkerTest {
 
     assertTrue(worker.start());
     assertTrue(handled.await(10, TimeUnit.SECONDS));
-    worker.shutdown(new ShutdownManager(), false).get();
+    try {
+      worker.shutdown(new ShutdownManager(), false).get();
+    } finally {
+      metricsScope.close();
+    }
     verification.accept(blockingStub);
   }
 
