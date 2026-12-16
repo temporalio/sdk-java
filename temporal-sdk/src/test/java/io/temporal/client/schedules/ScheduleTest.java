@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.Assert;
@@ -83,6 +84,80 @@ public class ScheduleTest {
   @Before
   public void checkRealServer() {
     assumeTrue("skipping for test server", SDKTestWorkflowRule.useExternalService);
+  }
+
+  @Test
+  public void describeScheduleWithSummaryOnly() {
+    assertScheduleMetadata("s", null, false);
+  }
+
+  @Test
+  public void describeScheduleWithDetailsOnly() {
+    assertScheduleMetadata(null, "d", false);
+  }
+
+  @Test
+  public void updateScheduleWithSummaryOnly() {
+    assertScheduleMetadata("s", null, true);
+  }
+
+  @Test
+  public void updateScheduleWithDetailsOnly() {
+    assertScheduleMetadata(null, "d", true);
+  }
+
+  private void assertScheduleMetadata(String summary, String details, boolean update) {
+    ScheduleClient client = createScheduleClient();
+    String scheduleId = UUID.randomUUID().toString();
+    Schedule schedule =
+        Schedule.newBuilder()
+            .setAction(
+                ScheduleActionStartWorkflow.newBuilder()
+                    .setWorkflowType("TestWorkflow1")
+                    .setOptions(
+                        WorkflowOptions.newBuilder()
+                            .setWorkflowId("workflow-" + scheduleId)
+                            .setTaskQueue(testWorkflowRule.getTaskQueue())
+                            .setStaticSummary(summary)
+                            .setStaticDetails(details)
+                            .build())
+                    .build())
+            .setSpec(
+                ScheduleSpec.newBuilder()
+                    .setIntervals(
+                        Collections.singletonList(new ScheduleIntervalSpec(Duration.ofHours(1))))
+                    .build())
+            .setState(ScheduleState.newBuilder().setPaused(true).build())
+            .build();
+    ScheduleHandle handle =
+        client.createSchedule(scheduleId, schedule, ScheduleOptions.newBuilder().build());
+    try {
+      if (update) {
+        AtomicBoolean callbackRan = new AtomicBoolean();
+        // Do not describe first: update must independently exercise the read path.
+        handle.update(
+            input -> {
+              callbackRan.set(true);
+              Schedule current = input.getDescription().getSchedule();
+              return new ScheduleUpdate(
+                  Schedule.newBuilder(current)
+                      .setState(
+                          ScheduleState.newBuilder(current.getState()).setNote("updated").build())
+                      .build());
+            });
+        Assert.assertTrue(callbackRan.get());
+      }
+      Schedule described = handle.describe().getSchedule();
+      WorkflowOptions options = ((ScheduleActionStartWorkflow) described.getAction()).getOptions();
+      Assert.assertEquals(summary, options.getStaticSummary());
+      Assert.assertEquals(details, options.getStaticDetails());
+      Assert.assertTrue(described.getState().isPaused());
+      if (update) {
+        Assert.assertEquals("updated", described.getState().getNote());
+      }
+    } finally {
+      handle.delete();
+    }
   }
 
   @Test
