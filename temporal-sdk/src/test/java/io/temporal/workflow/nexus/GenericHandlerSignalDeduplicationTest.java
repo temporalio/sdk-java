@@ -183,7 +183,7 @@ public class GenericHandlerSignalDeduplicationTest {
             .newUntypedWorkflowStub(targetId + "-other")
             .signal("mySignal", targetId);
       } catch (HandlerException e) {
-        if (e.getErrorType() == HandlerException.ErrorType.BAD_REQUEST
+        if (e.getErrorType() == HandlerException.ErrorType.INTERNAL
             && ONE_SIGNAL_MESSAGE.equals(e.getCause().getMessage())) {
           return TemporalOperationResult.sync("signaled-" + targetId);
         }
