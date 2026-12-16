@@ -18,6 +18,7 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.serviceclient.WorkflowServiceStubsPlugin;
 import io.temporal.spring.boot.TemporalOptionsCustomizer;
+import io.temporal.spring.boot.autoconfigure.internal.WorkerFactoryLifecycle;
 import io.temporal.spring.boot.autoconfigure.properties.ConnectionProperties;
 import io.temporal.spring.boot.autoconfigure.properties.NonRootNamespaceProperties;
 import io.temporal.spring.boot.autoconfigure.properties.TemporalProperties;
@@ -48,6 +49,7 @@ import org.springframework.beans.factory.BeanNotOfRequiredTypeException;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.beans.factory.support.DefaultSingletonBeanRegistry;
 
 public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryAware {
 
@@ -214,6 +216,13 @@ public class NonRootBeanPostProcessor implements BeanPostProcessor, BeanFactoryA
         beanPrefix + ActivityClient.class.getSimpleName(), activityClient);
     beanFactory.registerSingleton(beanPrefix + NexusClient.class.getSimpleName(), nexusClient);
     beanFactory.registerSingleton(beanPrefix + WorkerFactory.class.getSimpleName(), workerFactory);
+    String lifecycleBeanName = beanPrefix + WorkerFactoryLifecycle.class.getSimpleName();
+    WorkerFactoryLifecycle lifecycle = new WorkerFactoryLifecycle(workerFactory);
+    beanFactory.registerSingleton(lifecycleBeanName, lifecycle);
+    // Manually registered singletons do not automatically receive destruction callbacks.
+    // Register cleanup immediately, including for refresh failures before lifecycle processing.
+    ((DefaultSingletonBeanRegistry) beanFactory)
+        .registerDisposableBean(lifecycleBeanName, lifecycle);
   }
 
   @Override
