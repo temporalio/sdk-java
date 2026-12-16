@@ -7,7 +7,6 @@ import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
 import io.temporal.api.workflowservice.v1.PollActivityTaskQueueResponse;
 import io.temporal.internal.activity.LocalActivityArguments;
 import io.temporal.internal.statemachines.ExecuteLocalActivityParameters;
-import io.temporal.worker.tuning.SlotPermit;
 import io.temporal.workflow.Functions;
 import java.time.Duration;
 import java.util.Objects;
@@ -26,7 +25,6 @@ class LocalActivityExecutionContext {
   private @Nullable ScheduledFuture<?> scheduleToCloseFuture;
   private final @Nonnull CompletableFuture<LocalActivityResult> executionResult =
       new CompletableFuture<>();
-  private @Nullable SlotPermit permit;
 
   public LocalActivityExecutionContext(
       @Nonnull ExecuteLocalActivityParameters executionParams,
@@ -126,6 +124,11 @@ class LocalActivityExecutionContext {
     return executionParams.getScheduleToStartTimeout();
   }
 
+  @Nullable
+  public Duration getScheduleToCloseTimeout() {
+    return executionParams.getScheduleToCloseTimeout();
+  }
+
   public long getOriginalScheduledTimestamp() {
     return executionParams.getOriginalScheduledTimestamp();
   }
@@ -153,12 +156,9 @@ class LocalActivityExecutionContext {
     executionParams.getOnNewAttemptCallback().apply();
   }
 
-  public void setPermit(SlotPermit permit) {
-    this.permit = permit;
-  }
-
-  @Nullable
-  public SlotPermit getPermit() {
-    return permit;
+  /** Observation only; completing this future is reserved for {@link #callback}. */
+  @Nonnull
+  CompletableFuture<LocalActivityResult> getExecutionResult() {
+    return executionResult;
   }
 }

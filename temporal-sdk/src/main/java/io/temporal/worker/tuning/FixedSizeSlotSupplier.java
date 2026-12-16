@@ -25,7 +25,14 @@ public class FixedSizeSlotSupplier<SI extends SlotInfo> implements SlotSupplier<
   public SlotSupplierFuture reserveSlot(SlotReserveContext<SI> ctx) throws Exception {
     CompletableFuture<Void> slotFuture = executorSlotsSemaphore.acquire();
     return SlotSupplierFuture.fromCompletableFuture(
-        slotFuture.thenApply(ignored -> new SlotPermit()), () -> slotFuture.cancel(true));
+        slotFuture.thenApply(ignored -> new SlotPermit()),
+        () -> {
+          // If the semaphore already granted but the permit was never delivered, cancel() fails;
+          // return the permit ourselves or it leaks.
+          if (!slotFuture.cancel(true) && !slotFuture.isCompletedExceptionally()) {
+            executorSlotsSemaphore.release();
+          }
+        });
   }
 
   @Override
