@@ -5,6 +5,8 @@ import io.temporal.api.workflowservice.v1.PollWorkflowTaskQueueResponse;
 import io.temporal.api.workflowservice.v1.RespondQueryTaskCompletedRequest;
 import io.temporal.api.workflowservice.v1.RespondWorkflowTaskCompletedRequest;
 import io.temporal.api.workflowservice.v1.RespondWorkflowTaskFailedRequest;
+import io.temporal.internal.payload.storage.StorageOperationMetrics;
+import io.temporal.internal.replay.WorkflowRunStorage;
 import io.temporal.serviceclient.RpcRetryOptions;
 import io.temporal.workflow.Functions;
 import javax.annotation.Nullable;
@@ -26,6 +28,7 @@ public interface WorkflowTaskHandler {
     private final Functions.Proc1<Long> resetEventIdHandle;
     private final Runnable applyPostCompletionMetrics;
     private final @Nullable WorkflowExecution completionParentExecution;
+    private final @Nullable WorkflowRunStorage storage;
 
     public Result(
         String workflowType,
@@ -45,6 +48,7 @@ public interface WorkflowTaskHandler {
           completionCommand,
           resetEventIdHandle,
           applyPostCompletionMetrics,
+          null,
           null);
     }
 
@@ -57,8 +61,10 @@ public interface WorkflowTaskHandler {
         boolean completionCommand,
         Functions.Proc1<Long> resetEventIdHandle,
         Runnable applyPostCompletionMetrics,
-        @Nullable WorkflowExecution completionParentExecution) {
+        @Nullable WorkflowExecution completionParentExecution,
+        @Nullable WorkflowRunStorage storage) {
       this.completionParentExecution = completionParentExecution;
+      this.storage = storage;
       this.workflowType = workflowType;
       this.taskCompleted = taskCompleted;
       this.taskFailed = taskFailed;
@@ -76,6 +82,15 @@ public interface WorkflowTaskHandler {
     @Nullable
     public WorkflowExecution getCompletionParentExecution() {
       return completionParentExecution;
+    }
+
+    /**
+     * The storage of the run that produced {@link #getTaskCompleted()}, which encodes the
+     * references in it, or {@code null} if no run did.
+     */
+    @Nullable
+    public WorkflowRunStorage getStorage() {
+      return storage;
     }
 
     public RespondWorkflowTaskCompletedRequest getTaskCompleted() {
@@ -137,12 +152,16 @@ public interface WorkflowTaskHandler {
    * Handles a single workflow task
    *
    * @param workflowTask The workflow task to handle.
+   * @param downloadMetrics Accumulates external storage retrievals performed for this task, or null
+   *     to collect nothing.
    * @return One of the possible workflow task replies: RespondWorkflowTaskCompletedRequest,
    *     RespondQueryTaskCompletedRequest, RespondWorkflowTaskFailedRequest
    * @throws Exception an original exception or error if the processing should be just abandoned
    *     without replying to the server
    */
-  Result handleWorkflowTask(PollWorkflowTaskQueueResponse workflowTask) throws Exception;
+  Result handleWorkflowTask(
+      PollWorkflowTaskQueueResponse workflowTask, @Nullable StorageOperationMetrics downloadMetrics)
+      throws Exception;
 
   /** True if this handler handles at least one workflow type. */
   boolean isAnyTypeSupported();

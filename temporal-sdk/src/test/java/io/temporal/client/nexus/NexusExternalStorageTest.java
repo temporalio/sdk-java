@@ -11,9 +11,12 @@ import io.temporal.client.WorkflowClientOptions;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
 import io.temporal.payload.storage.StorageDriverStoreContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
+import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.shared.EchoNexusServiceImpl;
 import io.temporal.workflow.shared.TestNexusServices;
@@ -31,8 +34,11 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
 /** End-to-end coverage of external storage on a standalone Nexus operation */
+@CloudTestExclusionNote("Cloud CI does not provision the Nexus permissions required by this test.")
+@Category(RequiresCloudProvisioning.class)
 public class NexusExternalStorageTest {
 
   private static final RecordingDriver driver = new RecordingDriver("nexus-test");
@@ -91,17 +97,42 @@ public class NexusExternalStorageTest {
   }
 
   @Test
-  public void nexusPayloadsAreStoredWithoutATarget() {
+  public void nexusPayloadsAreStoredUnderTheOperation() {
+    String summary = "extstore-summary-" + UUID.randomUUID();
+    buildServiceClient()
+        .execute(
+            TestNexusServices.TestNexusService1::operation,
+            StartNexusOperationOptions.newBuilder()
+                .setId(UUID.randomUUID().toString())
+                .setSummary(summary)
+                .build(),
+            "extstore-target-" + UUID.randomUUID());
+
+    Assert.assertTrue("expected the summary to be offloaded", driver.stored(summary));
+    StorageDriverNexusInfo operation =
+        new StorageDriverNexusInfo(
+            testWorkflowRule.getNexusEndpoint().getSpec().getName(),
+            "TestNexusService1",
+            "operation");
+    Assert.assertFalse("expected the driver to have been used", driver.targets.isEmpty());
+    for (StorageDriverTargetInfo target : driver.targets) {
+      Assert.assertEquals(operation, target);
+    }
+  }
+
+  @Test
+  public void nexusPayloadsCarryTheNamespaceOfTheStoringClientOrWorker() {
     buildServiceClient()
         .execute(
             TestNexusServices.TestNexusService1::operation,
             newOptionsWithId(),
-            "extstore-target-" + UUID.randomUUID());
+            "extstore-namespace-" + UUID.randomUUID());
 
-    Assert.assertFalse("expected the driver to have been used", driver.targets.isEmpty());
+    Assert.assertFalse("expected the driver to have been used", driver.namespaces.isEmpty());
+    String namespace = testWorkflowRule.getWorkflowClient().getOptions().getNamespace();
     Assert.assertTrue(
-        "Nexus payloads are stored without a StorageDriverTargetInfo",
-        driver.targets.stream().allMatch(target -> target == null));
+        "Nexus payloads carry the namespace of the storing client or worker",
+        driver.namespaces.stream().allMatch(namespace::equals));
   }
 
   private static StartNexusOperationOptions newOptionsWithId() {
@@ -133,6 +164,7 @@ public class NexusExternalStorageTest {
     private final Map<String, Payload> objects = new HashMap<>();
     private final List<String> storedData = new CopyOnWriteArrayList<>();
     final List<StorageDriverTargetInfo> targets = new CopyOnWriteArrayList<>();
+    final List<String> namespaces = new CopyOnWriteArrayList<>();
     final AtomicInteger retrieves = new AtomicInteger();
     private int counter = 0;
 
@@ -144,6 +176,7 @@ public class NexusExternalStorageTest {
       objects.clear();
       storedData.clear();
       targets.clear();
+      namespaces.clear();
       retrieves.set(0);
     }
 
@@ -167,6 +200,7 @@ public class NexusExternalStorageTest {
       List<StorageDriverClaim> claims = new ArrayList<>();
       for (Payload payload : payloads) {
         targets.add(context.getTarget());
+        namespaces.add(context.getNamespace());
         storedData.add(payload.getData().toStringUtf8());
         String key = name + "-" + (counter++);
         objects.put(key, payload);

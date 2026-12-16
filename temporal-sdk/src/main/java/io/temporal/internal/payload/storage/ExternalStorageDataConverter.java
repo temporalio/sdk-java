@@ -6,6 +6,9 @@ import io.temporal.api.failure.v1.Failure;
 import io.temporal.common.CancellationToken;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.DataConverterException;
+import io.temporal.internal.common.HeaderUtils;
+import io.temporal.payload.codec.PayloadCodec;
+import io.temporal.payload.codec.PayloadCodecProvider;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import java.lang.reflect.Type;
@@ -19,7 +22,7 @@ import javax.annotation.Nullable;
  * <p>This is an internal class that is not exposed to users or workflow code. The intent is to use
  * this data converter to consolidate extstore usage within the SDK.
  */
-public final class ExternalStorageDataConverter implements DataConverter {
+public final class ExternalStorageDataConverter implements DataConverter, PayloadCodecProvider {
 
   private final DataConverter delegate;
   private final @Nullable ExternalStorageRunner externalStorage;
@@ -42,6 +45,12 @@ public final class ExternalStorageDataConverter implements DataConverter {
   public ExternalStorageDataConverter withStorageTarget(
       @Nullable StorageDriverTargetInfo storageTarget) {
     return new ExternalStorageDataConverter(delegate, externalStorage, storageTarget);
+  }
+
+  @Nullable
+  @Override
+  public PayloadCodec getPayloadCodec() {
+    return HeaderUtils.resolveHeaderCodec(delegate);
   }
 
   @Override
@@ -116,7 +125,7 @@ public final class ExternalStorageDataConverter implements DataConverter {
 
   private Payloads retrieveAll(Payloads payloads) {
     for (Payload payload : payloads.getPayloadsList()) {
-      if (ExternalStorageReferences.isReference(payload)) {
+      if (ExternalStorageReferences.isAnyReference(payload)) {
         return retrieveMessage(payloads);
       }
     }
@@ -124,7 +133,7 @@ public final class ExternalStorageDataConverter implements DataConverter {
   }
 
   private Payload retrieve(Payload payload) {
-    if (!ExternalStorageReferences.isReference(payload)) {
+    if (!ExternalStorageReferences.isAnyReference(payload)) {
       return payload;
     }
     return retrieveMessage(Payloads.newBuilder().addPayloads(payload).build()).getPayloads(0);
@@ -135,7 +144,8 @@ public final class ExternalStorageDataConverter implements DataConverter {
       return payloads;
     }
     Payloads.Builder builder = payloads.toBuilder();
-    externalStorage.store(builder, storageTarget, null, CancellationToken.none());
+    ExternalStorageOperations.store(
+        externalStorage, builder, storageTarget, null, getPayloadCodec(), CancellationToken.none());
     return builder.build();
   }
 
@@ -143,7 +153,8 @@ public final class ExternalStorageDataConverter implements DataConverter {
     if (externalStorage == null) {
       throw new ExternalStorageNotConfiguredException();
     }
-    return externalStorage.retrieve(message, CancellationToken.none());
+    return ExternalStorageOperations.retrieve(
+        externalStorage, message, getPayloadCodec(), CancellationToken.none());
   }
 
   private Failure storeMessage(Failure failure) {
@@ -151,7 +162,8 @@ public final class ExternalStorageDataConverter implements DataConverter {
       return failure;
     }
     Failure.Builder builder = failure.toBuilder();
-    externalStorage.store(builder, storageTarget, null, CancellationToken.none());
+    ExternalStorageOperations.store(
+        externalStorage, builder, storageTarget, null, getPayloadCodec(), CancellationToken.none());
     return builder.build();
   }
 }

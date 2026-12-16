@@ -4,6 +4,8 @@ import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.testing.CloudTestExclusion.NeedsCloudAdaptation;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
@@ -14,8 +16,12 @@ import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
 /** e2e tests */
+@CloudTestExclusionNote(
+    "Cloud envconfig replaces the custom external storage option used by this test.")
+@Category(NeedsCloudAdaptation.class)
 public class WorkflowWorkerExternalStorageTest {
 
   private static final int THRESHOLD = 4096;
@@ -63,6 +69,10 @@ public class WorkflowWorkerExternalStorageTest {
     Assert.assertTrue("the continued run must have retrieved it", driver.retrieves.get() > 0);
     Assert.assertTrue(
         "the large continue-as-new input must be what was stored", driver.stored(CONTINUED_MARKER));
+    String namespace = testWorkflowRule.getWorkflowClient().getOptions().getNamespace();
+    Assert.assertTrue(
+        "every store must carry the worker's namespace",
+        driver.namespaces.stream().allMatch(namespace::equals));
   }
 
   @Test

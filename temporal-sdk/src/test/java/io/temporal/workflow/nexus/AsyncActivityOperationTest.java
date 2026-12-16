@@ -11,7 +11,10 @@ import io.temporal.client.StartActivityOptions;
 import io.temporal.internal.nexus.OperationToken;
 import io.temporal.internal.nexus.OperationTokenType;
 import io.temporal.internal.nexus.OperationTokenUtil;
+import io.temporal.nexus.Nexus;
 import io.temporal.nexus.TemporalOperationHandler;
+import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestNexusServices;
@@ -20,7 +23,10 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
+@CloudTestExclusionNote("Cloud CI does not provision the Nexus endpoint required by this test.")
+@Category(RequiresCloudProvisioning.class)
 public class AsyncActivityOperationTest {
 
   @Rule
@@ -88,13 +94,13 @@ public class AsyncActivityOperationTest {
     @OperationImpl
     public OperationHandler<String, String> operation() {
       return TemporalOperationHandler.create(
-          (context, client, input) ->
+          (client, input) ->
               client.startActivity(
                   TestActivity.class,
                   TestActivity::process,
                   input,
                   StartActivityOptions.newBuilder()
-                      .setId("act-" + context.getRequestId())
+                      .setId("act-" + Nexus.getOperationContext().getInfo().getRequestId())
                       .setStartToCloseTimeout(Duration.ofSeconds(10))
                       .build()));
     }

@@ -10,6 +10,7 @@ import io.temporal.api.enums.v1.TaskQueueType;
 import io.temporal.api.enums.v1.WorkerStatus;
 import io.temporal.api.worker.v1.EnvironmentInfo;
 import io.temporal.api.worker.v1.PluginInfo;
+import io.temporal.api.worker.v1.StorageDriverInfo;
 import io.temporal.api.worker.v1.WorkerHeartbeat;
 import io.temporal.api.worker.v1.WorkerHostInfo;
 import io.temporal.api.worker.v1.WorkerPollerInfo;
@@ -24,11 +25,14 @@ import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.EncodedValues;
 import io.temporal.failure.TemporalFailure;
 import io.temporal.internal.client.WorkflowClientInternal;
+import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.sync.WorkflowInternal;
 import io.temporal.internal.sync.WorkflowThreadExecutor;
 import io.temporal.internal.worker.*;
 import io.temporal.internal.worker.TaskCounter;
+import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.StorageDriver;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.Version;
 import io.temporal.serviceclient.WorkflowServiceStubs;
@@ -41,9 +45,12 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -51,6 +58,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.slf4j.Logger;
@@ -66,6 +74,7 @@ public final class Worker {
   private final String taskQueue;
   private final String workerInstanceKey = UUID.randomUUID().toString();
   private final List<WorkerPlugin> plugins;
+  private final List<StorageDriverInfo> storageDrivers;
   private final WorkflowServiceStubs service;
   private final String namespace;
   private final String identity;
@@ -83,6 +92,7 @@ public final class Worker {
   // Reported in every heartbeat (including the one embedded in ShutdownWorkerRequest) until the
   // server accepts one, then cleared so it is sent only once per worker.
   private final AtomicReference<EnvironmentInfo> pendingEnvironmentInfo = new AtomicReference<>();
+  private final AtomicReference<Class<?>> kotlinImplementationClass = new AtomicReference<>();
 
   private static final class TaskSnapshot {
     final int processed;
@@ -127,12 +137,15 @@ public final class Worker {
     this.taskQueue = taskQueue;
     this.service = client.getWorkflowServiceStubs();
     this.options = WorkerOptions.newBuilder(options).validateAndBuildWithDefaults();
-    this.clientOptions = client.getOptions();
+    WorkflowClientInternal clientInternal = (WorkflowClientInternal) client.getInternal();
+    this.clientOptions =
+        WorkflowClientOptions.newBuilder(client.getOptions())
+            .setDataConverter(clientInternal.getInternalDataConverter())
+            .build();
     this.cache = cache;
-    ExternalStorageRunner externalStorageRunner =
-        ((WorkflowClientInternal) client.getInternal()).getExternalStorageRunner();
+    this.storageDrivers = storageDriverInfos(clientOptions.getExternalStorage());
+    ExternalStorageRunner externalStorageRunner = clientInternal.getExternalStorageRunner();
     factoryOptions = WorkerFactoryOptions.newBuilder(factoryOptions).validateAndBuildWithDefaults();
-    WorkflowClientOptions clientOptions = client.getOptions();
     String namespace = clientOptions.getNamespace();
     this.namespace = namespace;
     String workerControlTaskQueue =
@@ -284,6 +297,7 @@ public final class Worker {
 
     workflowWorker.registerWorkflowImplementationTypes(
         WorkflowImplementationOptions.newBuilder().build(), workflowImplementationClasses);
+    recordKotlinImplementations(workflowImplementationClasses);
   }
 
   /**
@@ -308,6 +322,7 @@ public final class Worker {
         "registerWorkflowImplementationTypes is not allowed after worker has started");
 
     workflowWorker.registerWorkflowImplementationTypes(options, workflowImplementationClasses);
+    recordKotlinImplementations(workflowImplementationClasses);
   }
 
   /**
@@ -416,6 +431,53 @@ public final class Worker {
   }
 
   /**
+   * Registers a workflow factory with its implementation class for worker environment reporting.
+   *
+   * <p>The implementation class is used only for metadata detection. The factory remains
+   * responsible for creating workflow instances and is not invoked during registration.
+   *
+   * @param workflowInterface workflow interface implemented by the factory's instances
+   * @param implementationClass implementation class created by the factory
+   * @param factory factory that creates a new workflow instance each time it is called
+   * @param options custom workflow implementation options for a worker
+   * @see #registerWorkflowImplementationFactory(Class, Func, WorkflowImplementationOptions)
+   */
+  public <R> void registerWorkflowImplementationFactory(
+      Class<R> workflowInterface,
+      Class<? extends R> implementationClass,
+      Func<R> factory,
+      WorkflowImplementationOptions options) {
+    Objects.requireNonNull(implementationClass, "implementationClass");
+    registerWorkflowImplementationFactory(workflowInterface, factory, options);
+    recordKotlinImplementations(implementationClass);
+  }
+
+  /**
+   * Registers a workflow factory accepting workflow arguments with its implementation class for
+   * worker environment reporting.
+   *
+   * <p>The implementation class is used only for metadata detection. The factory remains
+   * responsible for creating workflow instances and is not invoked during registration.
+   *
+   * @param workflowInterface workflow interface implemented by the factory's instances
+   * @param implementationClass implementation class created by the factory
+   * @param factory factory that creates a new workflow instance from workflow arguments each time
+   *     it is called
+   * @param options custom workflow implementation options for a worker
+   * @see #registerWorkflowImplementationFactory(Class, Functions.Func1,
+   *     WorkflowImplementationOptions)
+   */
+  public <R> void registerWorkflowImplementationFactory(
+      Class<R> workflowInterface,
+      Class<? extends R> implementationClass,
+      Functions.Func1<EncodedValues, R> factory,
+      WorkflowImplementationOptions options) {
+    Objects.requireNonNull(implementationClass, "implementationClass");
+    registerWorkflowImplementationFactory(workflowInterface, factory, options);
+    recordKotlinImplementations(implementationClass);
+  }
+
+  /**
    * Configures a factory to use when an instance of a workflow implementation is created.
    *
    * <p>The only valid use for this method is unit testing and mocking. <br>
@@ -484,6 +546,22 @@ public final class Worker {
       activityWorker.registerActivityImplementations(activityImplementations);
     }
     workflowWorker.registerLocalActivityImplementations(activityImplementations);
+    for (Object implementation : activityImplementations) {
+      recordKotlinImplementations(implementation.getClass());
+    }
+  }
+
+  private void recordKotlinImplementations(Class<?>... implementationClasses) {
+    if (clientOptions.isWorkerEnvironmentInfoDisabled()
+        || kotlinImplementationClass.get() != null) {
+      return;
+    }
+    for (Class<?> implementationClass : implementationClasses) {
+      if (WorkerEnvironmentInfo.isKotlinImplementation(implementationClass)) {
+        kotlinImplementationClass.compareAndSet(null, implementationClass);
+        return;
+      }
+    }
   }
 
   /**
@@ -606,7 +684,8 @@ public final class Worker {
 
   Supplier<WorkerHeartbeat> buildHeartbeatCallback(
       String workerGroupingKey, @Nullable EnvironmentInfo environmentInfo) {
-    pendingEnvironmentInfo.set(environmentInfo);
+    pendingEnvironmentInfo.set(
+        WorkerEnvironmentInfo.withKotlinRuntime(environmentInfo, kotlinImplementationClass.get()));
     // The callback can be invoked concurrently from the heartbeat scheduler and the shutdown path
     final Object callbackLock = new Object();
     final AtomicReference<Instant> lastHeartbeatTime = new AtomicReference<>(null);
@@ -705,14 +784,38 @@ public final class Worker {
         hb.setTotalStickyCacheMiss(cache.getCacheMisses());
         hb.setCurrentStickyCacheSize(cache.getCurrentCacheSize());
 
-        // Plugins
-        for (WorkerPlugin plugin : plugins) {
-          hb.addPlugins(PluginInfo.newBuilder().setName(plugin.getName()).build());
-        }
+        hb.addAllPlugins(heartbeatPluginInfos());
+        hb.addAllDrivers(storageDrivers);
 
         return hb.build();
       }
     };
+  }
+
+  private List<PluginInfo> heartbeatPluginInfos() {
+    List<PluginInfo> infos = new ArrayList<>();
+    Set<String> names = new HashSet<>();
+    // Report each name once. Plugins propagated from the client come before factory plugins.
+    for (WorkerPlugin plugin : plugins) {
+      String name = plugin.getName();
+      if (names.add(name)) {
+        infos.add(PluginInfo.newBuilder().setName(name).setVersion(plugin.getVersion()).build());
+      }
+    }
+    return infos;
+  }
+
+  // Several drivers can share an implementation, so each type is reported once.
+  private static List<StorageDriverInfo> storageDriverInfos(
+      @Nullable ExternalStorage externalStorage) {
+    if (externalStorage == null) {
+      return Collections.emptyList();
+    }
+    return externalStorage.getDrivers().stream()
+        .map(StorageDriver::getType)
+        .distinct()
+        .map(type -> StorageDriverInfo.newBuilder().setType(type).build())
+        .collect(Collectors.toList());
   }
 
   boolean requestCancelActivity(byte[] taskToken) {
@@ -747,6 +850,7 @@ public final class Worker {
     if (behavior instanceof PollerBehaviorAutoscaling) {
       builder.setIsAutoscaling(true);
     }
+    builder.setTargetPollers(tracker.getTargetPollers());
     builder.setCurrentPollers(tracker.getInFlightPolls());
     Instant lastPoll = tracker.getLastSuccessfulPollTime();
     if (lastPoll != null) {
@@ -1126,7 +1230,9 @@ public final class Worker {
         .setDeploymentOptions(options.getDeploymentOptions())
         .setWorkerInstanceKey(workerInstanceKey)
         .setWorkerControlTaskQueue(workerControlTaskQueue)
-        .setPreferredVersionProvider(options.getPreferredVersionProvider());
+        .setPreferredVersionProvider(options.getPreferredVersionProvider())
+        .setPayloadErrorLimitDisabled(options.isPayloadErrorLimitDisabled())
+        .setLoggerMdc(new PrefixedMdc(factoryOptions.getLoggerTagPrefix()));
   }
 
   /**

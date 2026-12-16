@@ -32,6 +32,7 @@ import io.temporal.internal.activity.ActivityExecutionContextFactoryImpl;
 import io.temporal.internal.activity.ActivityTaskHandlerImpl;
 import io.temporal.internal.client.WorkflowClientInternal;
 import io.temporal.internal.common.ProtobufTimeUtils;
+import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.storage.ExternalStorageDataConverter;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.sync.*;
@@ -78,6 +79,7 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
   private final InProcessGRPCServer mockServer;
   private final ActivityTaskHandlerImpl activityTaskHandler;
   private final TestEnvironmentOptions testEnvironmentOptions;
+  private final DataConverter dataConverter;
   private final WorkflowServiceStubs workflowServiceStubs;
   private final AtomicReference<Object> heartbeatDetails = new AtomicReference<>();
   private final DataConverter heartbeatDetailsConverter;
@@ -104,35 +106,34 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     this.workflowServiceStubs =
         WorkflowServiceStubs.newServiceStubs(serviceStubsOptionsBuilder.build());
 
-    WorkflowClient client =
+    WorkflowClient workflowClient =
         WorkflowClient.newInstance(
             this.workflowServiceStubs, testEnvironmentOptions.getWorkflowClientOptions());
+    this.dataConverter =
+        ((WorkflowClientInternal) workflowClient.getInternal()).getInternalDataConverter();
     ExternalStorageRunner externalStorageRunner =
-        ((WorkflowClientInternal) client.getInternal()).getExternalStorageRunner();
-    DataConverter clientDataConverter =
-        testEnvironmentOptions.getWorkflowClientOptions().getDataConverter();
+        ((WorkflowClientInternal) workflowClient.getInternal()).getExternalStorageRunner();
     this.heartbeatDetailsConverter =
-        externalStorageRunner == null
-            ? clientDataConverter
-            : new ExternalStorageDataConverter(clientDataConverter, externalStorageRunner);
+        new ExternalStorageDataConverter(dataConverter, externalStorageRunner);
     ActivityExecutionContextFactory activityExecutionContextFactory =
         new ActivityExecutionContextFactoryImpl(
-            client,
-            testEnvironmentOptions.getWorkflowClientOptions().getIdentity(),
-            testEnvironmentOptions.getWorkflowClientOptions().getNamespace(),
+            workflowClient,
+            workflowClient.getOptions().getIdentity(),
+            workflowClient.getOptions().getNamespace(),
             WorkerOptions.getDefaultInstance().getMaxHeartbeatThrottleInterval(),
             WorkerOptions.getDefaultInstance().getDefaultHeartbeatThrottleInterval(),
-            clientDataConverter,
+            dataConverter,
             heartbeatExecutor,
-            externalStorageRunner);
+            externalStorageRunner,
+            () -> PayloadErrorLimits.NONE);
     activityTaskHandler =
         new ActivityTaskHandlerImpl(
-            testEnvironmentOptions.getWorkflowClientOptions().getNamespace(),
+            workflowClient.getOptions().getNamespace(),
             "test-activity-env-task-queue",
-            testEnvironmentOptions.getWorkflowClientOptions().getDataConverter(),
+            dataConverter,
             activityExecutionContextFactory,
             testEnvironmentOptions.getWorkerFactoryOptions().getWorkerInterceptors(),
-            testEnvironmentOptions.getWorkflowClientOptions().getContextPropagators());
+            workflowClient.getOptions().getContextPropagators());
   }
 
   private class HeartbeatInterceptingService extends WorkflowServiceGrpc.WorkflowServiceImplBase {
@@ -268,23 +269,16 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     mockServer.awaitTermination(5, TimeUnit.SECONDS);
   }
 
-  private class TestActivityExecutor implements WorkflowOutboundCallsInterceptor {
+  private class TestActivityExecutor
+      extends io.temporal.workflow.SystemNexusWorkflowOutboundInterceptor.Terminal
+      implements WorkflowOutboundCallsInterceptor {
 
     @Override
     public <T> ActivityOutput<T> executeActivity(ActivityInput<T> i) {
-      Optional<Payloads> payloads =
-          testEnvironmentOptions
-              .getWorkflowClientOptions()
-              .getDataConverter()
-              .toPayloads(i.getArgs());
+      Optional<Payloads> payloads = dataConverter.toPayloads(i.getArgs());
       Optional<Payloads> heartbeatPayload =
           Optional.ofNullable(heartbeatDetails.getAndSet(null))
-              .flatMap(
-                  obj ->
-                      testEnvironmentOptions
-                          .getWorkflowClientOptions()
-                          .getDataConverter()
-                          .toPayloads(obj));
+              .flatMap(obj -> dataConverter.toPayloads(obj));
 
       ActivityOptions options = i.getOptions();
       PollActivityTaskQueueResponse.Builder taskBuilder =
@@ -315,11 +309,7 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
 
     @Override
     public <R> LocalActivityOutput<R> executeLocalActivity(LocalActivityInput<R> i) {
-      Optional<Payloads> payloads =
-          testEnvironmentOptions
-              .getWorkflowClientOptions()
-              .getDataConverter()
-              .toPayloads(i.getArgs());
+      Optional<Payloads> payloads = dataConverter.toPayloads(i.getArgs());
       LocalActivityOptions options = i.getOptions();
       PollActivityTaskQueueResponse.Builder taskBuilder =
           PollActivityTaskQueueResponse.newBuilder()
@@ -380,6 +370,21 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     }
 
     @Override
+    protected Map<String, io.temporal.api.common.v1.Payload> propagateSystemNexusHeaders(
+        Map<String, io.temporal.api.common.v1.Payload> headers,
+        io.temporal.payload.context.SerializationContext context) {
+      throw new UnsupportedOperationException(
+          "Workflow operations are not available in activities");
+    }
+
+    @Override
+    protected <R> ExecuteNexusOperationOutput<R> executeSystemNexusOperation(
+        ExecuteNexusOperationInput<R> input) {
+      throw new UnsupportedOperationException(
+          "Workflow operations are not available in activities");
+    }
+
+    @Override
     public <R> ExecuteNexusOperationOutput<R> executeNexusOperation(
         ExecuteNexusOperationInput<R> input) {
       throw new UnsupportedOperationException("not implemented");
@@ -406,7 +411,18 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     }
 
     @Override
+    public void sleep(Duration duration, TimerOptions options) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
     public boolean await(Duration timeout, String reason, Supplier<Boolean> unblockCondition) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
+    public boolean await(
+        Duration timeout, TimerOptions options, String reason, Supplier<Boolean> unblockCondition) {
       throw new UnsupportedOperationException("not implemented");
     }
 
@@ -459,6 +475,12 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     }
 
     @Override
+    public int getVersion(
+        String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
     public void continueAsNew(ContinueAsNewInput input) {
       throw new UnsupportedOperationException("not implemented");
     }
@@ -499,7 +521,18 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     }
 
     @Override
+    public void upsertTypedSearchAttributes(
+        UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
     public void upsertMemo(Map<String, Object> memo) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
+    public void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
       throw new UnsupportedOperationException("not implemented");
     }
 
@@ -523,8 +556,6 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
         ActivityTaskHandler.Result response,
         Class<T> resultClass,
         Type resultType) {
-      DataConverter dataConverter =
-          testEnvironmentOptions.getWorkflowClientOptions().getDataConverter();
       if (response.getTaskCompleted() != null) {
         RespondActivityTaskCompletedRequest taskCompleted = response.getTaskCompleted();
         Optional<Payloads> result =

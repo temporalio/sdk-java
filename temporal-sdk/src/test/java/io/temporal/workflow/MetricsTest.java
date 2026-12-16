@@ -29,6 +29,8 @@ import io.temporal.common.interceptors.*;
 import io.temporal.common.reporter.TestStatsReporter;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.WorkflowServiceStubs;
+import io.temporal.testing.CloudTestExclusion.RequiresLocalServer;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.TestEnvironmentOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
@@ -51,9 +53,12 @@ import java.util.function.Function;
 import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 import org.junit.rules.TestWatcher;
 import org.junit.runner.Description;
 
+@CloudTestExclusionNote("This test directly creates and controls a local test service.")
+@Category(RequiresLocalServer.class)
 public class MetricsTest {
 
   private static final long REPORTING_FLUSH_TIME = 600;
@@ -265,6 +270,7 @@ public class MetricsTest {
         new ImmutableMap.Builder<String, String>()
             .putAll(TAGS_ACTIVITY_WORKER)
             .put(MetricsTag.OPERATION_NAME, "PollActivityTaskQueue")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
 
     reporter.assertCounter(TEMPORAL_LONG_REQUEST, pollActivityTaskQueueTag);
@@ -273,6 +279,7 @@ public class MetricsTest {
         new ImmutableMap.Builder<String, String>()
             .putAll(TAGS_WORKFLOW_WORKER)
             .put(MetricsTag.OPERATION_NAME, "PollWorkflowTaskQueue")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
 
     reporter.assertCounter(TEMPORAL_LONG_REQUEST, pollWorkflowTaskQueueTag);
@@ -294,20 +301,35 @@ public class MetricsTest {
             .put(MetricsTag.ACTIVITY_TYPE, "Execute")
             .put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow")
             .put(MetricsTag.OPERATION_NAME, "RespondActivityTaskCompleted")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
     reporter.assertCounter(TEMPORAL_REQUEST, activityCompletionTags, 1);
 
     workflowTags.put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow");
     workflowTags.put(MetricsTag.OPERATION_NAME, "StartWorkflowExecution");
+    workflowTags.put(MetricsTag.WORKER_COMMANDS, "false");
 
     reporter.assertCounter(TEMPORAL_REQUEST, workflowTags, 1);
     reporter.assertTimer(TEMPORAL_REQUEST_LATENCY, workflowTags);
+
+    // The workflow ran a single activity task. Schedule to start latency is independent of the
+    // activity type, so it must be reported exactly once and without the activity type tags.
+    reporter.assertTimer(
+        ACTIVITY_SCHEDULE_TO_START_LATENCY, TAGS_ACTIVITY_WORKER, stats -> stats.count() == 1);
+    reporter.assertNoMetric(
+        ACTIVITY_SCHEDULE_TO_START_LATENCY,
+        new ImmutableMap.Builder<String, String>()
+            .putAll(TAGS_ACTIVITY_WORKER)
+            .put(MetricsTag.ACTIVITY_TYPE, "Execute")
+            .put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow")
+            .build());
 
     Map<String, String> workflowTaskCompletionTags =
         new ImmutableMap.Builder<String, String>()
             .putAll(TAGS_WORKFLOW_WORKER)
             .put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow")
             .put(MetricsTag.OPERATION_NAME, "RespondWorkflowTaskCompleted")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
     reporter.assertCounter(TEMPORAL_REQUEST, workflowTaskCompletionTags, 4);
   }
@@ -409,6 +431,7 @@ public class MetricsTest {
 
     Map<String, String> tags = new HashMap<>(MetricsTag.defaultTags(MetricsTag.DEFAULT_VALUE));
     tags.put(MetricsTag.OPERATION_NAME, "DescribeNamespace");
+    tags.put(MetricsTag.WORKER_COMMANDS, "false");
     reporter.assertCounter(TEMPORAL_REQUEST, tags, 1);
     tags.put(MetricsTag.STATUS_CODE, "INVALID_ARGUMENT");
     reporter.assertCounter(TEMPORAL_REQUEST_FAILURE, tags, 1);
@@ -480,6 +503,7 @@ public class MetricsTest {
 
     Map<String, String> tags = new HashMap<>(MetricsTag.defaultTags(MetricsTag.DEFAULT_VALUE));
     tags.put(MetricsTag.OPERATION_NAME, "StartWorkflowExecution");
+    tags.put(MetricsTag.WORKER_COMMANDS, "false");
     reporter.assertCounter(TEMPORAL_REQUEST, tags, 1);
     tags.put(MetricsTag.STATUS_CODE, "INVALID_ARGUMENT");
     reporter.assertCounter(TEMPORAL_REQUEST_FAILURE, tags, 1);
@@ -726,7 +750,8 @@ public class MetricsTest {
               input.getExecution(),
               overrideSignalName.apply(input.getSignalName()),
               Header.empty(),
-              overrideArgs.apply(args)));
+              overrideArgs.apply(args),
+              input.getOptions()));
     }
   }
 

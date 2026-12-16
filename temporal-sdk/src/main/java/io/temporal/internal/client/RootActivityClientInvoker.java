@@ -16,11 +16,13 @@ import io.temporal.api.common.v1.Callback;
 import io.temporal.api.common.v1.Link;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.errordetails.v1.ActivityExecutionAlreadyStartedFailure;
+import io.temporal.api.nexus.v1.PropagatedSerializationContext;
 import io.temporal.api.sdk.v1.UserMetadata;
 import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.client.*;
 import io.temporal.client.ActivityOptionsUpdate;
+import io.temporal.common.CancellationToken;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.interceptors.ActivityClientCallsInterceptor;
 import io.temporal.internal.client.external.GenericWorkflowClient;
@@ -32,6 +34,14 @@ import io.temporal.internal.common.SearchAttributesUtil;
 import io.temporal.internal.nexus.CurrentNexusOperationContext;
 import io.temporal.internal.nexus.InternalNexusOperationContext;
 import io.temporal.internal.nexus.NexusOperationMetadata;
+import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
+import io.temporal.internal.payload.storage.ExternalStorageDataConverter;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
+import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.payload.codec.PayloadCodec;
+import io.temporal.payload.context.ActivitySerializationContext;
+import io.temporal.payload.context.SerializationContext;
+import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.serviceclient.StatusUtils;
 import java.lang.reflect.Type;
 import java.util.*;
@@ -39,6 +49,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.StreamSupport;
+import javax.annotation.Nullable;
 
 /**
  * Terminus of the activity interceptor chain. Implements all activity RPCs against the Temporal
@@ -47,12 +58,33 @@ import java.util.stream.StreamSupport;
 public class RootActivityClientInvoker implements ActivityClientCallsInterceptor {
 
   private final GenericWorkflowClient genericClient;
-  private final ActivityClientOptions clientOptions;
+  private final String namespace;
+  private final String identity;
+  private final ExternalStorageDataConverter dataConverter;
+  private final @Nullable ExternalStorageRunner externalStorage;
+  private final @Nullable PayloadCodec headerCodec;
 
   public RootActivityClientInvoker(
-      GenericWorkflowClient genericClient, ActivityClientOptions clientOptions) {
+      GenericWorkflowClient genericClient,
+      String namespace,
+      String identity,
+      DataConverter dataConverter) {
+    this(genericClient, namespace, identity, dataConverter, null);
+  }
+
+  public RootActivityClientInvoker(
+      GenericWorkflowClient genericClient,
+      String namespace,
+      String identity,
+      DataConverter dataConverter,
+      @Nullable ExternalStorageRunner externalStorage) {
     this.genericClient = genericClient;
-    this.clientOptions = clientOptions;
+    this.namespace = namespace;
+    this.identity = identity;
+    // Activity reads must reject storage references even when no driver is configured.
+    this.dataConverter = ClientDataConverterFactory.withStorage(dataConverter, externalStorage);
+    this.externalStorage = externalStorage;
+    this.headerCodec = HeaderUtils.resolveHeaderCodec(dataConverter);
   }
 
   @Override
@@ -61,25 +93,47 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
     if (Strings.isNullOrEmpty(options.getTaskQueue())) {
       throw new IllegalArgumentException("taskQueue must not be null or empty");
     }
-    DataConverter dc = clientOptions.getDataConverter();
-    InternalNexusOperationContext nexusContext =
-        CurrentNexusOperationContext.isNexusContext() ? CurrentNexusOperationContext.get() : null;
+    // An activity started from a Nexus operation handler returns its result and failure to the
+    // Nexus caller, so they are serialized with the handler's Nexus context. It is sent with the
+    // request so the server can propagate it to the activity worker and to clients reading the
+    // result. The input and user metadata keep the activity context.
+    @Nullable
+    PropagatedSerializationContext propagatedNexusSerializationContext =
+        PropagatedNexusSerializationContext.current();
+    StorageDriverActivityInfo storageTarget =
+        new StorageDriverActivityInfo(
+            namespace,
+            Strings.emptyToNull(options.getId()),
+            null,
+            Strings.emptyToNull(input.getActivityType()));
+    ActivitySerializationContext serializationContext =
+        new ActivitySerializationContext(
+            namespace, null, null, input.getActivityType(), options.getTaskQueue(), false);
+    DataConverter dc =
+        dataConverter.withStorageTarget(storageTarget).withContext(serializationContext);
+
+    InternalNexusOperationContext nexusContext = CurrentNexusOperationContext.getOrNull();
     NexusOperationMetadata nexusOperationMetadata =
         nexusContext == null ? null : nexusContext.getNexusOperationMetadata();
 
+    String requestId =
+        nexusContext != null && !Strings.isNullOrEmpty(nexusContext.getRequestId())
+            ? nexusContext.getRequestId()
+            : UUID.randomUUID().toString();
+
     StartActivityExecutionRequest.Builder request =
         StartActivityExecutionRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
-            .setIdentity(clientOptions.getIdentity())
-            .setRequestId(
-                nexusOperationMetadata == null
-                    ? UUID.randomUUID().toString()
-                    : nexusOperationMetadata.requestId)
+            .setNamespace(namespace)
+            .setIdentity(identity)
+            .setRequestId(requestId)
             .setActivityId(options.getId())
             .setActivityType(ActivityType.newBuilder().setName(input.getActivityType()).build())
             .setTaskQueue(TaskQueue.newBuilder().setName(options.getTaskQueue()).build())
             .setIdReusePolicy(options.getIdReusePolicy())
             .setIdConflictPolicy(options.getIdConflictPolicy());
+    if (propagatedNexusSerializationContext != null) {
+      request.setPropagatedNexusSerializationContext(propagatedNexusSerializationContext);
+    }
 
     Optional<Payloads> activityInput = dc.toPayloads(input.getArgs().toArray());
     activityInput.ifPresent(request::setInput);
@@ -107,9 +161,9 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
       request.setSearchAttributes(
           SearchAttributesUtil.encodeTyped(options.getTypedSearchAttributes()));
     }
-    if (options.getStaticSummary() != null || options.getStaticDetails() != null) {
+    if (options.getSummary() != null || options.getStaticDetails() != null) {
       UserMetadata userMetadata =
-          makeUserMetaData(options.getStaticSummary(), options.getStaticDetails(), dc);
+          makeUserMetaData(options.getSummary(), options.getStaticDetails(), dc);
       if (userMetadata != null) {
         request.setUserMetadata(userMetadata);
       }
@@ -121,30 +175,57 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
       request.setStartDelay(ProtobufTimeUtils.toProtoDuration(options.getStartDelay()));
     }
 
-    io.temporal.api.common.v1.Header grpcHeader = HeaderUtils.toHeaderGrpc(input.getHeader(), null);
+    PayloadCodec contextHeaderCodec = HeaderUtils.withContext(headerCodec, serializationContext);
+    io.temporal.api.common.v1.Header.Builder grpcHeader =
+        HeaderUtils.toHeaderGrpc(input.getHeader(), null, contextHeaderCodec).toBuilder();
+    if (externalStorage != null && grpcHeader.getFieldsCount() > 0) {
+      ExternalStorageOperations.store(
+          externalStorage,
+          grpcHeader,
+          storageTarget,
+          null,
+          contextHeaderCodec,
+          CancellationToken.none());
+    }
     request.setHeader(grpcHeader);
 
-    if (nexusOperationMetadata != null) {
-      List<Link> protoLinks = nexusContext.getRequestLinks();
+    List<Link> protoLinks = Collections.emptyList();
+    if (nexusContext != null) {
+      // Propagate the inbound Nexus request ID and links to every activity start on the
+      // operation-handler thread, including starts through a raw ActivityClient.
+      // Completion callbacks remain limited to the metadata-backed start because only it
+      // completes the Nexus operation.
+      protoLinks = nexusContext.getRequestLinks();
       request.addAllLinks(protoLinks);
+    }
+
+    boolean willAttachCompletionCallback =
+        nexusOperationMetadata != null
+            && !Strings.isNullOrEmpty(nexusOperationMetadata.callbackUrl);
+    if (!protoLinks.isEmpty() || willAttachCompletionCallback) {
+      // The server rejects attach_request_id unless the request also carries at least one link
+      // or completion callback to attach on conflict.
       request.setOnConflictOptions(
           io.temporal.api.common.v1.OnConflictOptions.newBuilder()
               .setAttachRequestId(true)
-              .setAttachLinks(true)
-              .setAttachCompletionCallbacks(true));
+              .setAttachLinks(!protoLinks.isEmpty())
+              .setAttachCompletionCallbacks(willAttachCompletionCallback));
+    }
+
+    if (nexusOperationMetadata != null) {
       // Generate the operation token from the user-supplied activity ID and namespace so the
       // dual OPERATION_ID + OPERATION_TOKEN headers can be injected before the start RPC fires.
       try {
         nexusOperationMetadata.operationToken =
             io.temporal.internal.nexus.OperationTokenUtil.generateActivityExecutionOperationToken(
-                options.getId(), clientOptions.getNamespace());
+                options.getId(), namespace);
       } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
         throw new io.nexusrpc.handler.HandlerException(
             io.nexusrpc.handler.HandlerException.ErrorType.BAD_REQUEST,
             "failed to generate activity operation token",
             e);
       }
-      if (!Strings.isNullOrEmpty(nexusOperationMetadata.callbackUrl)) {
+      if (willAttachCompletionCallback) {
         Callback cb =
             InternalUtils.buildNexusCallback(
                 nexusOperationMetadata.callbackUrl,
@@ -171,7 +252,7 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
       throw e;
     }
 
-    if (nexusOperationMetadata != null && response.hasLink()) {
+    if (nexusContext != null && response.hasLink()) {
       nexusContext.addResponseLink(response.getLink());
     }
 
@@ -182,8 +263,6 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   @Override
   public <R> GetActivityResultOutput<R> getActivityResult(GetActivityResultInput<R> input)
       throws TimeoutException {
-    String namespace = clientOptions.getNamespace();
-    DataConverter dc = clientOptions.getDataConverter();
     Deadline deadline = Deadline.after(input.getTimeout(), input.getTimeoutUnit());
 
     while (true) {
@@ -221,6 +300,7 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
         continue;
       }
 
+      DataConverter dc = resultDataConverter(pollResponse);
       ActivityExecutionOutcome outcome = pollResponse.getOutcome();
       switch (outcome.getValueCase()) {
         case RESULT:
@@ -258,23 +338,22 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   @Override
   public <R> CompletableFuture<GetActivityResultOutput<R>> getActivityResultAsync(
       GetActivityResultInput<R> input) {
-    DataConverter dc = clientOptions.getDataConverter();
     Deadline deadline = Deadline.after(input.getTimeout(), input.getTimeoutUnit());
     return pollActivityUntilOutcome(input, deadline)
         .handle(
-            (outcome, e) -> {
+            (response, e) -> {
               if (e == null) {
-                return decodeOutcome(outcome, input, dc);
+                return decodeOutcome(response.getOutcome(), input, resultDataConverter(response));
               }
               throw handleAsyncException(e, deadline, input.getActivityId());
             });
   }
 
-  private CompletableFuture<ActivityExecutionOutcome> pollActivityUntilOutcome(
+  private CompletableFuture<PollActivityExecutionResponse> pollActivityUntilOutcome(
       GetActivityResultInput<?> input, Deadline deadline) {
     PollActivityExecutionRequest.Builder pollRequest =
         PollActivityExecutionRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
+            .setNamespace(namespace)
             .setActivityId(input.getActivityId());
     if (input.getRunId() != null) {
       pollRequest.setRunId(input.getRunId());
@@ -286,7 +365,7 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
               if (!response.hasOutcome()) {
                 return pollActivityUntilOutcome(input, deadline);
               }
-              return CompletableFuture.completedFuture(response.getOutcome());
+              return CompletableFuture.completedFuture(response);
             });
   }
 
@@ -340,11 +419,27 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
     }
   }
 
+  /**
+   * The data converter for the result or failure in a poll response. An activity started from a
+   * Nexus operation handler uses the handler's Nexus context, which the server returns with the
+   * response; other activities use an activity context.
+   */
+  private DataConverter resultDataConverter(PollActivityExecutionResponse response) {
+    SerializationContext context =
+        response.hasPropagatedNexusSerializationContext()
+            ? PropagatedNexusSerializationContext.fromProto(
+                response.getPropagatedNexusSerializationContext())
+            // Currently, result doesn't have access to activity type and serialization context
+            // doesn't hold activity ID.
+            : new ActivitySerializationContext(namespace, null, null, null, null, false);
+    return dataConverter.withContext(context);
+  }
+
   @Override
   public DescribeActivityOutput describeActivity(DescribeActivityInput input) {
     DescribeActivityExecutionRequest.Builder req =
         DescribeActivityExecutionRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
+            .setNamespace(namespace)
             .setActivityId(input.getId())
             .setIncludeInput(input.getOptions().isIncludeInput())
             .setIncludeOutcome(input.getOptions().isIncludeOutcome())
@@ -355,16 +450,15 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
     }
     DescribeActivityExecutionResponse response = genericClient.describeActivity(req.build());
     return new DescribeActivityOutput(
-        new ActivityExecutionDescription(
-            response, clientOptions.getDataConverter(), clientOptions.getNamespace()));
+        new ActivityExecutionDescription(response, dataConverter, namespace));
   }
 
   @Override
   public CancelActivityOutput cancelActivity(CancelActivityInput input) {
     RequestCancelActivityExecutionRequest.Builder req =
         RequestCancelActivityExecutionRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
-            .setIdentity(clientOptions.getIdentity())
+            .setNamespace(namespace)
+            .setIdentity(identity)
             .setRequestId(UUID.randomUUID().toString())
             .setActivityId(input.getId());
     if (input.getRunId() != null) {
@@ -381,8 +475,8 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   public TerminateActivityOutput terminateActivity(TerminateActivityInput input) {
     TerminateActivityExecutionRequest.Builder req =
         TerminateActivityExecutionRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
-            .setIdentity(clientOptions.getIdentity())
+            .setNamespace(namespace)
+            .setIdentity(identity)
             .setRequestId(UUID.randomUUID().toString())
             .setActivityId(input.getId());
     if (input.getRunId() != null) {
@@ -399,8 +493,8 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   public PauseActivityOutput pauseActivity(PauseActivityInput input) {
     PauseActivityExecutionRequest.Builder req =
         PauseActivityExecutionRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
-            .setIdentity(clientOptions.getIdentity())
+            .setNamespace(namespace)
+            .setIdentity(identity)
             .setRequestId(UUID.randomUUID().toString())
             .setActivityId(input.getId());
     if (input.getRunId() != null) {
@@ -417,8 +511,8 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   public UnpauseActivityOutput unpauseActivity(UnpauseActivityInput input) {
     UnpauseActivityExecutionRequest.Builder req =
         UnpauseActivityExecutionRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
-            .setIdentity(clientOptions.getIdentity())
+            .setNamespace(namespace)
+            .setIdentity(identity)
             .setActivityId(input.getId())
             .setRequestId(UUID.randomUUID().toString());
     if (input.getRunId() != null) {
@@ -438,8 +532,8 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   public UpdateActivityOptionsOutput updateActivityOptions(UpdateActivityOptionsInput input) {
     UpdateActivityExecutionOptionsRequest.Builder req =
         UpdateActivityExecutionOptionsRequest.newBuilder()
-            .setNamespace(clientOptions.getNamespace())
-            .setIdentity(clientOptions.getIdentity())
+            .setNamespace(namespace)
+            .setIdentity(identity)
             .setActivityId(input.getId())
             .setRequestId(UUID.randomUUID().toString());
     if (input.getRunId() != null) {
@@ -472,8 +566,7 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   @Override
   public ListActivitiesOutput listActivities(ListActivitiesInput input) {
     ListActivityExecutionIterator iterator =
-        new ListActivityExecutionIterator(
-            input.getQuery(), clientOptions.getNamespace(), genericClient);
+        new ListActivityExecutionIterator(input.getQuery(), namespace, genericClient);
     iterator.init();
     Iterator<ActivityExecutionMetadata> wrappedIterator =
         Iterators.transform(iterator, ActivityExecutionMetadata::fromListInfo);
@@ -487,7 +580,7 @@ public class RootActivityClientInvoker implements ActivityClientCallsInterceptor
   @Override
   public CountActivitiesOutput countActivities(CountActivitiesInput input) {
     CountActivityExecutionsRequest.Builder req =
-        CountActivityExecutionsRequest.newBuilder().setNamespace(clientOptions.getNamespace());
+        CountActivityExecutionsRequest.newBuilder().setNamespace(namespace);
     if (input.getQuery() != null) {
       req.setQuery(input.getQuery());
     }

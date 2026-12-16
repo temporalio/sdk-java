@@ -13,12 +13,14 @@ import io.temporal.api.worker.v1.WorkerCommand;
 import io.temporal.api.worker.v1.WorkerCommandResult;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.GlobalDataConverter;
+import io.temporal.internal.logging.PrefixedMdc;
 import io.temporal.serviceclient.Version;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.tuning.FixedSizeSlotSupplier;
 import io.temporal.worker.tuning.NexusSlotInfo;
 import io.temporal.worker.tuning.PollerBehaviorSimpleMaximum;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import javax.annotation.Nonnull;
@@ -47,21 +49,25 @@ public final class WorkerCommandTaskHandler implements NexusTaskHandler {
       @Nonnull String workerGroupingKey,
       @Nonnull Function<byte[], Boolean> activityCancelCallback,
       @Nonnull Scope metricsScope,
-      @Nonnull NamespaceCapabilities namespaceCapabilities) {
+      @Nonnull NamespaceCapabilities namespaceCapabilities,
+      @Nonnull PrefixedMdc mdc) {
     String taskQueue = workerControlTaskQueue(namespace, workerGroupingKey);
     DataConverter dataConverter = GlobalDataConverter.get();
     SingleWorkerOptions options =
         SingleWorkerOptions.newBuilder()
             .setIdentity(identity)
             .setBuildId(Version.LIBRARY_VERSION)
-            .setWorkerInstanceKey(workerGroupingKey)
+            // Factories sharing the command queue must shut down their pollers independently.
+            .setWorkerInstanceKey(UUID.randomUUID().toString())
             .setDataConverter(dataConverter)
             .setMetricsScope(metricsScope)
             .setPollerOptions(
                 PollerOptions.newBuilder()
                     .setPollerBehavior(new PollerBehaviorSimpleMaximum(1))
-                    .setPollThreadNamePrefix("WorkerCommandNexusPoller")
+                    .setPollThreadNamePrefix(
+                        "WorkerCommandNexusPoller taskQueue=\"" + taskQueue + "\"")
                     .build())
+            .setLoggerMdc(mdc)
             .build();
     return new NexusWorker(
         service,

@@ -19,6 +19,8 @@ import io.temporal.api.common.v1.ActivityType;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.enums.v1.EventType;
+import io.temporal.api.enums.v1.WorkflowTaskFailedCause;
+import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.History;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.taskqueue.v1.StickyExecutionAttributes;
@@ -40,9 +42,12 @@ import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.serviceclient.Version;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.testUtils.HistoryUtils;
+import io.temporal.testing.CloudTestExclusion.RequiresLocalServer;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.Functions;
 import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
@@ -51,12 +56,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 import org.mockito.ArgumentCaptor;
 
 public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
 
   @Rule public SDKTestWorkflowRule testWorkflowRule = SDKTestWorkflowRule.newBuilder().build();
 
+  @CloudTestExclusionNote("This cache test depends on local test-server execution behavior.")
+  @Category(RequiresLocalServer.class)
   @Test
   public void outstandingLocalActivityForcesANewWorkflowTask() throws Throwable {
     PollWorkflowTaskQueueResponse initialWorkflowTask =
@@ -98,6 +106,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
                             null,
                             false,
                             Duration.ZERO,
+                            null,
+                            Collections.emptyList(),
                             null),
                         (result, failure) -> {});
               }
@@ -116,7 +126,9 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             SingleWorkerOptions.newBuilder().build(),
             new NoopScope(),
             dispatcher,
-            GetSystemInfoResponse.Capabilities.newBuilder().build());
+            GetSystemInfoResponse.Capabilities.newBuilder().build(),
+            new WorkflowRunStorage(
+                "namespace", workflowTask, SingleWorkerOptions.newBuilder().build()));
     stateMachines.set(handler.getWorkflowStateMachines());
 
     WorkflowTaskResult result =
@@ -147,13 +159,15 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
 
     // Act
     WorkflowTaskHandler.Result result =
-        taskHandler.handleWorkflowTask(HistoryUtils.generateWorkflowTaskWithInitialHistory());
+        taskHandler.handleWorkflowTask(HistoryUtils.generateWorkflowTaskWithInitialHistory(), null);
     // Assert
     assertEquals(0, cache.size());
     assertNotNull(result.getTaskCompleted());
     assertFalse(result.getTaskCompleted().hasStickyAttributes());
   }
 
+  @CloudTestExclusionNote("This replay test depends on local test-server execution behavior.")
+  @Category(RequiresLocalServer.class)
   @Test
   public void workflowTaskFailOnIncompleteHistory() throws Throwable {
     assumeFalse("skipping for docker tests", SDKTestWorkflowRule.useExternalService);
@@ -199,7 +213,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             HistoryUtils.generateWorkflowTaskWithInitialHistory().toBuilder()
                 .setHistory(History.newBuilder().build())
                 .setNextPageToken(ByteString.EMPTY)
-                .build());
+                .build(),
+            null);
 
     // Assert
     assertEquals(0, cache.size());
@@ -215,7 +230,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     TestStorageDriver driver = TestStorageDriver.create();
     ExternalStorageRunner externalStorage =
         ExternalStorageRunner.create(
-            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build());
+            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
+            "default");
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
@@ -257,7 +273,7 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             client,
             null);
 
-    taskHandler.handleWorkflowTask(fullTask.toBuilder().setHistory(storedHistory).build());
+    taskHandler.handleWorkflowTask(fullTask.toBuilder().setHistory(storedHistory).build(), null);
 
     ArgumentCaptor<HistoryEvent> event = ArgumentCaptor.forClass(HistoryEvent.class);
     verify(workflow).start(event.capture(), any());
@@ -279,7 +295,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     TestStorageDriver driver = TestStorageDriver.create();
     ExternalStorageRunner externalStorage =
         ExternalStorageRunner.create(
-            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build());
+            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
+            "default");
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
@@ -320,7 +337,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
         "stopping storage must not be turned into a workflow task failure",
         CancellationException.class,
         () ->
-            taskHandler.handleWorkflowTask(fullTask.toBuilder().setHistory(storedHistory).build()));
+            taskHandler.handleWorkflowTask(
+                fullTask.toBuilder().setHistory(storedHistory).build(), null));
   }
 
   @Test
@@ -328,7 +346,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     TestStorageDriver driver = TestStorageDriver.create();
     ExternalStorageRunner externalStorage =
         ExternalStorageRunner.create(
-            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build());
+            ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
+            "default");
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
@@ -359,15 +378,77 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             null);
 
     WorkflowTaskHandler.Result result =
-        taskHandler.handleWorkflowTask(fullTask.toBuilder().setHistory(storedHistory).build());
+        taskHandler.handleWorkflowTask(
+            fullTask.toBuilder().setHistory(storedHistory).build(), null);
 
     assertNotNull(
         "a failed download must be reported rather than ending the task", result.getTaskFailed());
     assertTrue(result.getTaskFailed().hasFailure());
+    Failure failure = result.getTaskFailed().getFailure();
+    assertEquals("External storage retrieve failed", failure.getMessage());
+    assertTrue(
+        "the driver's error must be the failure's cause, got: " + failure.getCause().getMessage(),
+        failure.getCause().getMessage().contains("storage unavailable"));
+    assertEquals(
+        WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE,
+        result.getTaskFailed().getCause());
+    assertEquals(
+        "ExternalStorageException",
+        result.getTaskFailed().getFailure().getApplicationFailureInfo().getType());
+  }
+
+  @Test
+  public void aReferenceWithoutStorageConfiguredIsReportedAsAStorageFailure() throws Throwable {
+    ExternalStorageRunner externalStorage =
+        ExternalStorageRunner.create(
+            ExternalStorage.newBuilder()
+                .setDriver(TestStorageDriver.create())
+                .setPayloadSizeThreshold(0)
+                .build(),
+            "default");
+    PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
+    HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
+    Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
+    History.Builder storedHistory =
+        fullTask.getHistory().toBuilder()
+            .setEvents(
+                0,
+                startedEvent.toBuilder()
+                    .setWorkflowExecutionStartedEventAttributes(
+                        startedEvent.getWorkflowExecutionStartedEventAttributes().toBuilder()
+                            .setInput(Payloads.newBuilder().addPayloads(input))));
+    externalStorage.store(storedHistory, null, null, CancellationToken.none());
+
+    WorkflowServiceStubs client = mock(WorkflowServiceStubs.class);
+    when(client.getServerCapabilities())
+        .thenReturn(() -> GetSystemInfoResponse.Capabilities.newBuilder().build());
+
+    WorkflowTaskHandler taskHandler =
+        new ReplayWorkflowTaskHandler(
+            "namespace",
+            setUpMockWorkflowFactory(),
+            new WorkflowExecutorCache(10, new WorkflowRunLockManager(), new NoopScope()),
+            SingleWorkerOptions.newBuilder().build(),
+            null,
+            Duration.ofSeconds(5),
+            client,
+            null);
+
+    WorkflowTaskHandler.Result result =
+        taskHandler.handleWorkflowTask(
+            fullTask.toBuilder().setHistory(storedHistory).build(), null);
+
+    assertNotNull(result.getTaskFailed());
     assertTrue(
         "the reported failure must say what went wrong, got: "
             + result.getTaskFailed().getFailure().getMessage(),
-        result.getTaskFailed().getFailure().getMessage().contains("storage unavailable"));
+        result.getTaskFailed().getFailure().getMessage().contains("TMPRL1105"));
+    assertEquals(
+        WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE,
+        result.getTaskFailed().getCause());
+    assertEquals(
+        "ExternalStorageException",
+        result.getTaskFailed().getFailure().getApplicationFailureInfo().getType());
   }
 
   @Test
@@ -377,7 +458,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             ExternalStorage.newBuilder()
                 .setDriver(TestStorageDriver.create())
                 .setPayloadSizeThreshold(0)
-                .build());
+                .build(),
+            "default");
     PollWorkflowTaskQueueResponse fullTask = HistoryUtils.generateWorkflowTaskWithInitialHistory();
     HistoryEvent startedEvent = fullTask.getHistory().getEvents(0);
     Payload input = Payload.newBuilder().setData(ByteString.copyFromUtf8("input")).build();
@@ -426,7 +508,7 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             null);
 
     taskHandler.handleWorkflowTask(
-        fullTask.toBuilder().setHistory(History.getDefaultInstance()).build());
+        fullTask.toBuilder().setHistory(History.getDefaultInstance()).build(), null);
 
     ArgumentCaptor<HistoryEvent> event = ArgumentCaptor.forClass(HistoryEvent.class);
     verify(workflow).start(event.capture(), any());
@@ -447,6 +529,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             null,
             false,
             null,
+            null,
+            Collections.emptyList(),
             null);
     laMeteringHelper.addNewLocalActivity(executeLA);
     laMeteringHelper.addNewLocalActivity(
@@ -457,6 +541,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
             null,
             false,
             null,
+            null,
+            Collections.emptyList(),
             null));
     for (int i = 0; i < 5; i++) {
       executeLA.getOnNewAttemptCallback().apply();
@@ -472,6 +558,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     assertEquals(5, laMeteringHelper.getNonfirstAttempts());
   }
 
+  @CloudTestExclusionNote("This cache test depends on local test-server execution behavior.")
+  @Category(RequiresLocalServer.class)
   @Test
   public void ifStickyExecutionAttributesAreSetThenWorkflowsAreCached() throws Throwable {
     assumeFalse("skipping for docker tests", SDKTestWorkflowRule.useExternalService);
@@ -493,7 +581,7 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     PollWorkflowTaskQueueResponse workflowTask =
         HistoryUtils.generateWorkflowTaskWithInitialHistory();
 
-    WorkflowTaskHandler.Result result = taskHandler.handleWorkflowTask(workflowTask);
+    WorkflowTaskHandler.Result result = taskHandler.handleWorkflowTask(workflowTask, null);
 
     assertTrue(result.isCompletionCommand());
     assertEquals(0, cache.size()); // do not cache if completion command
@@ -503,6 +591,8 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     assertEquals(Durations.fromSeconds(5), attributes.getScheduleToStartTimeout());
   }
 
+  @CloudTestExclusionNote("This replay test depends on local test-server execution behavior.")
+  @Category(RequiresLocalServer.class)
   @Test
   public void setsSdkNameAndVersionIfNotSetInHistory() throws Throwable {
     assumeFalse("skipping for docker tests", SDKTestWorkflowRule.useExternalService);
@@ -523,7 +613,7 @@ public class ReplayWorkflowRunTaskHandlerTaskHandlerTests {
     PollWorkflowTaskQueueResponse workflowTask =
         HistoryUtils.generateWorkflowTaskWithInitialHistory();
 
-    WorkflowTaskHandler.Result result = taskHandler.handleWorkflowTask(workflowTask);
+    WorkflowTaskHandler.Result result = taskHandler.handleWorkflowTask(workflowTask, null);
 
     assertTrue(result.isCompletionCommand());
     assertEquals(Version.SDK_NAME, result.getTaskCompleted().getSdkMetadata().getSdkName());

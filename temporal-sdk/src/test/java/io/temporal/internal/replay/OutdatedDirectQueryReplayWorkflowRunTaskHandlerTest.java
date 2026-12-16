@@ -34,6 +34,7 @@ import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
+import java.util.Collections;
 import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.Mockito;
@@ -84,7 +85,8 @@ public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
             SingleWorkerOptions.newBuilder().build(),
             new NoopScope(),
             mock(LocalActivityDispatcher.class),
-            GetSystemInfoResponse.Capabilities.newBuilder().build());
+            GetSystemInfoResponse.Capabilities.newBuilder().build(),
+            new WorkflowRunStorage("UnitTest", wft, SingleWorkerOptions.newBuilder().build()));
 
     stateMachines = handler.getWorkflowStateMachines();
     QueryResult queryResult =
@@ -114,6 +116,7 @@ public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
                               .getTimerId())
                       .build(),
                   null,
+                  Collections.emptyList(),
                   historyEvent -> {});
               return false;
             })
@@ -140,6 +143,8 @@ public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
                       null,
                       false,
                       null,
+                      null,
+                      Collections.emptyList(),
                       null),
                   (r, e) -> {});
               return false;

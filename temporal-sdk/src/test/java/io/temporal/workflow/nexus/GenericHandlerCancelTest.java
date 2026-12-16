@@ -9,17 +9,23 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.internal.Signal;
+import io.temporal.nexus.Nexus;
+import io.temporal.nexus.NexusOperationInfo;
 import io.temporal.nexus.TemporalNexusClient;
 import io.temporal.nexus.TemporalOperation;
 import io.temporal.nexus.TemporalOperationResult;
-import io.temporal.nexus.TemporalOperationStartContext;
+import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.*;
 import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 
+@CloudTestExclusionNote("Cloud CI does not provision the Nexus endpoint required by this test.")
+@Category(RequiresCloudProvisioning.class)
 public class GenericHandlerCancelTest extends BaseNexusTest {
 
   private static final Signal opStarted = new Signal();
@@ -123,14 +129,14 @@ public class GenericHandlerCancelTest extends BaseNexusTest {
   @ServiceImpl(service = TestNexusCancelService.class)
   public class TestNexusServiceImpl {
     @TemporalOperation
-    public TemporalOperationResult<Void> operation(
-        TemporalOperationStartContext context, TemporalNexusClient client, String input) {
+    public TemporalOperationResult<Void> operation(TemporalNexusClient client, String input) {
+      NexusOperationInfo info = Nexus.getOperationContext().getInfo();
       return client.startWorkflow(
           WaitForCancelWorkflowInterface.class,
           WaitForCancelWorkflowInterface::execute,
           input,
           WorkflowOptions.newBuilder()
-              .setWorkflowId("generic-cancel-test-" + context.getService())
+              .setWorkflowId("generic-cancel-test-" + info.getService())
               .build());
     }
   }

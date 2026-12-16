@@ -5,12 +5,12 @@ import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY
 import com.google.protobuf.DoubleValue;
 import com.uber.m3.tally.Scope;
 import io.temporal.api.common.v1.WorkerVersionCapabilities;
+import io.temporal.api.taskqueue.v1.PollerPoolInfo;
 import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.taskqueue.v1.TaskQueueMetadata;
 import io.temporal.api.workflowservice.v1.GetSystemInfoResponse;
 import io.temporal.api.workflowservice.v1.PollActivityTaskQueueRequest;
 import io.temporal.api.workflowservice.v1.PollActivityTaskQueueResponse;
-import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.MetricsType;
@@ -44,6 +44,7 @@ final class ActivityPollTask implements MultiThreadedPoller.PollTask<ActivityTas
       @Nonnull Scope metricsScope,
       @Nonnull Supplier<GetSystemInfoResponse.Capabilities> serverCapabilities,
       @Nonnull PollerTracker pollerTracker,
+      int targetPollers,
       String workerControlTaskQueue) {
     this.service = Objects.requireNonNull(service);
     this.slotSupplier = slotSupplier;
@@ -76,6 +77,11 @@ final class ActivityPollTask implements MultiThreadedPoller.PollTask<ActivityTas
               .setBuildId(versioningOptions.getBuildId())
               .setUseVersioning(versioningOptions.isUsingVersioning())
               .build());
+    }
+
+    if (targetPollers > 0) {
+      pollRequest.setPollerPoolInfo(PollerPoolInfo.newBuilder().setTargetPollers(targetPollers));
+      pollerTracker.setPollerTargetSupplier(() -> targetPollers);
     }
 
     this.pollRequest = pollRequest.build();
@@ -120,11 +126,6 @@ final class ActivityPollTask implements MultiThreadedPoller.PollTask<ActivityTas
         metricsScope.counter(MetricsType.ACTIVITY_POLL_NO_TASK_COUNTER).inc(1);
         return null;
       }
-      metricsScope
-          .timer(MetricsType.ACTIVITY_SCHEDULE_TO_START_LATENCY)
-          .record(
-              ProtobufTimeUtils.toM3Duration(
-                  response.getStartedTime(), response.getCurrentAttemptScheduledTime()));
       isSuccessful = true;
       pollerTracker.pollSucceeded();
       return new ActivityTask(

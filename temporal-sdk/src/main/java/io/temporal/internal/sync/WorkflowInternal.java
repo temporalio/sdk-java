@@ -121,6 +121,11 @@ public final class WorkflowInternal {
     return result;
   }
 
+  public static EventGroup newEventGroup(String id, EventGroupOptions options) {
+    String label = options == null ? null : options.getLabel();
+    return new EventGroupImpl(id, label);
+  }
+
   /**
    * Register query or queries implementation object. There is no need to register top level
    * workflow implementation object as it is done implicitly. Only methods annotated with @{@link
@@ -511,13 +516,30 @@ public final class WorkflowInternal {
         getWorkflowOutboundInterceptor()
             .executeActivity(
                 new WorkflowOutboundCallsInterceptor.ActivityInput<>(
-                    name, resultClass, resultType, args, options, Header.empty()))
+                    name, null, resultClass, resultType, args, options, Header.empty()))
             .getResult();
     if (AsyncInternal.isAsync()) {
       AsyncInternal.setAsyncResult(result);
       return null; // ignored
     }
     return result.get();
+  }
+
+  public static <R> Promise<R> executeActivityAsync(
+      ActivityInvocationOptions options, Functions.Proc invocation) {
+    assertNotReadOnly("schedule activity");
+    return ActivityInvocationInternal.invokeAsync(options, invocation);
+  }
+
+  public static <R> R executeActivity(
+      ActivityInvocationOptions options, Functions.Func<R> invocation) {
+    assertNotReadOnly("schedule activity");
+    return ActivityInvocationInternal.invoke(options, invocation);
+  }
+
+  public static void executeActivity(ActivityInvocationOptions options, Functions.Proc invocation) {
+    assertNotReadOnly("schedule activity");
+    ActivityInvocationInternal.invoke(options, invocation);
   }
 
   public static void await(String reason, Supplier<Boolean> unblockCondition)
@@ -542,6 +564,25 @@ public final class WorkflowInternal {
     return getWorkflowOutboundInterceptor()
         .await(
             timeout,
+            reason,
+            () -> {
+              getRootWorkflowContext().setReadOnly(true);
+              try {
+                return unblockCondition.get();
+              } finally {
+                getRootWorkflowContext().setReadOnly(false);
+              }
+            });
+  }
+
+  public static boolean await(
+      Duration timeout, TimerOptions options, String reason, Supplier<Boolean> unblockCondition)
+      throws DestroyWorkflowThreadError {
+    assertNotReadOnly(reason);
+    return getWorkflowOutboundInterceptor()
+        .await(
+            timeout,
+            options,
             reason,
             () -> {
               getRootWorkflowContext().setReadOnly(true);
@@ -586,6 +627,13 @@ public final class WorkflowInternal {
   public static int getVersion(String changeId, int minSupported, int maxSupported) {
     assertNotReadOnly("get version");
     return getWorkflowOutboundInterceptor().getVersion(changeId, minSupported, maxSupported);
+  }
+
+  public static int getVersion(
+      String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
+    assertNotReadOnly("get version");
+    return getWorkflowOutboundInterceptor()
+        .getVersion(changeId, minSupported, maxSupported, options);
   }
 
   public static <V> Promise<Void> promiseAllOf(Iterable<Promise<V>> promises) {
@@ -684,13 +732,20 @@ public final class WorkflowInternal {
   public static Promise<Void> cancelWorkflow(WorkflowExecution execution, @Nullable String reason) {
     assertNotReadOnly("cancel workflow");
     return getWorkflowOutboundInterceptor()
-        .cancelWorkflow(new WorkflowOutboundCallsInterceptor.CancelWorkflowInput(execution, reason))
+        .cancelWorkflow(
+            new WorkflowOutboundCallsInterceptor.CancelWorkflowInput(
+                execution, CancelExternalWorkflowOptions.newBuilder().setReason(reason).build()))
         .getResult();
   }
 
   public static void sleep(Duration duration) {
     assertNotReadOnly("sleep");
     getWorkflowOutboundInterceptor().sleep(duration);
+  }
+
+  public static void sleep(Duration duration, TimerOptions options) {
+    assertNotReadOnly("sleep");
+    getWorkflowOutboundInterceptor().sleep(duration, options);
   }
 
   public static boolean isWorkflowThread() {
@@ -814,9 +869,20 @@ public final class WorkflowInternal {
     getWorkflowOutboundInterceptor().upsertTypedSearchAttributes(searchAttributeUpdates);
   }
 
+  public static void upsertTypedSearchAttributes(
+      UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
+    assertNotReadOnly("upsert search attribute");
+    getWorkflowOutboundInterceptor().upsertTypedSearchAttributes(options, searchAttributeUpdates);
+  }
+
   public static void upsertMemo(Map<String, Object> memo) {
     assertNotReadOnly("upsert memo");
     getWorkflowOutboundInterceptor().upsertMemo(memo);
+  }
+
+  public static void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
+    assertNotReadOnly("upsert memo");
+    getWorkflowOutboundInterceptor().upsertMemo(memo, options);
   }
 
   public static DataConverter getDataConverter() {

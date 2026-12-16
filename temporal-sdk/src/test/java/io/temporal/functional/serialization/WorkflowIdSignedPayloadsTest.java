@@ -11,6 +11,7 @@ import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.client.*;
+import io.temporal.common.context.ContextPropagator;
 import io.temporal.common.converter.*;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.payload.codec.PayloadCodec;
@@ -18,6 +19,8 @@ import io.temporal.payload.codec.PayloadCodecException;
 import io.temporal.payload.context.ActivitySerializationContext;
 import io.temporal.payload.context.HasWorkflowSerializationContext;
 import io.temporal.payload.context.SerializationContext;
+import io.temporal.testing.CloudTestExclusion.RequiresLocalServer;
+import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.*;
@@ -32,6 +35,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.experimental.categories.Category;
 import org.junit.rules.TestName;
 
 /**
@@ -64,7 +68,10 @@ public class WorkflowIdSignedPayloadsTest {
               DynamicWorkflowImpl.class,
               WorkflowWithQuery.class)
           .setWorkflowClientOptions(
-              WorkflowClientOptions.newBuilder().setDataConverter(codecDataConverter).build())
+              WorkflowClientOptions.newBuilder()
+                  .setDataConverter(codecDataConverter)
+                  .setContextPropagators(Collections.singletonList(new HeaderContext()))
+                  .build())
           .setActivityImplementations(
               heartbeatingActivity, manualCompletionActivity, new DynamicActivityImpl())
           .build();
@@ -76,9 +83,21 @@ public class WorkflowIdSignedPayloadsTest {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
     assertEquals("result", workflowStub.execute("input"));
+    assertEquals(
+        "signed",
+        testWorkflowRule
+            .getHistoryEvents(
+                WorkflowStub.fromTyped(workflowStub).getExecution().getWorkflowId(),
+                EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
+            .get(0)
+            .getWorkflowExecutionStartedEventAttributes()
+            .getHeader()
+            .getFieldsOrThrow("header-context")
+            .getMetadataOrThrow(EncodingKeys.METADATA_ENCODING_KEY)
+            .toStringUtf8());
   }
 
-  @Test
+  @Test(timeout = 30_000)
   public void testSimpleWorkflowWithMemo() throws InterruptedException {
     assumeTrue(
         "skipping as test server does not support list", SDKTestWorkflowRule.useExternalService);
@@ -108,6 +127,8 @@ public class WorkflowIdSignedPayloadsTest {
     assertEquals(MEMO_VALUE, executions.get(0).getMemo(MEMO_KEY, String.class));
   }
 
+  @CloudTestExclusionNote("This cron test depends on local test-server time skipping.")
+  @Category(RequiresLocalServer.class)
   @Test
   public void testSimpleCronWorkflow() {
     assumeFalse("skipping as test will timeout", SDKTestWorkflowRule.useExternalService);
@@ -299,6 +320,45 @@ public class WorkflowIdSignedPayloadsTest {
     @Override
     public Object execute(EncodedValues args) {
       return "Hello " + args.get(0, String.class);
+    }
+  }
+
+  private static class HeaderContext implements ContextPropagator {
+    private static final Payload VALUE =
+        DefaultDataConverter.STANDARD_INSTANCE.toPayload("context").get();
+
+    @Override
+    public boolean encodeHeaders() {
+      return true;
+    }
+
+    @Override
+    public String getName() {
+      return "header-context";
+    }
+
+    @Override
+    public Map<String, Payload> serializeContext(Object context) {
+      return Collections.singletonMap("header-context", VALUE);
+    }
+
+    @Override
+    public Object deserializeContext(Map<String, Payload> header) {
+      // Cron runs started by the server need not carry the original headers.
+      if (header.containsKey("header-context")) {
+        assertEquals(VALUE, header.get("header-context"));
+      }
+      return "context";
+    }
+
+    @Override
+    public Object getCurrentContext() {
+      return "context";
+    }
+
+    @Override
+    public void setCurrentContext(Object context) {
+      assertEquals("context", context);
     }
   }
 

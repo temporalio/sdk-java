@@ -23,6 +23,8 @@ public enum SdkFlag {
   /*
    * Changes behavior of Workflow.await(duration, condition) to cancel the timer if the
    * condition is resolved before the timeout.
+   *
+   * Enabled: 1.40.0
    */
   CANCEL_AWAIT_TIMER_ON_CONDITION(4),
   /*
@@ -31,11 +33,39 @@ public enum SdkFlag {
    *
    * Introduced: 1.36.0
    *
-   * Enabled: (pending)
+   * Enabled: 1.40.0
    *
    * Bug: https://github.com/temporalio/sdk-java/issues/2796
    */
   VERSION_WAIT_FOR_MARKER(5),
+  /*
+   * Schedules detected Async stub calls on workflow threads, like Async lambdas. This preserves
+   * command ordering when equivalent Async calls take different execution paths, such as a stub
+   * method reference versus a lambda that invokes the same stub method.
+   *
+   * Introduced: 1.41.0
+   *
+   * Enabled: (pending)
+   *
+   * Bug: https://github.com/temporalio/sdk-java/issues/2989
+   */
+  SCHEDULE_ASYNC_STUB_OPERATIONS(6),
+  /*
+   * Resolves skipped mutable-side-effect invocations after all command events in their replayed
+   * workflow task have been applied. An invocation still waiting for a marker at that point
+   * cancels its replay placeholder and returns the cached value. This lets its callback run at
+   * that task's workflow time, before the next task advances time or delivers signals.
+   *
+   * Eligibility is determined when each invocation is created. Enabling the flag on a later
+   * task must not retime earlier invocations whose placeholders are still pending.
+   *
+   * Introduced: 1.41.0
+   *
+   * Enabled: (pending)
+   *
+   * Bug: https://github.com/temporalio/sdk-java/issues/3163
+   */
+  MUTABLE_SIDE_EFFECT_REPLAY_RECOVERY(7),
   UNKNOWN(Integer.MAX_VALUE);
 
   private final int value;

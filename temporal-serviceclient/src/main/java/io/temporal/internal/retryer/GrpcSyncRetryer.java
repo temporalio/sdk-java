@@ -21,6 +21,8 @@ class GrpcSyncRetryer {
       throws T {
     options.validate();
     RpcRetryOptions rpcOptions = options.getOptions();
+    String taskQueue = options.getTaskQueue();
+    String logContext = taskQueue == null ? "" : " TaskQueue=" + taskQueue;
     @Nullable Deadline deadline = options.getDeadline();
     @Nullable
     Deadline retriesExpirationDeadline =
@@ -44,7 +46,7 @@ class GrpcSyncRetryer {
           Thread.sleep(throttleMs);
         }
         if (lastMeaningfulException != null) {
-          log.debug("Retrying after failure", lastMeaningfulException);
+          log.debug("Retrying after failure{}", logContext, lastMeaningfulException);
         }
         R result = r.apply();
         throttler.success();
@@ -56,7 +58,7 @@ class GrpcSyncRetryer {
         RuntimeException finalException =
             GrpcRetryerUtils.createFinalExceptionIfNotRetryable(e, rpcOptions, serverCapabilities);
         if (finalException != null) {
-          log.debug("Final exception, throwing", finalException);
+          log.debug("Final exception, throwing{}", logContext, finalException);
           throw finalException;
         }
         lastMeaningfulException =
@@ -68,7 +70,7 @@ class GrpcSyncRetryer {
     } while (!GrpcRetryerUtils.ranOutOfRetries(
         rpcOptions, attempt, retriesExpirationDeadline, Context.current().getDeadline()));
 
-    log.debug("Out of retries, throwing", lastMeaningfulException);
+    log.debug("Out of retries, throwing{}", logContext, lastMeaningfulException);
     rethrow(lastMeaningfulException);
     throw new IllegalStateException("unreachable");
   }

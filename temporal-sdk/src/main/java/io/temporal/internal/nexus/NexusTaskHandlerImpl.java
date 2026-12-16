@@ -26,6 +26,7 @@ import io.temporal.internal.common.NexusUtil;
 import io.temporal.internal.worker.NexusTask;
 import io.temporal.internal.worker.NexusTaskHandler;
 import io.temporal.internal.worker.ShutdownManager;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.serviceclient.CheckedExceptionWrapper;
 import io.temporal.worker.TypeAlreadyRegisteredException;
 import java.net.URISyntaxException;
@@ -36,6 +37,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -117,19 +119,27 @@ public class NexusTaskHandlerImpl implements NexusTaskHandler {
         }
       }
 
-      CurrentNexusOperationContext.set(
+      InternalNexusOperationContext nexusContext =
           new InternalNexusOperationContext(
-              namespace, taskQueue, request.getEndpoint(), metricsScope, client));
+              namespace, taskQueue, request.getEndpoint(), metricsScope, client);
+      // Scopes the converter used for the operation's input, result and failures. The worker
+      // retrieves the request's references with the same context before the handler runs.
+      nexusContext.setSerializationContext(NexusSerializationContexts.forRequest(request));
+      CurrentNexusOperationContext.set(nexusContext);
 
       switch (request.getVariantCase()) {
         case START_OPERATION:
           StartOperationResponse startResponse =
               handleStartOperation(ctx, request.getStartOperation());
-          return new Result(Response.newBuilder().setStartOperation(startResponse).build());
+          return new Result(
+              Response.newBuilder().setStartOperation(startResponse).build(),
+              currentSerializationContext());
         case CANCEL_OPERATION:
           CancelOperationResponse cancelResponse =
               handleCancelledOperation(ctx, request.getCancelOperation());
-          return new Result(Response.newBuilder().setCancelOperation(cancelResponse).build());
+          return new Result(
+              Response.newBuilder().setCancelOperation(cancelResponse).build(),
+              currentSerializationContext());
         default:
           throw new HandlerException(
               HandlerException.ErrorType.NOT_IMPLEMENTED,
@@ -137,10 +147,13 @@ public class NexusTaskHandlerImpl implements NexusTaskHandler {
               (Throwable) null);
       }
     } catch (HandlerException e) {
-      return new Result(e);
+      // The context is still in scope here but not when the reply is encoded, so carry it out on
+      // the result.
+      return new Result(e, currentSerializationContext());
     } catch (Throwable e) {
       return new Result(
-          new HandlerException(HandlerException.ErrorType.INTERNAL, "internal handler error", e));
+          new HandlerException(HandlerException.ErrorType.INTERNAL, "internal handler error", e),
+          currentSerializationContext());
     } finally {
       // If the task timed out, we should not send a response back to the server
       if (timedOut.get()) {
@@ -152,6 +165,26 @@ public class NexusTaskHandlerImpl implements NexusTaskHandler {
       }
       CurrentNexusOperationContext.unset();
     }
+  }
+
+  /**
+   * The data converter scoped to the operation this task is for, or the uncontextualized converter
+   * when there is no Nexus task in scope.
+   */
+  private DataConverter dataConverterForCurrentOperation() {
+    NexusSerializationContext context = currentSerializationContext();
+    return context != null ? dataConverter.withContext(context) : dataConverter;
+  }
+
+  /**
+   * Serialization context of the operation currently being handled, or null if there is no Nexus
+   * task in scope or the request variant did not name a service and operation.
+   */
+  private static @Nullable NexusSerializationContext currentSerializationContext() {
+    if (!CurrentNexusOperationContext.isNexusContext()) {
+      return null;
+    }
+    return CurrentNexusOperationContext.get().getSerializationContext();
   }
 
   private void cancelOperation(OperationContext context, OperationCancelDetails details) {
@@ -313,6 +346,9 @@ public class NexusTaskHandlerImpl implements NexusTaskHandler {
               }
             });
     CurrentNexusOperationContext.get().setRequestLinks(inboundCommonLinks);
+    // Ambient for the whole operation-handler invocation, independent of NexusOperationMetadata.
+    // see InternalNexusOperationContext.requestId.
+    CurrentNexusOperationContext.get().setRequestId(task.getRequestId());
 
     HandlerInputContent.Builder input =
         HandlerInputContent.newBuilder().setDataStream(task.getPayload().toByteString().newInput());
@@ -379,7 +415,8 @@ public class NexusTaskHandlerImpl implements NexusTaskHandler {
             HandlerException.ErrorType.INTERNAL,
             new RuntimeException("Unknown operation state: " + e.getState()));
       }
-      startResponseBuilder.setFailure(dataConverter.exceptionToFailure(temporalFailure));
+      startResponseBuilder.setFailure(
+          dataConverterForCurrentOperation().exceptionToFailure(temporalFailure));
     }
     return startResponseBuilder.build();
   }

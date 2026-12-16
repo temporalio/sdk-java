@@ -5,6 +5,7 @@ import io.temporal.api.enums.v1.VersioningBehavior;
 import io.temporal.common.VersioningOverride;
 import io.temporal.common.WorkerDeploymentVersion;
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 public class ProtoConverters {
   public static Priority toProto(io.temporal.common.Priority priority) {
@@ -39,6 +40,33 @@ public class ProtoConverters {
         .build();
   }
 
+  @Nonnull
+  public static WorkerDeploymentVersion fromProto(
+      @Nonnull io.temporal.api.deployment.v1.WorkerDeploymentVersion v) {
+    return new WorkerDeploymentVersion(v.getDeploymentName(), v.getBuildId());
+  }
+
+  @Nullable
+  @SuppressWarnings("deprecation")
+  public static VersioningOverride fromProto(
+      @Nonnull io.temporal.api.workflow.v1.VersioningOverride v) {
+    if (v.hasPinned()) {
+      return new VersioningOverride.PinnedVersioningOverride(fromProto(v.getPinned().getVersion()));
+    } else if (v.hasOneTime()) {
+      return new VersioningOverride.OneTimeVersioningOverride(
+          fromProto(v.getOneTime().getTargetDeploymentVersion()));
+    } else if (v.hasAutoUpgrade() && v.getAutoUpgrade()) {
+      return new VersioningOverride.AutoUpgradeVersioningOverride();
+    } else if (v.getBehavior() == VersioningBehavior.VERSIONING_BEHAVIOR_PINNED
+        && !v.getPinnedVersion().isEmpty()) {
+      return new VersioningOverride.PinnedVersioningOverride(
+          WorkerDeploymentVersion.fromCanonicalString(v.getPinnedVersion()));
+    } else if (v.getBehavior() == VersioningBehavior.VERSIONING_BEHAVIOR_AUTO_UPGRADE) {
+      return new VersioningOverride.AutoUpgradeVersioningOverride();
+    }
+    return null;
+  }
+
   @SuppressWarnings("deprecation")
   public static io.temporal.api.workflow.v1.VersioningOverride toProto(VersioningOverride v) {
     if (v instanceof VersioningOverride.PinnedVersioningOverride) {
@@ -56,6 +84,14 @@ public class ProtoConverters {
           .setBehavior(VersioningBehavior.VERSIONING_BEHAVIOR_PINNED)
           .setPinnedVersion(pv.getVersion().toCanonicalString())
           .setPinned(pinnedBuilder.build())
+          .build();
+    } else if (v instanceof VersioningOverride.OneTimeVersioningOverride) {
+      VersioningOverride.OneTimeVersioningOverride oneTime =
+          (VersioningOverride.OneTimeVersioningOverride) v;
+      return io.temporal.api.workflow.v1.VersioningOverride.newBuilder()
+          .setOneTime(
+              io.temporal.api.workflow.v1.VersioningOverride.OneTimeOverride.newBuilder()
+                  .setTargetDeploymentVersion(toProto(oneTime.getTargetVersion())))
           .build();
     } else {
       return io.temporal.api.workflow.v1.VersioningOverride.newBuilder()

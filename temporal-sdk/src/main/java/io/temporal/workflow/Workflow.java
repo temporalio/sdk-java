@@ -53,7 +53,7 @@ import org.slf4j.Logger;
  *
  * @see io.temporal.workflow
  */
-public final class Workflow {
+public final class Workflow extends WorkflowOperations {
   public static final int DEFAULT_VERSION = WorkflowInternal.DEFAULT_VERSION;
 
   /**
@@ -98,6 +98,298 @@ public final class Workflow {
    */
   public static ActivityStub newUntypedActivityStub(ActivityOptions options) {
     return WorkflowInternal.newUntypedActivityStub(options);
+  }
+
+  /** Executes an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <R> R executeActivity(
+      Functions.Func<R> activity, ActivityInvocationOptions options) {
+    return WorkflowInternal.executeActivity(options, activity::apply);
+  }
+
+  /** Executes an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, R> R executeActivity(
+      Functions.Func1<A1, R> activity, ActivityInvocationOptions options, A1 arg1) {
+    return WorkflowInternal.executeActivity(options, () -> activity.apply(arg1));
+  }
+
+  /** Executes an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, R> R executeActivity(
+      Functions.Func2<A1, A2, R> activity, ActivityInvocationOptions options, A1 arg1, A2 arg2) {
+    return WorkflowInternal.executeActivity(options, () -> activity.apply(arg1, arg2));
+  }
+
+  /** Executes an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, R> R executeActivity(
+      Functions.Func3<A1, A2, A3, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3) {
+    return WorkflowInternal.executeActivity(options, () -> activity.apply(arg1, arg2, arg3));
+  }
+
+  /** Executes an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, R> R executeActivity(
+      Functions.Func4<A1, A2, A3, A4, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4) {
+    return WorkflowInternal.executeActivity(options, () -> activity.apply(arg1, arg2, arg3, arg4));
+  }
+
+  /** Executes an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5, R> R executeActivity(
+      Functions.Func5<A1, A2, A3, A4, A5, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5) {
+    return WorkflowInternal.executeActivity(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5));
+  }
+
+  /** Executes an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5, A6, R> R executeActivity(
+      Functions.Func6<A1, A2, A3, A4, A5, A6, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5,
+      A6 arg6) {
+    return WorkflowInternal.executeActivity(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5, arg6));
+  }
+
+  /** Executes a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static void executeActivity(Functions.Proc activity, ActivityInvocationOptions options) {
+    WorkflowInternal.executeActivity(options, activity);
+  }
+
+  /** Executes a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1> void executeActivity(
+      Functions.Proc1<A1> activity, ActivityInvocationOptions options, A1 arg1) {
+    WorkflowInternal.executeActivity(options, () -> activity.apply(arg1));
+  }
+
+  /** Executes a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2> void executeActivity(
+      Functions.Proc2<A1, A2> activity, ActivityInvocationOptions options, A1 arg1, A2 arg2) {
+    WorkflowInternal.executeActivity(options, () -> activity.apply(arg1, arg2));
+  }
+
+  /** Executes a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3> void executeActivity(
+      Functions.Proc3<A1, A2, A3> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3) {
+    WorkflowInternal.executeActivity(options, () -> activity.apply(arg1, arg2, arg3));
+  }
+
+  /** Executes a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4> void executeActivity(
+      Functions.Proc4<A1, A2, A3, A4> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4) {
+    WorkflowInternal.executeActivity(options, () -> activity.apply(arg1, arg2, arg3, arg4));
+  }
+
+  /** Executes a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5> void executeActivity(
+      Functions.Proc5<A1, A2, A3, A4, A5> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5) {
+    WorkflowInternal.executeActivity(options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5));
+  }
+
+  /** Executes a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5, A6> void executeActivity(
+      Functions.Proc6<A1, A2, A3, A4, A5, A6> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5,
+      A6 arg6) {
+    WorkflowInternal.executeActivity(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5, arg6));
+  }
+
+  /** Starts an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <R> Promise<R> executeActivityAsync(
+      Functions.Func<R> activity, ActivityInvocationOptions options) {
+    return WorkflowInternal.executeActivityAsync(options, activity::apply);
+  }
+
+  /** Starts an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, R> Promise<R> executeActivityAsync(
+      Functions.Func1<A1, R> activity, ActivityInvocationOptions options, A1 arg1) {
+    return WorkflowInternal.executeActivityAsync(options, () -> activity.apply(arg1));
+  }
+
+  /** Starts an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, R> Promise<R> executeActivityAsync(
+      Functions.Func2<A1, A2, R> activity, ActivityInvocationOptions options, A1 arg1, A2 arg2) {
+    return WorkflowInternal.executeActivityAsync(options, () -> activity.apply(arg1, arg2));
+  }
+
+  /** Starts an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, R> Promise<R> executeActivityAsync(
+      Functions.Func3<A1, A2, A3, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3) {
+    return WorkflowInternal.executeActivityAsync(options, () -> activity.apply(arg1, arg2, arg3));
+  }
+
+  /** Starts an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, R> Promise<R> executeActivityAsync(
+      Functions.Func4<A1, A2, A3, A4, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4) {
+    return WorkflowInternal.executeActivityAsync(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4));
+  }
+
+  /** Starts an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5, R> Promise<R> executeActivityAsync(
+      Functions.Func5<A1, A2, A3, A4, A5, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5) {
+    return WorkflowInternal.executeActivityAsync(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5));
+  }
+
+  /** Starts an Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5, A6, R> Promise<R> executeActivityAsync(
+      Functions.Func6<A1, A2, A3, A4, A5, A6, R> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5,
+      A6 arg6) {
+    return WorkflowInternal.executeActivityAsync(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5, arg6));
+  }
+
+  /** Starts a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static Promise<Void> executeActivityAsync(
+      Functions.Proc activity, ActivityInvocationOptions options) {
+    return WorkflowInternal.executeActivityAsync(options, activity);
+  }
+
+  /** Starts a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1> Promise<Void> executeActivityAsync(
+      Functions.Proc1<A1> activity, ActivityInvocationOptions options, A1 arg1) {
+    return WorkflowInternal.executeActivityAsync(options, () -> activity.apply(arg1));
+  }
+
+  /** Starts a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2> Promise<Void> executeActivityAsync(
+      Functions.Proc2<A1, A2> activity, ActivityInvocationOptions options, A1 arg1, A2 arg2) {
+    return WorkflowInternal.executeActivityAsync(options, () -> activity.apply(arg1, arg2));
+  }
+
+  /** Starts a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3> Promise<Void> executeActivityAsync(
+      Functions.Proc3<A1, A2, A3> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3) {
+    return WorkflowInternal.executeActivityAsync(options, () -> activity.apply(arg1, arg2, arg3));
+  }
+
+  /** Starts a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4> Promise<Void> executeActivityAsync(
+      Functions.Proc4<A1, A2, A3, A4> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4) {
+    return WorkflowInternal.executeActivityAsync(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4));
+  }
+
+  /** Starts a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5> Promise<Void> executeActivityAsync(
+      Functions.Proc5<A1, A2, A3, A4, A5> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5) {
+    return WorkflowInternal.executeActivityAsync(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5));
+  }
+
+  /** Starts a void Activity with options that apply only to this invocation. */
+  @Experimental
+  public static <A1, A2, A3, A4, A5, A6> Promise<Void> executeActivityAsync(
+      Functions.Proc6<A1, A2, A3, A4, A5, A6> activity,
+      ActivityInvocationOptions options,
+      A1 arg1,
+      A2 arg2,
+      A3 arg3,
+      A4 arg4,
+      A5 arg5,
+      A6 arg6) {
+    return WorkflowInternal.executeActivityAsync(
+        options, () -> activity.apply(arg1, arg2, arg3, arg4, arg5, arg6));
   }
 
   /**
@@ -539,6 +831,34 @@ public final class Workflow {
   }
 
   /**
+   * Creates an {@link EventGroup}, which can be used to associate related workflow commands so that
+   * their resulting history events can be presented together in UI/CLI.
+   *
+   * @param id ID of the group. Must not be empty. Commands associated with groups that have the
+   *     same ID are presented together, even if they were associated with distinct {@link
+   *     EventGroup} instances.
+   * @see EventGroup
+   */
+  @Experimental
+  public static EventGroup newEventGroup(String id) {
+    return WorkflowInternal.newEventGroup(id, null);
+  }
+
+  /**
+   * Creates an {@link EventGroup} with options, such as a display label.
+   *
+   * @param id ID of the group. Must not be empty. Commands associated with groups that have the
+   *     same ID are presented together, even if they were associated with distinct {@link
+   *     EventGroup} instances, or have different labels.
+   * @param options options of the group.
+   * @see #newEventGroup(String)
+   */
+  @Experimental
+  public static EventGroup newEventGroup(String id, EventGroupOptions options) {
+    return WorkflowInternal.newEventGroup(id, options);
+  }
+
+  /**
    * Creates a {@link WorkflowLock} implementation that can be used from workflow code.
    *
    * <p>Note: The lock returned is not reentrant. If a workflow thread tries to acquire a lock that
@@ -594,6 +914,28 @@ public final class Workflow {
   }
 
   /**
+   * Must be called instead of {@link Thread#sleep(long)} to guarantee determinism.
+   *
+   * @param duration time to sleep.
+   * @param options options for the underlying timer, such as its summary.
+   * @see #newTimer(Duration, TimerOptions)
+   */
+  public static void sleep(Duration duration, TimerOptions options) {
+    WorkflowInternal.sleep(duration, options);
+  }
+
+  /**
+   * Must be called instead of {@link Thread#sleep(long)} to guarantee determinism.
+   *
+   * @param millis time to sleep, in milliseconds.
+   * @param options options for the underlying timer, such as its summary.
+   * @see #newTimer(Duration, TimerOptions)
+   */
+  public static void sleep(long millis, TimerOptions options) {
+    WorkflowInternal.sleep(Duration.ofMillis(millis), options);
+  }
+
+  /**
    * Block current thread until unblockCondition is evaluated to true.
    *
    * @param unblockCondition condition that should return true to indicate that thread should
@@ -627,6 +969,31 @@ public final class Workflow {
   public static boolean await(Duration timeout, Supplier<Boolean> unblockCondition) {
     return WorkflowInternal.await(
         timeout,
+        "await",
+        () -> {
+          CancellationScope.throwCanceled();
+          return unblockCondition.get();
+        });
+  }
+
+  /**
+   * Block current workflow thread until unblockCondition is evaluated to true or timeout passes.
+   *
+   * @param timeout time to unblock even if unblockCondition is not satisfied.
+   * @param options options for the timer that implements the timeout, such as its summary.
+   * @param unblockCondition condition that should return true to indicate that thread should
+   *     unblock. The condition is called on every state transition, so it should not contain any
+   *     code that mutates any workflow state. It should also not contain any time based conditions.
+   *     Use timeout parameter for those.
+   * @return false if timed out.
+   * @throws CanceledFailure if thread (or current {@link CancellationScope} was canceled).
+   * @see #newTimer(Duration, TimerOptions)
+   */
+  public static boolean await(
+      Duration timeout, TimerOptions options, Supplier<Boolean> unblockCondition) {
+    return WorkflowInternal.await(
+        timeout,
+        options,
         "await",
         () -> {
           CancellationScope.throwCanceled();
@@ -701,6 +1068,10 @@ public final class Workflow {
    *
    * <p>Must be used instead of {@link UUID#randomUUID()} which relies on a random generator, thus
    * leads to non-deterministic code which is prohibited inside a workflow.
+   *
+   * <p>During replay, the same sequence of calls produces the same UUIDs. After a workflow reset,
+   * calls before the reset point reproduce the original UUIDs, while calls after it use the new run
+   * ID and generate different UUIDs.
    */
   public static UUID randomUUID() {
     return WorkflowInternal.randomUUID();
@@ -1192,6 +1563,24 @@ public final class Workflow {
   }
 
   /**
+   * Same as {@link #getVersion(String, int, int)}, with options such as Event Groups to associate
+   * with the version marker and with the associated search attribute update.
+   *
+   * @param changeId identifier of a particular change. All calls to getVersion that share a
+   *     changeId are guaranteed to return the same version number. Use this to perform multiple
+   *     coordinated changes that should be enabled together.
+   * @param minSupported min version supported for the change
+   * @param maxSupported max version supported for the change
+   * @param options options of the call
+   * @return {@code maxSupported} when is originally executed. Original version recorded in the
+   *     history on replays.
+   */
+  public static int getVersion(
+      String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
+    return WorkflowInternal.getVersion(changeId, minSupported, maxSupported, options);
+  }
+
+  /**
    * Get scope for reporting business metrics in workflow logic. This should be used instead of
    * creating new metrics scopes as it is able to dedupe metrics during replay.
    *
@@ -1389,6 +1778,18 @@ public final class Workflow {
   }
 
   /**
+   * Same as {@link #upsertTypedSearchAttributes(SearchAttributeUpdate[])}, with options such as
+   * Event Groups to associate with the update.
+   *
+   * @param options options of the update.
+   * @param searchAttributeUpdates set of updates to apply to search attributes.
+   */
+  public static void upsertTypedSearchAttributes(
+      UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
+    WorkflowInternal.upsertTypedSearchAttributes(options, searchAttributeUpdates);
+  }
+
+  /**
    * Updates a Workflow Memos by applying {@code memoUpdates} to the existing Memos set attached to
    * the workflow. Memos are additional non-indexed information attributed to workflow and can
    * return by describing or listing a workflow. The type of value can be any object that are
@@ -1397,6 +1798,14 @@ public final class Workflow {
    */
   public static void upsertMemo(Map<String, Object> memo) {
     WorkflowInternal.upsertMemo(memo);
+  }
+
+  /**
+   * Same as {@link #upsertMemo(Map)}, with options such as Event Groups to associate with the
+   * update.
+   */
+  public static void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
+    WorkflowInternal.upsertMemo(memo, options);
   }
 
   /**

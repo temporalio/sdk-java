@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -57,6 +58,64 @@ public class ExternalStoragePayloadTransformerTest {
   }
 
   @Test
+  public void aFailedStoreStillContributesItsSpan() {
+    TestStorageDriver driver = TestStorageDriver.named("d1").failStores(1);
+    ExternalStoragePayloadTransformer transformer = transformer(driver, 0);
+    StorageOperationMetrics metrics = new StorageOperationMetrics();
+
+    assertThrows(
+        ExecutionException.class,
+        () ->
+            transformer
+                .store(
+                    Arrays.asList(payload("a"), payload("b")),
+                    null,
+                    CancellationToken.none(),
+                    metrics)
+                .get());
+
+    // The time was spent even though nothing was stored, so the span is recorded and the
+    // counts stay at zero.
+    assertTrue(metrics.getTotalDuration().toNanos() >= 0);
+    assertEquals(Collections.singletonList("d1"), metrics.getDriverNames());
+    assertEquals(0, metrics.getPayloadCount());
+    assertEquals(0, metrics.getTotalSizeBytes());
+  }
+
+  @Test
+  public void aFailedRetrieveStillContributesItsSpan() throws Exception {
+    TestStorageDriver driver = TestStorageDriver.named("d1");
+    ExternalStoragePayloadTransformer transformer = transformer(driver, 0);
+    List<Payload> stored =
+        transformer.store(Arrays.asList(payload("a")), null, CancellationToken.none()).get();
+
+    driver.failRetrieves(1);
+    StorageOperationMetrics metrics = new StorageOperationMetrics();
+    assertThrows(
+        ExecutionException.class,
+        () -> transformer.retrieve(stored, CancellationToken.none(), metrics).get());
+
+    assertEquals(Collections.singletonList("d1"), metrics.getDriverNames());
+    assertEquals(0, metrics.getPayloadCount());
+    assertEquals(0, metrics.getTotalSizeBytes());
+  }
+
+  @Test
+  public void aSuccessfulBatchRecordsWhatMoved() throws Exception {
+    TestStorageDriver driver = TestStorageDriver.named("d1");
+    ExternalStoragePayloadTransformer transformer = transformer(driver, 0);
+    StorageOperationMetrics metrics = new StorageOperationMetrics();
+    List<Payload> input = Arrays.asList(payload("a"), payload("b"));
+
+    transformer.store(input, null, CancellationToken.none(), metrics).get();
+
+    assertEquals(2, metrics.getPayloadCount());
+    assertEquals(
+        input.get(0).getSerializedSize() + input.get(1).getSerializedSize(),
+        metrics.getTotalSizeBytes());
+  }
+
+  @Test
   public void payloadBelowThresholdStaysInline() throws Exception {
     TestStorageDriver driver = TestStorageDriver.named("d1");
     ExternalStoragePayloadTransformer transformer = transformer(driver, 100);
@@ -81,7 +140,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setDriver(driver)
                 .setDriverSelector((context, payload) -> null)
                 .setPayloadSizeThreshold(0)
-                .build());
+                .build(),
+            "default");
 
     List<Payload> stored =
         transformer
@@ -107,7 +167,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setDrivers(Arrays.asList(d1, d2))
                 .setDriverSelector(selector)
                 .setPayloadSizeThreshold(0)
-                .build());
+                .build(),
+            "default");
     List<Payload> input = Arrays.asList(payload("1-a"), payload("2-b"), payload("1-c"));
 
     List<Payload> stored = transformer.store(input, null, CancellationToken.none()).get();
@@ -132,7 +193,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setDriver(driver)
                 .setDriverSelector(selector)
                 .setPayloadSizeThreshold(0)
-                .build());
+                .build(),
+            "default");
     StorageDriverTargetInfo target =
         new StorageDriverWorkflowInfo("ns", "wf-id", "run-id", "MyWorkflow");
 
@@ -143,6 +205,44 @@ public class ExternalStoragePayloadTransformerTest {
     assertNotNull(seen.get());
     assertSame(target, seen.get().getTarget());
     assertEquals(Collections.singletonList(target), driver.targets);
+  }
+
+  @Test
+  public void selectAndStoreContextsCarryTheNamespaceWithoutATarget() throws Exception {
+    AtomicReference<StorageDriverSelectContext> selectContext = new AtomicReference<>();
+    AtomicReference<StorageDriverStoreContext> storeContext = new AtomicReference<>();
+    StorageDriver driver =
+        new FakeDriver("d1") {
+          @Override
+          public CompletableFuture<List<StorageDriverClaim>> store(
+              StorageDriverStoreContext context, List<Payload> payloads) {
+            storeContext.set(context);
+            return CompletableFuture.completedFuture(
+                Collections.singletonList(
+                    new StorageDriverClaim(Collections.singletonMap("k", "v"))));
+          }
+        };
+    ExternalStoragePayloadTransformer transformer =
+        ExternalStoragePayloadTransformer.fromOptions(
+            ExternalStorage.newBuilder()
+                .setDriver(driver)
+                .setDriverSelector(
+                    (context, payload) -> {
+                      selectContext.set(context);
+                      return driver;
+                    })
+                .setPayloadSizeThreshold(0)
+                .build(),
+            "my-namespace");
+
+    transformer
+        .store(Collections.singletonList(payload("a")), null, CancellationToken.none())
+        .get();
+
+    assertNull(selectContext.get().getTarget());
+    assertEquals("my-namespace", selectContext.get().getNamespace());
+    assertNull(storeContext.get().getTarget());
+    assertEquals("my-namespace", storeContext.get().getNamespace());
   }
 
   @Test
@@ -232,7 +332,8 @@ public class ExternalStoragePayloadTransformerTest {
                 .setDriver(registered)
                 .setDriverSelector((context, payload) -> stranger)
                 .setPayloadSizeThreshold(0)
-                .build());
+                .build(),
+            "default");
 
     Throwable cause =
         causeOf(
@@ -268,7 +369,8 @@ public class ExternalStoragePayloadTransformerTest {
                     (context, payload) ->
                         byPrefix.get(payload.getData().toStringUtf8().substring(0, 1)))
                 .setPayloadSizeThreshold(0)
-                .build());
+                .build(),
+            "default");
 
     CompletableFuture<List<Payload>> result =
         transformer.store(
@@ -352,7 +454,8 @@ public class ExternalStoragePayloadTransformerTest {
                       return driver;
                     })
                 .setPayloadSizeThreshold(0)
-                .build());
+                .build(),
+            "default");
 
     transformer.store(Collections.singletonList(payload("a")), null, caller.token());
 
@@ -362,7 +465,8 @@ public class ExternalStoragePayloadTransformerTest {
   private static ExternalStoragePayloadTransformer transformer(
       StorageDriver driver, int threshold) {
     return ExternalStoragePayloadTransformer.fromOptions(
-        ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold).build());
+        ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold).build(),
+        "default");
   }
 
   private static Payload payload(String data) {

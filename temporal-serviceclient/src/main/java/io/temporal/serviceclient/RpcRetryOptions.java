@@ -95,7 +95,7 @@ public final class RpcRetryOptions {
       this.congestionInitialInterval = options.getCongestionInitialInterval();
       this.maximumInterval = options.getMaximumInterval();
       this.maximumJitterCoefficient = options.getMaximumJitterCoefficient();
-      this.doNotRetry = options.getDoNotRetry();
+      this.doNotRetry = new ArrayList<>(options.getDoNotRetry());
     }
 
     /**
@@ -413,7 +413,7 @@ public final class RpcRetryOptions {
     this.maximumAttempts = maximumAttempts;
     this.maximumInterval = maximumInterval;
     this.maximumJitterCoefficient = maximumJitterCoefficient;
-    this.doNotRetry = Collections.unmodifiableList(doNotRetry);
+    this.doNotRetry = Collections.unmodifiableList(new ArrayList<>(doNotRetry));
   }
 
   public Duration getInitialInterval() {
@@ -489,7 +489,7 @@ public final class RpcRetryOptions {
     return "RetryOptions{"
         + "initialInterval="
         + initialInterval
-        + "congestionInitialInterval="
+        + ", congestionInitialInterval="
         + congestionInitialInterval
         + ", backoffCoefficient="
         + backoffCoefficient

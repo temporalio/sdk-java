@@ -81,8 +81,9 @@ public class HeartbeatDuringWorkerShutdownTest {
 
     assertTrue(
         "Activity did not start within 30s", activityStarted.tryAcquire(30, TimeUnit.SECONDS));
+    // The activity is left to be woken by shutdownNow's interrupt. Releasing it here would race
+    // that interrupt, which could then land during the failure report and cancel it.
     testWorkflowRule.getTestEnvironment().shutdownNow();
-    shutdownTriggered.release();
 
     // if heartbeating was incorrectly allowed, the activity would complete successfully and this
     // assertion would fail
@@ -99,7 +100,9 @@ public class HeartbeatDuringWorkerShutdownTest {
     ActivityClient client =
         ActivityClient.newInstance(
             testWorkflowRule.getWorkflowServiceStubs(),
-            ActivityClientOptions.newBuilder().setNamespace(SDKTestWorkflowRule.NAMESPACE).build());
+            ActivityClientOptions.newBuilder()
+                .setNamespace(testWorkflowRule.getWorkflowClient().getOptions().getNamespace())
+                .build());
     StartActivityOptions options =
         StartActivityOptions.newBuilder()
             .setId("heartbeat-during-shutdown-" + UUID.randomUUID())

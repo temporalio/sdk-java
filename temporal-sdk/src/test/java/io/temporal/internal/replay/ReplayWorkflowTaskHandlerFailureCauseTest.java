@@ -113,7 +113,8 @@ public class ReplayWorkflowTaskHandlerFailureCauseTest {
             "failureToWFTResult",
             io.temporal.api.workflowservice.v1.PollWorkflowTaskQueueResponseOrBuilder.class,
             Throwable.class,
-            io.temporal.common.converter.DataConverter.class);
+            io.temporal.common.converter.DataConverter.class,
+            WorkflowRunStorage.class);
     method.setAccessible(true);
     io.temporal.internal.worker.WorkflowTaskHandler.Result result =
         (io.temporal.internal.worker.WorkflowTaskHandler.Result)
@@ -121,7 +122,8 @@ public class ReplayWorkflowTaskHandlerFailureCauseTest {
                 handler,
                 workflowTask,
                 failure,
-                io.temporal.common.converter.DefaultDataConverter.newDefaultInstance());
+                io.temporal.common.converter.DefaultDataConverter.newDefaultInstance(),
+                null);
 
     // Extract the RespondWorkflowTaskFailedRequest from the Result
     return result.getTaskFailed();

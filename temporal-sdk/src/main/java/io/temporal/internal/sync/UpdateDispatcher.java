@@ -71,8 +71,17 @@ class UpdateDispatcher {
     }
   }
 
+  /**
+   * @param resultDataConverter the converter for the update's result, which may differ from the
+   *     workflow converter used for its arguments
+   */
   public Optional<Payloads> handleExecuteUpdate(
-      String updateName, String updateId, Optional<Payloads> input, long eventId, Header header) {
+      String updateName,
+      String updateId,
+      Optional<Payloads> input,
+      long eventId,
+      Header header,
+      DataConverter resultDataConverter) {
     WorkflowOutboundCallsInterceptor.UpdateRegistrationRequest handler =
         updateCallbacks.get(updateName);
     Object[] args;
@@ -95,11 +104,14 @@ class UpdateDispatcher {
     boolean threadDestroyed = false;
     try {
       Object result =
-          inboundCallsInterceptor
-              .executeUpdate(
-                  new WorkflowInboundCallsInterceptor.UpdateInput(updateName, header, args))
-              .getResult();
-      return dataConverterWithWorkflowContext.toPayloads(result);
+          EventGroupScope.runInInboundUpdateScope(
+              updateId,
+              () ->
+                  inboundCallsInterceptor
+                      .executeUpdate(
+                          new WorkflowInboundCallsInterceptor.UpdateInput(updateName, header, args))
+                      .getResult());
+      return resultDataConverter.toPayloads(result);
     } catch (DestroyWorkflowThreadError e) {
       threadDestroyed = true;
       throw e;

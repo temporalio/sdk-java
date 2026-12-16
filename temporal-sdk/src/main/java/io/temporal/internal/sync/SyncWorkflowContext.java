@@ -10,6 +10,7 @@ import static io.temporal.internal.sync.WorkflowInternal.DEFAULT_VERSION;
 
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Preconditions;
+import com.google.common.base.Strings;
 import com.uber.m3.tally.Scope;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.activity.LocalActivityOptions;
@@ -24,6 +25,7 @@ import io.temporal.api.common.v1.WorkflowType;
 import io.temporal.api.enums.v1.ParentClosePolicy;
 import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.HistoryEvent;
+import io.temporal.api.sdk.v1.EventGroupMarker;
 import io.temporal.api.sdk.v1.UserMetadata;
 import io.temporal.api.sdk.v1.WorkflowDefinition;
 import io.temporal.api.sdk.v1.WorkflowInteractionDefinition;
@@ -40,12 +42,16 @@ import io.temporal.common.interceptors.Header;
 import io.temporal.common.interceptors.WorkflowInboundCallsInterceptor;
 import io.temporal.common.interceptors.WorkflowOutboundCallsInterceptor;
 import io.temporal.failure.*;
+import io.temporal.internal.activity.LocalActivityArguments;
 import io.temporal.internal.common.*;
 import io.temporal.internal.replay.ChildWorkflowTaskFailedException;
 import io.temporal.internal.replay.ReplayWorkflowContext;
 import io.temporal.internal.replay.WorkflowContext;
 import io.temporal.internal.statemachines.*;
+import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.ActivitySerializationContext;
+import io.temporal.payload.context.NexusSerializationContext;
+import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.worker.WorkflowImplementationOptions;
 import io.temporal.workflow.*;
@@ -72,7 +78,9 @@ import org.slf4j.LoggerFactory;
  * definition on the worker meets ReplayWorkflowContext which contains information from the
  * WorkflowTask
  */
-final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCallsInterceptor {
+final class SyncWorkflowContext
+    extends io.temporal.workflow.SystemNexusWorkflowOutboundInterceptor.Terminal
+    implements WorkflowContext, WorkflowOutboundCallsInterceptor {
   private static final Logger log = LoggerFactory.getLogger(SyncWorkflowContext.class);
 
   private final String namespace;
@@ -80,6 +88,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
   private final SyncWorkflowDefinition workflowDefinition;
   private final WorkflowImplementationOptions workflowImplementationOptions;
   private final DataConverter dataConverter;
+  private final @Nullable PayloadCodec headerCodec;
   // to be used in this class, should not be passed down. Pass the original #dataConverter instead
   private final DataConverter dataConverterWithCurrentWorkflowContext;
   private final List<ContextPropagator> contextPropagators;
@@ -103,6 +112,10 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
   private boolean readOnly = false;
   private final WorkflowThreadLocal<UpdateInfo> currentUpdateInfo = new WorkflowThreadLocal<>();
   @Nullable private String currentDetails;
+  // Set when the workflow was started by a Nexus operation handler. Its result and the failure that
+  // closes it are returned to the Nexus caller, so they are serialized with the handler's Nexus
+  // context instead of the workflow context. Everything else keeps the workflow context.
+  @Nullable private DataConverter dataConverterWithPropagatedNexusContext;
 
   public SyncWorkflowContext(
       @Nonnull String namespace,
@@ -118,6 +131,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     this.workflowExecution = workflowExecution;
     this.workflowDefinition = workflowDefinition;
     this.dataConverter = dataConverter;
+    this.headerCodec = HeaderUtils.resolveHeaderCodec(dataConverter);
     this.dataConverterWithCurrentWorkflowContext =
         dataConverter.withContext(
             new WorkflowSerializationContext(namespace, workflowExecution.getWorkflowId()));
@@ -266,23 +280,22 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
 
   @Override
   public <T> ActivityOutput<T> executeActivity(ActivityInput<T> input) {
-    ActivitySerializationContext serializationContext =
-        new ActivitySerializationContext(
-            replayContext.getNamespace(),
-            replayContext.getWorkflowId(),
-            replayContext.getWorkflowType().getName(),
-            input.getActivityName(),
-            // input.getOptions().getTaskQueue() may be not specified, workflow task queue is used
-            // by the Server in this case
-            MoreObjects.firstNonNull(
-                input.getOptions().getTaskQueue(), replayContext.getTaskQueue()),
-            false);
     DataConverter dataConverterWithActivityContext =
-        dataConverter.withContext(serializationContext);
+        dataConverter.withContext(
+            activityContext(
+                input.getActivityName(),
+                MoreObjects.firstNonNull(
+                    input.getOptions().getTaskQueue(), replayContext.getTaskQueue()),
+                false));
     Optional<Payloads> args = dataConverterWithActivityContext.toPayloads(input.getArgs());
 
     ActivityOutput<Optional<Payloads>> output =
-        executeActivityOnce(input.getActivityName(), input.getOptions(), input.getHeader(), args);
+        executeActivityOnce(
+            input.getActivityName(),
+            input.getActivityId(),
+            input.getOptions(),
+            input.getHeader(),
+            args);
 
     // Avoid passing the input to the output handle as it causes the input to be retained for the
     // duration of the operation.
@@ -307,9 +320,13 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
   }
 
   private ActivityOutput<Optional<Payloads>> executeActivityOnce(
-      String activityTypeName, ActivityOptions options, Header header, Optional<Payloads> input) {
+      String activityTypeName,
+      @Nullable String activityId,
+      ActivityOptions options,
+      Header header,
+      Optional<Payloads> input) {
     ExecuteActivityParameters params =
-        constructExecuteActivityParameters(activityTypeName, options, header, input);
+        constructExecuteActivityParameters(activityTypeName, activityId, options, header, input);
     ActivityCallback callback = new ActivityCallback();
     ReplayWorkflowContext.ScheduleActivityTaskOutput activityOutput =
         replayContext.scheduleActivityTask(params, callback::invoke);
@@ -338,8 +355,14 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
   }
 
   public Optional<Payloads> handleExecuteUpdate(
-      String updateName, String updateId, Optional<Payloads> input, long eventId, Header header) {
-    return updateDispatcher.handleExecuteUpdate(updateName, updateId, input, eventId, header);
+      String updateName,
+      String updateId,
+      Optional<Payloads> input,
+      long eventId,
+      Header header,
+      DataConverter resultDataConverter) {
+    return updateDispatcher.handleExecuteUpdate(
+        updateName, updateId, input, eventId, header, resultDataConverter);
   }
 
   public void handleInterceptedValidateUpdate(WorkflowInboundCallsInterceptor.UpdateInput input) {
@@ -414,10 +437,11 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
   }
 
   private class LocalActivityCallbackImpl implements LocalActivityCallback {
-    private final CompletablePromise<Optional<Payloads>> result = Workflow.newPromise();
+    private final CompletablePromise<LocalActivityCallback.Output> result = Workflow.newPromise();
 
     @Override
-    public void apply(Optional<Payloads> successOutput, LocalActivityFailedException exception) {
+    public void apply(
+        LocalActivityCallback.Output successOutput, LocalActivityFailedException exception) {
       if (exception != null) {
         runner.executeInWorkflowThread(
             "local activity failure callback", () -> result.completeExceptionally(exception));
@@ -430,42 +454,56 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
 
   @Override
   public <R> LocalActivityOutput<R> executeLocalActivity(LocalActivityInput<R> input) {
-    ActivitySerializationContext serializationContext =
-        new ActivitySerializationContext(
-            replayContext.getNamespace(),
-            replayContext.getWorkflowId(),
-            replayContext.getWorkflowType().getName(),
-            input.getActivityName(),
-            replayContext.getTaskQueue(),
-            true);
     DataConverter dataConverterWithActivityContext =
-        dataConverter.withContext(serializationContext);
-    Optional<Payloads> payloads = dataConverterWithActivityContext.toPayloads(input.getArgs());
+        dataConverter.withContext(
+            activityContext(input.getActivityName(), replayContext.getTaskQueue(), true));
+    LocalActivityArguments arguments = LocalActivityArguments.capture(input.getArgs());
+    Optional<Payloads> payloads =
+        arguments == null
+            ? dataConverterWithActivityContext.toPayloads(input.getArgs())
+            : input.getOptions().isDoNotIncludeArgumentsIntoMarker()
+                ? Optional.empty()
+                : arguments.toPayloads(dataConverterWithActivityContext);
 
     long originalScheduledTime = System.currentTimeMillis();
-    CompletablePromise<Optional<Payloads>> serializedResult =
+    CompletablePromise<LocalActivityCallback.Output> localActivityResult =
         WorkflowInternal.newCompletablePromise();
+
+    // Retries and backoff timers are issued from callback threads, which don't inherit
+    // the active EG scope from this thread. Capture the current scope (merging in direct
+    // assignments passed to this LA), and reuse it for the backoff timers and later attempts.
+    EventGroupScope eventGroupScope =
+        EventGroupScope.current().withExplicitGroups(input.getOptions().getEventGroups());
+
     executeLocalActivityOverLocalRetryThreshold(
         input.getActivityName(),
+        input.getActivityId(),
         input.getOptions(),
         input.getHeader(),
         payloads,
+        arguments,
         originalScheduledTime,
         1,
         null,
-        serializedResult);
+        eventGroupScope,
+        localActivityResult);
 
     // Avoid passing the input to the output handle as it causes the input to be retained for the
     // duration of the operation.
     Type resultType = input.getResultType();
     Class<R> resultClass = input.getResultClass();
     Promise<R> result =
-        serializedResult.handle(
+        localActivityResult.handle(
             (r, f) -> {
               if (f == null) {
-                return resultClass != Void.TYPE
-                    ? dataConverterWithActivityContext.fromPayloads(0, r, resultClass, resultType)
-                    : null;
+                if (resultClass == Void.TYPE) {
+                  return null;
+                }
+                if (resultClass.isInstance(r.copiedResult)) {
+                  return resultClass.cast(r.copiedResult);
+                }
+                return dataConverterWithActivityContext.fromPayloads(
+                    0, r.payloads, resultClass, resultType);
               } else {
                 throw dataConverterWithActivityContext.failureToException(
                     ((LocalActivityCallback.LocalActivityFailedException) f).getFailure());
@@ -475,24 +513,30 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     return new LocalActivityOutput<>(result);
   }
 
-  public void executeLocalActivityOverLocalRetryThreshold(
+  private void executeLocalActivityOverLocalRetryThreshold(
       String activityTypeName,
+      @Nullable String activityId,
       LocalActivityOptions options,
       Header header,
       Optional<Payloads> input,
+      @Nullable LocalActivityArguments arguments,
       long originalScheduledTime,
       int attempt,
       @Nullable Failure previousExecutionFailure,
-      CompletablePromise<Optional<Payloads>> result) {
-    CompletablePromise<Optional<Payloads>> localExecutionResult =
+      EventGroupScope eventGroupScope,
+      CompletablePromise<LocalActivityCallback.Output> result) {
+    CompletablePromise<LocalActivityCallback.Output> localExecutionResult =
         executeLocalActivityLocally(
             activityTypeName,
+            activityId,
             options,
             header,
             input,
+            arguments,
             originalScheduledTime,
             attempt,
-            previousExecutionFailure);
+            previousExecutionFailure,
+            eventGroupScope);
 
     localExecutionResult.handle(
         (r, e) -> {
@@ -504,18 +548,22 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
                   (LocalActivityCallback.LocalActivityFailedException) e;
               @Nullable Duration backoff = laException.getBackoff();
               if (backoff != null) {
-                WorkflowInternal.newTimer(backoff)
+                eventGroupScope
+                    .run(() -> WorkflowInternal.newTimer(backoff))
                     .thenApply(
                         unused -> {
                           executeLocalActivityOverLocalRetryThreshold(
                               activityTypeName,
+                              activityId,
                               options,
                               header,
                               input,
+                              arguments,
                               originalScheduledTime,
                               laException.getLastAttempt() + 1,
                               // Carry the attempt failure, not the local ActivityFailure wrapper.
                               laException.getFailure().getCause(),
+                              eventGroupScope,
                               result);
                           return null;
                         });
@@ -537,25 +585,31 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
         });
   }
 
-  private CompletablePromise<Optional<Payloads>> executeLocalActivityLocally(
+  private CompletablePromise<LocalActivityCallback.Output> executeLocalActivityLocally(
       String activityTypeName,
+      @Nullable String activityId,
       LocalActivityOptions options,
       Header header,
       Optional<Payloads> input,
+      @Nullable LocalActivityArguments arguments,
       long originalScheduledTime,
       int attempt,
-      @Nullable Failure previousExecutionFailure) {
+      @Nullable Failure previousExecutionFailure,
+      EventGroupScope eventGroupScope) {
 
     LocalActivityCallbackImpl callback = new LocalActivityCallbackImpl();
     ExecuteLocalActivityParameters params =
         constructExecuteLocalActivityParameters(
             activityTypeName,
+            activityId,
             options,
             header,
             input,
+            arguments,
             attempt,
             originalScheduledTime,
-            previousExecutionFailure);
+            previousExecutionFailure,
+            eventGroupScope);
     Functions.Proc cancellationCallback = replayContext.scheduleLocalActivityTask(params, callback);
     CancellationScope.current()
         .getCancellationRequest()
@@ -567,9 +621,24 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     return callback.result;
   }
 
+  private ActivitySerializationContext activityContext(
+      String name, String taskQueue, boolean local) {
+    return new ActivitySerializationContext(
+        replayContext.getNamespace(),
+        replayContext.getWorkflowId(),
+        replayContext.getWorkflowType().getName(),
+        name,
+        taskQueue,
+        local);
+  }
+
   @SuppressWarnings("deprecation")
   private ExecuteActivityParameters constructExecuteActivityParameters(
-      String name, ActivityOptions options, Header header, Optional<Payloads> input) {
+      String name,
+      @Nullable String activityId,
+      ActivityOptions options,
+      Header header,
+      Optional<Payloads> input) {
     String taskQueue = options.getTaskQueue();
     if (taskQueue == null) {
       taskQueue = replayContext.getTaskQueue();
@@ -589,6 +658,10 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
                 !options.isEagerExecutionDisabled()
                     && Objects.equals(taskQueue, replayContext.getTaskQueue()));
 
+    if (activityId != null) {
+      attributes.setActivityId(activityId);
+    }
+
     input.ifPresent(attributes::setInput);
     RetryOptions retryOptions = options.getRetryOptions();
     if (retryOptions != null) {
@@ -602,7 +675,10 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
       propagators = this.contextPropagators;
     }
     io.temporal.api.common.v1.Header grpcHeader =
-        toHeaderGrpc(header, extractContextsAndConvertToBytes(propagators));
+        toHeaderGrpc(
+            header,
+            HeaderUtils.fromContextPropagators(propagators),
+            HeaderUtils.withContext(headerCodec, activityContext(name, taskQueue, false)));
     attributes.setHeader(grpcHeader);
 
     if (options.getVersioningIntent() != null) {
@@ -621,22 +697,30 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
       attributes.setPriority(ProtoConverters.toProto(options.getPriority()));
     }
 
-    return new ExecuteActivityParameters(attributes, options.getCancellationType(), userMetadata);
+    return new ExecuteActivityParameters(
+        attributes,
+        options.getCancellationType(),
+        userMetadata,
+        eventGroupMarkers(options.getEventGroups()));
   }
 
   private ExecuteLocalActivityParameters constructExecuteLocalActivityParameters(
       String name,
+      @Nullable String activityId,
       LocalActivityOptions options,
       Header header,
       Optional<Payloads> input,
+      @Nullable LocalActivityArguments arguments,
       int attempt,
       long originalScheduledTime,
-      @Nullable Failure previousExecutionFailure) {
+      @Nullable Failure previousExecutionFailure,
+      EventGroupScope eventGroupScope) {
     options = LocalActivityOptions.newBuilder(options).validateAndBuildWithDefaults();
 
     PollActivityTaskQueueResponse.Builder activityTask =
         PollActivityTaskQueueResponse.newBuilder()
-            .setActivityId(this.replayContext.randomUUID().toString())
+            .setActivityId(
+                activityId != null ? activityId : this.replayContext.randomUUID().toString())
             .setWorkflowNamespace(this.replayContext.getNamespace())
             .setWorkflowType(this.replayContext.getWorkflowType())
             .setWorkflowExecution(this.replayContext.getWorkflowExecution())
@@ -661,7 +745,11 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     }
 
     io.temporal.api.common.v1.Header grpcHeader =
-        toHeaderGrpc(header, extractContextsAndConvertToBytes(contextPropagators));
+        toHeaderGrpc(
+            header,
+            HeaderUtils.fromContextPropagators(contextPropagators),
+            HeaderUtils.withContext(
+                headerCodec, activityContext(name, replayContext.getTaskQueue(), true)));
     activityTask.setHeader(grpcHeader);
     input.ifPresent(activityTask::setInput);
     RetryOptions retryOptions = options.getRetryOptions();
@@ -683,7 +771,12 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
         previousExecutionFailure,
         options.isDoNotIncludeArgumentsIntoMarker(),
         localRetryThreshold,
-        userMetadata);
+        userMetadata,
+        eventGroupScope.toMarkers(
+            // Direct assignments have already been applied to the eventGroupScope, hence
+            // emptyList() here
+            Collections.emptyList(), dataConverterWithCurrentWorkflowContext),
+        arguments);
   }
 
   @Override
@@ -780,6 +873,25 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     return new ChildWorkflowOutput<>(result, executionPromise);
   }
 
+  @Nullable
+  @Override
+  protected Map<String, Payload> propagateSystemNexusHeaders(
+      @Nullable Map<String, Payload> headers, @Nullable SerializationContext context) {
+    io.temporal.api.common.v1.Header propagated =
+        toHeaderGrpc(
+            new Header(headers == null ? Collections.emptyMap() : headers),
+            HeaderUtils.fromContextPropagators(contextPropagators),
+            context == null ? headerCodec : HeaderUtils.withContext(headerCodec, context));
+    return headers == null && propagated.getFieldsCount() == 0 ? null : propagated.getFieldsMap();
+  }
+
+  @Override
+  protected <R> ExecuteNexusOperationOutput<R> executeSystemNexusOperation(
+      ExecuteNexusOperationInput<R> input) {
+    // Execute on this terminal directly, without re-entering the outbound interceptor chain.
+    return executeNexusOperation(input);
+  }
+
   @Override
   public <R> ExecuteNexusOperationOutput<R> executeNexusOperation(
       ExecuteNexusOperationInput<R> input) {
@@ -798,9 +910,30 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     CompletablePromise<NexusOperationExecution> operationPromise = Workflow.newPromise();
     CompletablePromise<Optional<Payload>> resultPromise = Workflow.newPromise();
 
-    // Not using the context aware data converter because the context will not be available on the
-    // worker side
-    Optional<Payload> payload = dataConverter.toPayload(input.getArg());
+    // The caller workflow is not available to the operation handler, so Nexus payloads are
+    // contextualized by the endpoint, service and operation instead. The same converter decodes the
+    // result and converts failures, so each operation keeps the converter selected for it even when
+    // several operations are in flight at once.
+    final DataConverter nexusDataConverter;
+    final DataConverter userMetadataDataConverter;
+    if (io.temporal.internal.nexus.system.SystemNexusDataConverter.ENDPOINT.equals(
+        input.getEndpoint())) {
+      io.temporal.payload.context.SerializationContext context =
+          io.temporal.workflow.internal.SystemNexusOperations.serializationContext(
+              input.getService(), input.getOperation(), input.getArg());
+      userMetadataDataConverter =
+          context == null ? dataConverter : dataConverter.withContext(context);
+      nexusDataConverter =
+          new io.temporal.internal.nexus.system.SystemNexusDataConverter(userMetadataDataConverter);
+    } else {
+      nexusDataConverter =
+          dataConverter.withContext(
+              new NexusSerializationContext(
+                  input.getEndpoint(), input.getService(), input.getOperation()));
+      userMetadataDataConverter = nexusDataConverter;
+    }
+
+    Optional<Payload> payload = nexusDataConverter.toPayload(input.getArg());
 
     ScheduleNexusOperationCommandAttributes.Builder attributes =
         ScheduleNexusOperationCommandAttributes.newBuilder();
@@ -819,12 +952,14 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
 
     @Nullable
     UserMetadata userMetadata =
-        makeUserMetaData(
-            input.getOptions().getSummary(), null, dataConverterWithCurrentWorkflowContext);
+        makeUserMetaData(input.getOptions().getSummary(), null, userMetadataDataConverter);
 
     StartNexusOperationParameters parameters =
         new StartNexusOperationParameters(
-            attributes, input.getOptions().getCancellationType(), userMetadata);
+            attributes,
+            input.getOptions().getCancellationType(),
+            userMetadata,
+            eventGroupMarkers(input.getOptions().getEventGroups()));
 
     Functions.Proc1<Exception> cancellationCallback =
         replayContext.startNexusOperation(
@@ -835,7 +970,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
                     "nexus operation start failed callback",
                     () ->
                         operationPromise.completeExceptionally(
-                            dataConverter.failureToException(failure)));
+                            nexusDataConverter.failureToException(failure)));
               } else {
                 runner.executeInWorkflowThread(
                     "nexus operation started callback",
@@ -849,7 +984,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
                     "nexus operation failure callback",
                     () ->
                         resultPromise.completeExceptionally(
-                            dataConverter.failureToException(failure)));
+                            nexusDataConverter.failureToException(failure)));
               } else {
                 runner.executeInWorkflowThread(
                     "nexus operation completion callback", () -> resultPromise.complete(result));
@@ -869,7 +1004,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
         resultPromise.thenApply(
             (b) ->
                 input.getResultClass() != Void.class
-                    ? dataConverter.fromPayload(
+                    ? nexusDataConverter.fromPayload(
                         b.get(), input.getResultClass(), input.getResultType())
                     : null);
     // We register an empty handler to make sure that this promise is always "accessed" and never
@@ -936,7 +1071,16 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
       propagators = this.contextPropagators;
     }
     io.temporal.api.common.v1.Header grpcHeader =
-        toHeaderGrpc(header, extractContextsAndConvertToBytes(propagators));
+        toHeaderGrpc(
+            header,
+            HeaderUtils.fromContextPropagators(propagators),
+            HeaderUtils.withContext(
+                headerCodec,
+                new WorkflowSerializationContext(
+                    Strings.isNullOrEmpty(options.getNamespace())
+                        ? replayContext.getNamespace()
+                        : options.getNamespace(),
+                    workflowId)));
     attributes.setHeader(grpcHeader);
 
     ParentClosePolicy parentClosePolicy = options.getParentClosePolicy();
@@ -954,20 +1098,14 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     if (options.getPriority() != null) {
       attributes.setPriority(ProtoConverters.toProto(options.getPriority()));
     }
+    if (options.getVersioningOverride() != null) {
+      attributes.setVersioningOverride(ProtoConverters.toProto(options.getVersioningOverride()));
+    }
     return new StartChildWorkflowExecutionParameters(
-        attributes, options.getCancellationType(), metadata);
-  }
-
-  private static Header extractContextsAndConvertToBytes(
-      List<ContextPropagator> contextPropagators) {
-    if (contextPropagators == null) {
-      return null;
-    }
-    Map<String, Payload> result = new HashMap<>();
-    for (ContextPropagator propagator : contextPropagators) {
-      result.putAll(propagator.serializeContext(propagator.getCurrentContext()));
-    }
-    return new Header(result);
+        attributes,
+        options.getCancellationType(),
+        metadata,
+        eventGroupMarkers(options.getEventGroups()));
   }
 
   private static RuntimeException mapChildWorkflowException(
@@ -1022,6 +1160,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
         replayContext.newTimer(
             delay,
             userMetadata,
+            eventGroupMarkers(options.getEventGroups()),
             (e) ->
                 runner.executeInWorkflowThread(
                     "timer-callback",
@@ -1053,6 +1192,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     @Nullable
     UserMetadata userMetadata =
         makeUserMetaData(options.getSummary(), null, dataConverterWithCurrentWorkflowContext);
+    List<EventGroupMarker> eventGroupMarkers = eventGroupMarkers(options.getEventGroups());
     try {
       CompletablePromise<Optional<Payloads>> result = Workflow.newPromise();
       replayContext.sideEffect(
@@ -1066,6 +1206,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
             }
           },
           userMetadata,
+          eventGroupMarkers,
           (p) ->
               runner.executeInWorkflowThread(
                   "side-effect-callback", () -> result.complete(Objects.requireNonNull(p))));
@@ -1096,8 +1237,10 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     @Nullable
     UserMetadata userMetadata =
         makeUserMetaData(options.getSummary(), null, dataConverterWithCurrentWorkflowContext);
+    List<EventGroupMarker> eventGroupMarkers = eventGroupMarkers(options.getEventGroups());
     try {
-      return mutableSideEffectImpl(id, userMetadata, resultClass, resultType, updated, func);
+      return mutableSideEffectImpl(
+          id, userMetadata, eventGroupMarkers, resultClass, resultType, updated, func);
     } catch (Exception e) {
       // MutableSideEffect cannot throw normal exception as it can lead to non-deterministic
       // behavior. So fail the workflow task by throwing an Error.
@@ -1108,6 +1251,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
   private <R> R mutableSideEffectImpl(
       String id,
       UserMetadata metadata,
+      List<EventGroupMarker> eventGroupMarkers,
       Class<R> resultClass,
       Type resultType,
       BiPredicate<R, R> updated,
@@ -1117,6 +1261,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     replayContext.mutableSideEffect(
         id,
         metadata,
+        eventGroupMarkers,
         (storedBinary) -> {
           Optional<R> stored =
               storedBinary.map(
@@ -1155,6 +1300,12 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
 
   @Override
   public int getVersion(String changeId, int minSupported, int maxSupported) {
+    return getVersion(changeId, minSupported, maxSupported, GetVersionOptions.getDefaultInstance());
+  }
+
+  @Override
+  public int getVersion(
+      String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
     CompletablePromise<Integer> result = Workflow.newPromise();
     Integer versionToUse;
     try {
@@ -1163,6 +1314,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
               changeId,
               minSupported,
               maxSupported,
+              eventGroupMarkers(options.getEventGroups()),
               (v, e) ->
                   runner.executeInWorkflowThread(
                       "version-callback",
@@ -1265,6 +1417,30 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     return dataConverterWithCurrentWorkflowContext;
   }
 
+  /**
+   * Records the serialization context of the Nexus operation handler that started this workflow, as
+   * propagated by the server in the WorkflowExecutionStarted event.
+   */
+  void setPropagatedNexusSerializationContext(
+      @Nullable NexusSerializationContext propagatedNexusSerializationContext) {
+    this.dataConverterWithPropagatedNexusContext =
+        propagatedNexusSerializationContext == null
+            ? null
+            : dataConverter.withContext(propagatedNexusSerializationContext);
+  }
+
+  /**
+   * The data converter for the workflow result and the failure that closes the workflow, which are
+   * returned to the Nexus caller: the propagated Nexus context if the workflow was started by a
+   * Nexus operation handler, otherwise the workflow context. Input, memo, signals and queries
+   * always use the workflow context. Updates use {@link #getDataConverterForUpdateOutcome}.
+   */
+  DataConverter getDataConverterForResult() {
+    return dataConverterWithPropagatedNexusContext != null
+        ? dataConverterWithPropagatedNexusContext
+        : dataConverterWithCurrentWorkflowContext;
+  }
+
   boolean isReplaying() {
     return replayContext.isReplaying();
   }
@@ -1303,13 +1479,21 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
         SignalExternalWorkflowExecutionCommandAttributes.newBuilder();
     attributes.setSignalName(input.getSignalName());
     attributes.setExecution(childExecution);
-    attributes.setHeader(HeaderUtils.toHeaderGrpc(input.getHeader(), null));
+    attributes.setHeader(
+        HeaderUtils.toHeaderGrpc(
+            input.getHeader(),
+            null,
+            HeaderUtils.withContext(
+                headerCodec,
+                new WorkflowSerializationContext(
+                    replayContext.getNamespace(), childExecution.getWorkflowId()))));
     Optional<Payloads> payloads = dataConverterWithChildWorkflowContext.toPayloads(input.getArgs());
     payloads.ifPresent(attributes::setInput);
     CompletablePromise<Void> result = Workflow.newPromise();
     Functions.Proc1<Exception> cancellationCallback =
         replayContext.signalExternalWorkflowExecution(
             attributes,
+            eventGroupMarkers(input.getOptions().getEventGroups()),
             (output, failure) -> {
               if (failure != null) {
                 runner.executeInWorkflowThread(
@@ -1334,15 +1518,24 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
 
   @Override
   public void sleep(Duration duration) {
-    newTimer(duration).get();
+    sleep(duration, TimerOptions.newBuilder().build());
+  }
+
+  @Override
+  public void sleep(Duration duration, TimerOptions options) {
+    newTimer(duration, options).get();
   }
 
   @Override
   public boolean await(Duration timeout, String reason, Supplier<Boolean> unblockCondition) {
-    // TODO: Change checkSdkFlag to tryUseSdkFlag in the next release to enable this flag by
-    // default.
+    return await(timeout, TimerOptions.newBuilder().build(), reason, unblockCondition);
+  }
+
+  @Override
+  public boolean await(
+      Duration timeout, TimerOptions options, String reason, Supplier<Boolean> unblockCondition) {
     boolean cancelTimerOnCondition =
-        replayContext.checkSdkFlag(SdkFlag.CANCEL_AWAIT_TIMER_ON_CONDITION);
+        replayContext.tryUseSdkFlag(SdkFlag.CANCEL_AWAIT_TIMER_ON_CONDITION);
 
     if (cancelTimerOnCondition) {
       // If condition is already satisfied, skip creating timer
@@ -1352,7 +1545,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
       // Create timer in a cancellation scope so we can cancel it when condition is satisfied
       CompletablePromise<Void> timer = Workflow.newPromise();
       CancellationScope timerScope =
-          Workflow.newCancellationScope(() -> timer.completeFrom(newTimer(timeout)));
+          Workflow.newCancellationScope(() -> timer.completeFrom(newTimer(timeout, options)));
       timerScope.run();
 
       WorkflowThread.await(reason, () -> (timer.isCompleted() || unblockCondition.get()));
@@ -1364,7 +1557,7 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
       return conditionSatisfied;
     } else {
       // Old behavior: timer is not cancelled when condition is satisfied
-      Promise<Void> timer = newTimer(timeout);
+      Promise<Void> timer = newTimer(timeout, options);
       WorkflowThread.await(reason, () -> (timer.isCompleted() || unblockCondition.get()));
       return !timer.isCompleted();
     }
@@ -1471,14 +1664,23 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
             ? options.getContextPropagators()
             : this.contextPropagators;
     io.temporal.api.common.v1.Header grpcHeader =
-        toHeaderGrpc(input.getHeader(), extractContextsAndConvertToBytes(propagators));
+        toHeaderGrpc(
+            input.getHeader(),
+            HeaderUtils.fromContextPropagators(propagators),
+            HeaderUtils.withContext(
+                headerCodec,
+                new WorkflowSerializationContext(namespace, workflowExecution.getWorkflowId())));
     attributes.setHeader(grpcHeader);
 
     Optional<Payloads> payloads =
         dataConverterWithCurrentWorkflowContext.toPayloads(input.getArgs());
     payloads.ifPresent(attributes::setInput);
 
-    replayContext.continueAsNewOnCompletion(attributes.build());
+    replayContext.continueAsNewOnCompletion(
+        new ContinueAsNewWorkflowParameters(
+            attributes.build(),
+            eventGroupMarkers(
+                options != null ? options.getEventGroups() : Collections.emptyList())));
     WorkflowThread.exit();
   }
 
@@ -1487,7 +1689,8 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     CompletablePromise<Void> result = Workflow.newPromise();
     replayContext.requestCancelExternalWorkflowExecution(
         input.getExecution(),
-        input.getReason(),
+        input.getOptions().getReason(),
+        eventGroupMarkers(input.getOptions().getEventGroups()),
         (r, exception) -> {
           if (exception == null) {
             result.complete(null);
@@ -1512,23 +1715,36 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     Preconditions.checkArgument(searchAttributes != null, "null search attributes");
     Preconditions.checkArgument(!searchAttributes.isEmpty(), "empty search attributes");
     SearchAttributes attr = SearchAttributesUtil.encode(searchAttributes);
-    replayContext.upsertSearchAttributes(attr);
+    replayContext.upsertSearchAttributes(attr, eventGroupMarkers(Collections.emptyList()));
   }
 
   @Override
   public void upsertTypedSearchAttributes(SearchAttributeUpdate<?>... searchAttributeUpdates) {
+    upsertTypedSearchAttributes(
+        UpsertSearchAttributesOptions.getDefaultInstance(), searchAttributeUpdates);
+  }
+
+  @Override
+  public void upsertTypedSearchAttributes(
+      UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
     SearchAttributes attr = SearchAttributesUtil.encodeTypedUpdates(searchAttributeUpdates);
-    replayContext.upsertSearchAttributes(attr);
+    replayContext.upsertSearchAttributes(attr, eventGroupMarkers(options.getEventGroups()));
   }
 
   @Override
   public void upsertMemo(Map<String, Object> memo) {
+    upsertMemo(memo, UpsertMemoOptions.getDefaultInstance());
+  }
+
+  @Override
+  public void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
     Preconditions.checkArgument(memo != null, "null memo");
     Preconditions.checkArgument(!memo.isEmpty(), "empty memo");
     replayContext.upsertMemo(
         Memo.newBuilder()
             .putAllFields(intoPayloadMap(dataConverterWithCurrentWorkflowContext, memo))
-            .build());
+            .build(),
+        eventGroupMarkers(options.getEventGroups()));
   }
 
   @Nonnull
@@ -1581,7 +1797,21 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
 
   @Override
   public Failure mapWorkflowExceptionToFailure(Throwable failure) {
-    return dataConverterWithCurrentWorkflowContext.exceptionToFailure(failure);
+    return getDataConverterForResult().exceptionToFailure(failure);
+  }
+
+  /**
+   * The data converter for an update's result, failure and rejection, which are returned to the
+   * update's caller: the Nexus context of the Nexus operation handler that sent the update, if it
+   * was sent by one, otherwise the workflow context. Unlike {@link #getDataConverterForResult},
+   * this doesn't depend on how the workflow was started, because the outcome belongs to the update
+   * rather than closing the workflow. The update's arguments always use the workflow context.
+   */
+  DataConverter getDataConverterForUpdateOutcome(
+      @Nullable NexusSerializationContext nexusSerializationContext) {
+    return nexusSerializationContext != null
+        ? dataConverter.withContext(nexusSerializationContext)
+        : dataConverterWithCurrentWorkflowContext;
   }
 
   @Nullable
@@ -1596,15 +1826,31 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
     return contextPropagators;
   }
 
+  Header headerWithCodec(io.temporal.api.common.v1.Header header) {
+    return new Header(
+        header,
+        HeaderUtils.withContext(
+            headerCodec,
+            new WorkflowSerializationContext(namespace, workflowExecution.getWorkflowId())));
+  }
+
   @Override
   public Map<String, Object> getPropagatedContexts() {
     if (contextPropagators == null || contextPropagators.isEmpty()) {
       return new HashMap<>();
     }
 
-    Map<String, Payload> headerData = new HashMap<>(replayContext.getHeader());
     Map<String, Object> contextData = new HashMap<>();
+    Header header =
+        headerWithCodec(
+            io.temporal.api.common.v1.Header.newBuilder()
+                .putAllFields(replayContext.getHeader())
+                .build());
     for (ContextPropagator propagator : contextPropagators) {
+      Map<String, Payload> headerData =
+          propagator.encodeHeaders()
+              ? header.getCodecDecodedValues()
+              : new HashMap<>(header.getValues());
       contextData.put(propagator.getName(), propagator.deserializeContext(headerData));
     }
 
@@ -1636,6 +1882,11 @@ final class SyncWorkflowContext implements WorkflowContext, WorkflowOutboundCall
 
   public Optional<UpdateInfo> getCurrentUpdateInfo() {
     return Optional.ofNullable(currentUpdateInfo.get());
+  }
+
+  private List<EventGroupMarker> eventGroupMarkers(List<EventGroup> directGroups) {
+    return EventGroupScope.current()
+        .toMarkers(directGroups, dataConverterWithCurrentWorkflowContext);
   }
 
   /** Simple wrapper over a failure just to allow completing the CompletablePromise as a failure */

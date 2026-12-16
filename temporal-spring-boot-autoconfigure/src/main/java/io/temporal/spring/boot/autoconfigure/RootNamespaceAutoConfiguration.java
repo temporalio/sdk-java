@@ -1,6 +1,10 @@
 package io.temporal.spring.boot.autoconfigure;
 
 import io.opentracing.Tracer;
+import io.temporal.client.ActivityClient;
+import io.temporal.client.ActivityClientOptions;
+import io.temporal.client.NexusClient;
+import io.temporal.client.NexusClientOptions;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowClientPlugin;
@@ -8,6 +12,8 @@ import io.temporal.client.schedules.ScheduleClient;
 import io.temporal.client.schedules.ScheduleClientOptions;
 import io.temporal.client.schedules.ScheduleClientPlugin;
 import io.temporal.common.converter.DataConverter;
+import io.temporal.common.interceptors.ActivityClientInterceptor;
+import io.temporal.common.interceptors.NexusClientInterceptor;
 import io.temporal.common.interceptors.ScheduleClientInterceptor;
 import io.temporal.common.interceptors.WorkerInterceptor;
 import io.temporal.common.interceptors.WorkflowClientInterceptor;
@@ -38,6 +44,7 @@ import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -75,6 +82,8 @@ public class RootNamespaceAutoConfiguration {
           List<WorkflowClientInterceptor> workflowClientInterceptors,
       @Autowired(required = false) @Nullable
           List<ScheduleClientInterceptor> scheduleClientInterceptors,
+      @Autowired(required = false) @Nullable
+          List<ActivityClientInterceptor> activityClientInterceptors,
       @Autowired(required = false) @Nullable List<WorkerInterceptor> workerInterceptors,
       @Qualifier("temporalTestWorkflowEnvironmentAdapter") @Autowired(required = false) @Nullable
           TestWorkflowEnvironmentAdapter testWorkflowEnvironment,
@@ -89,11 +98,18 @@ public class RootNamespaceAutoConfiguration {
           Map<String, TemporalOptionsCustomizer<ScheduleClientOptions.Builder>>
               scheduleCustomizerMap,
       @Autowired(required = false) @Nullable
+          Map<String, TemporalOptionsCustomizer<ActivityClientOptions.Builder>>
+              activityCustomizerMap,
+      @Autowired(required = false) @Nullable
           Map<String, TemporalOptionsCustomizer<WorkflowImplementationOptions.Builder>>
               workflowImplementationCustomizerMap,
       @Autowired(required = false) @Nullable List<WorkflowClientPlugin> workflowClientPlugins,
       @Autowired(required = false) @Nullable List<ScheduleClientPlugin> scheduleClientPlugins,
-      @Autowired(required = false) @Nullable List<WorkerPlugin> workerPlugins) {
+      @Autowired(required = false) @Nullable List<WorkerPlugin> workerPlugins,
+      @Autowired(required = false) @Nullable List<NexusClientInterceptor> nexusClientInterceptors,
+      @Autowired(required = false) @Nullable
+          Map<String, TemporalOptionsCustomizer<NexusClientOptions.Builder>>
+              nexusClientCustomizerMap) {
     DataConverter chosenDataConverter =
         AutoConfigurationUtils.chooseDataConverter(dataConverters, mainDataConverter, properties);
     List<WorkflowClientInterceptor> chosenClientInterceptors =
@@ -119,6 +135,12 @@ public class RootNamespaceAutoConfiguration {
     List<TemporalOptionsCustomizer<ScheduleClientOptions.Builder>> scheduleCustomizer =
         AutoConfigurationUtils.chooseTemporalCustomizerBeans(
             beanFactory, scheduleCustomizerMap, ScheduleClientOptions.Builder.class, properties);
+    List<TemporalOptionsCustomizer<ActivityClientOptions.Builder>> activityCustomizer =
+        AutoConfigurationUtils.chooseTemporalCustomizerBeans(
+            beanFactory, activityCustomizerMap, ActivityClientOptions.Builder.class, properties);
+    List<TemporalOptionsCustomizer<NexusClientOptions.Builder>> nexusClientCustomizers =
+        AutoConfigurationUtils.chooseTemporalCustomizerBeans(
+            beanFactory, nexusClientCustomizerMap, NexusClientOptions.Builder.class, properties);
     List<TemporalOptionsCustomizer<WorkflowImplementationOptions.Builder>>
         workflowImplementationCustomizer =
             AutoConfigurationUtils.chooseTemporalCustomizerBeans(
@@ -166,7 +188,11 @@ public class RootNamespaceAutoConfiguration {
         workflowImplementationCustomizer,
         filteredClientPlugins,
         filteredSchedulePlugins,
-        filteredWorkerPlugins);
+        filteredWorkerPlugins,
+        activityClientInterceptors,
+        activityCustomizer,
+        nexusClientInterceptors,
+        nexusClientCustomizers);
   }
 
   /** Client */
@@ -187,6 +213,20 @@ public class RootNamespaceAutoConfiguration {
   @Bean(name = "temporalScheduleClient")
   public ScheduleClient scheduleClient(ClientTemplate clientTemplate) {
     return clientTemplate.getScheduleClient();
+  }
+
+  @Primary
+  @Bean(name = "temporalActivityClient")
+  @ConditionalOnMissingBean(ActivityClient.class)
+  public ActivityClient activityClient(ClientTemplate clientTemplate) {
+    return clientTemplate.getActivityClient();
+  }
+
+  @Primary
+  @Bean(name = "temporalNexusClient")
+  @ConditionalOnMissingBean(NexusClient.class)
+  public NexusClient nexusClient(ClientTemplate clientTemplate) {
+    return clientTemplate.getNexusClient();
   }
 
   /** Workers */

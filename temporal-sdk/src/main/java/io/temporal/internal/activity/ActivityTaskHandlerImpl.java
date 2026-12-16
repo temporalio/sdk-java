@@ -103,7 +103,8 @@ public final class ActivityTaskHandlerImpl implements ActivityTaskHandler {
             this.namespace,
             this.taskQueue,
             localActivity,
-            activityTask.getCompletionCallback());
+            activityTask.getCompletionCallback(),
+            localActivity ? activityTask.getLocalActivityArguments() : null);
     ActivityTaskExecutor activity = activities.get(activityType);
     if (activity != null) {
       return activity.execute(activityInfo, metricsScope);
@@ -173,7 +174,7 @@ public final class ActivityTaskHandlerImpl implements ActivityTaskHandler {
   }
 
   @SuppressWarnings("deprecation")
-  static ActivityTaskHandler.Result mapToActivityFailure(
+  public static ActivityTaskHandler.Result mapToActivityFailure(
       Throwable exception,
       String activityId,
       @Nullable Object lastHeartbeatDetails,

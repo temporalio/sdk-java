@@ -23,6 +23,7 @@ import io.temporal.internal.worker.LocalActivityResult;
 import io.temporal.workflow.ChildWorkflowCancellationType;
 import io.temporal.workflow.Functions;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -83,6 +84,8 @@ public class LocalActivityStateMachineTest {
                 null,
                 true,
                 null,
+                null,
+                Collections.emptyList(),
                 null);
         ExecuteLocalActivityParameters parameters2 =
             new ExecuteLocalActivityParameters(
@@ -94,6 +97,8 @@ public class LocalActivityStateMachineTest {
                 null,
                 false,
                 null,
+                null,
+                Collections.emptyList(),
                 null);
         ExecuteLocalActivityParameters parameters3 =
             new ExecuteLocalActivityParameters(
@@ -105,19 +110,21 @@ public class LocalActivityStateMachineTest {
                 null,
                 true,
                 null,
+                null,
+                Collections.emptyList(),
                 null);
 
         builder
-            .<Optional<Payloads>, LocalActivityCallback.LocalActivityFailedException>add2(
+            .<LocalActivityCallback.Output, LocalActivityCallback.LocalActivityFailedException>add2(
                 (r, c) -> stateMachines.scheduleLocalActivityTask(parameters1, c))
             .add((r) -> stateMachines.completeWorkflow(Optional.empty()));
 
         builder
-            .<Optional<Payloads>, LocalActivityCallback.LocalActivityFailedException>add2(
+            .<LocalActivityCallback.Output, LocalActivityCallback.LocalActivityFailedException>add2(
                 (r, c) -> stateMachines.scheduleLocalActivityTask(parameters2, c))
-            .<Optional<Payloads>, LocalActivityCallback.LocalActivityFailedException>add2(
+            .<LocalActivityCallback.Output, LocalActivityCallback.LocalActivityFailedException>add2(
                 (r, c) -> stateMachines.scheduleLocalActivityTask(parameters3, c))
-            .add((r) -> result = r.getT1());
+            .add((r) -> result = r.getT1().payloads);
       }
     }
     /*
@@ -287,9 +294,11 @@ public class LocalActivityStateMachineTest {
                 null,
                 false,
                 null,
+                null,
+                Collections.emptyList(),
                 null);
         builder
-            .<Optional<Payloads>, LocalActivityCallback.LocalActivityFailedException>add2(
+            .<LocalActivityCallback.Output, LocalActivityCallback.LocalActivityFailedException>add2(
                 (r, c) -> stateMachines.scheduleLocalActivityTask(parameters1, c))
             .add((r) -> stateMachines.completeWorkflow(Optional.empty()));
       }
@@ -342,7 +351,8 @@ public class LocalActivityStateMachineTest {
             new StartChildWorkflowExecutionParameters(
                 StartChildWorkflowExecutionCommandAttributes.newBuilder(),
                 ChildWorkflowCancellationType.WAIT_CANCELLATION_REQUESTED,
-                null);
+                null,
+                Collections.emptyList());
         ExecuteLocalActivityParameters parameters1 =
             new ExecuteLocalActivityParameters(
                 PollActivityTaskQueueResponse.newBuilder()
@@ -353,6 +363,8 @@ public class LocalActivityStateMachineTest {
                 null,
                 false,
                 null,
+                null,
+                Collections.emptyList(),
                 null);
         // TODO: This is a workaround for the lack of support for child workflow in the test
         // framework.
@@ -375,7 +387,7 @@ public class LocalActivityStateMachineTest {
                 (r, c) -> {
                   completionCallback.set(c);
                 })
-            .<Optional<Payloads>, LocalActivityCallback.LocalActivityFailedException>add2(
+            .<LocalActivityCallback.Output, LocalActivityCallback.LocalActivityFailedException>add2(
                 (r, c) -> stateMachines.scheduleLocalActivityTask(parameters1, c));
       }
     }

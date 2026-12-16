@@ -173,6 +173,14 @@ public class TracingWorkerInterceptor implements WorkerInterceptor {
     }
 
     @Override
+    public ExecuteNexusOperationOutput<io.temporal.workflow.SignalWithStartWorkflowResponse>
+        executeSignalWithStartWorkflow(
+            ExecuteNexusOperationInput<io.temporal.workflow.SignalWithStartWorkflowResponse>
+                input) {
+      return next.executeSignalWithStartWorkflow(input);
+    }
+
+    @Override
     public <R> ExecuteNexusOperationOutput<R> executeNexusOperation(
         ExecuteNexusOperationInput<R> input) {
       if (!WorkflowUnsafe.isReplaying()) {
@@ -218,11 +226,28 @@ public class TracingWorkerInterceptor implements WorkerInterceptor {
     }
 
     @Override
+    public void sleep(Duration duration, TimerOptions options) {
+      if (!WorkflowUnsafe.isReplaying()) {
+        trace.add("sleep " + duration);
+      }
+      next.sleep(duration, options);
+    }
+
+    @Override
     public boolean await(Duration timeout, String reason, Supplier<Boolean> unblockCondition) {
       if (!WorkflowUnsafe.isReplaying()) {
         trace.add("await " + timeout + " " + reason);
       }
       return next.await(timeout, reason, unblockCondition);
+    }
+
+    @Override
+    public boolean await(
+        Duration timeout, TimerOptions options, String reason, Supplier<Boolean> unblockCondition) {
+      if (!WorkflowUnsafe.isReplaying()) {
+        trace.add("await " + timeout + " " + reason);
+      }
+      return next.await(timeout, options, reason, unblockCondition);
     }
 
     @Override
@@ -299,6 +324,15 @@ public class TracingWorkerInterceptor implements WorkerInterceptor {
         trace.add("getVersion");
       }
       return next.getVersion(changeId, minSupported, maxSupported);
+    }
+
+    @Override
+    public int getVersion(
+        String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
+      if (!WorkflowUnsafe.isReplaying()) {
+        trace.add("getVersion");
+      }
+      return next.getVersion(changeId, minSupported, maxSupported, options);
     }
 
     @Override
@@ -412,11 +446,28 @@ public class TracingWorkerInterceptor implements WorkerInterceptor {
     }
 
     @Override
+    public void upsertTypedSearchAttributes(
+        UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
+      if (!WorkflowUnsafe.isReplaying()) {
+        trace.add("upsertTypedSearchAttributes");
+      }
+      next.upsertTypedSearchAttributes(options, searchAttributeUpdates);
+    }
+
+    @Override
     public void upsertMemo(Map<String, Object> memo) {
       if (!WorkflowUnsafe.isReplaying()) {
         trace.add("upsertMemo");
       }
       next.upsertMemo(memo);
+    }
+
+    @Override
+    public void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
+      if (!WorkflowUnsafe.isReplaying()) {
+        trace.add("upsertMemo");
+      }
+      next.upsertMemo(memo, options);
     }
 
     @Override

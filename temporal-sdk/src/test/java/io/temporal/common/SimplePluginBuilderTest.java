@@ -46,6 +46,13 @@ public class SimplePluginBuilderTest {
   }
 
   @Test
+  public void testSimplePluginVersion() {
+    assertEquals("1.2.3", SimplePlugin.newBuilder("test").setVersion("1.2.3").build().getVersion());
+    assertEquals("", SimplePlugin.newBuilder("test").build().getVersion());
+    assertEquals("", new SimplePlugin("test") {}.getVersion());
+  }
+
+  @Test
   public void testSimplePluginImplementsAllInterfaces() {
     SimplePlugin plugin = SimplePlugin.newBuilder("test").build();
     assertTrue(

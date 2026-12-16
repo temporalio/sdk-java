@@ -2,6 +2,7 @@ package io.temporal.internal.client;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -10,9 +11,10 @@ import io.temporal.api.common.v1.Link;
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.workflowservice.v1.StartActivityExecutionRequest;
 import io.temporal.api.workflowservice.v1.StartActivityExecutionResponse;
-import io.temporal.client.ActivityClientOptions;
 import io.temporal.client.StartActivityOptions;
 import io.temporal.client.WorkflowClient;
+import io.temporal.common.converter.DefaultDataConverter;
+import io.temporal.common.converter.TransferTypeTestModel;
 import io.temporal.common.interceptors.ActivityClientCallsInterceptor.StartActivityInput;
 import io.temporal.common.interceptors.Header;
 import io.temporal.internal.client.external.GenericWorkflowClient;
@@ -22,6 +24,7 @@ import io.temporal.internal.nexus.NexusOperationMetadata;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.After;
 import org.junit.Assert;
@@ -49,11 +52,7 @@ public class RootActivityClientInvokerTest {
                 .build());
     invoker =
         new RootActivityClientInvoker(
-            genericClient,
-            ActivityClientOptions.newBuilder()
-                .setNamespace(NAMESPACE)
-                .setIdentity("test-identity")
-                .build());
+            genericClient, NAMESPACE, "test-identity", DefaultDataConverter.newDefaultInstance());
     nexusContext =
         new InternalNexusOperationContext(
             NAMESPACE,
@@ -77,6 +76,7 @@ public class RootActivityClientInvokerTest {
         new NexusOperationMetadata(
             "nexus-request-id", "http://localhost/callback", callbackHeaders);
     nexusContext.setNexusOperationMetadata(metadata);
+    nexusContext.setRequestId("nexus-request-id");
     Link link = workflowEventLink();
     nexusContext.setRequestLinks(Collections.singletonList(link));
 
@@ -112,6 +112,7 @@ public class RootActivityClientInvokerTest {
         new NexusOperationMetadata(
             "nexus-request-id", "", Collections.singletonMap("Custom-Header", "value"));
     nexusContext.setNexusOperationMetadata(metadata);
+    nexusContext.setRequestId("nexus-request-id");
     Link link = workflowEventLink();
     nexusContext.setRequestLinks(Collections.singletonList(link));
 
@@ -126,14 +127,85 @@ public class RootActivityClientInvokerTest {
     Assert.assertEquals(0, request.getCompletionCallbacksCount());
     Assert.assertTrue(request.getOnConflictOptions().getAttachRequestId());
     Assert.assertTrue(request.getOnConflictOptions().getAttachLinks());
-    Assert.assertTrue(request.getOnConflictOptions().getAttachCompletionCallbacks());
+    Assert.assertFalse(request.getOnConflictOptions().getAttachCompletionCallbacks());
     Assert.assertNotNull(metadata.operationToken);
     Assert.assertEquals(Collections.singletonList(activityLink()), nexusContext.getResponseLinks());
   }
 
   @Test
-  public void nexusContextWithoutMetadataStartsOrdinaryActivity() {
-    nexusContext.setRequestLinks(Collections.singletonList(workflowEventLink()));
+  public void metadataWithEmptyCallbackUrlAndNoLinksOmitsOnConflictOptions() {
+    NexusOperationMetadata metadata =
+        new NexusOperationMetadata(
+            "nexus-request-id", "", Collections.singletonMap("Custom-Header", "value"));
+    nexusContext.setNexusOperationMetadata(metadata);
+    nexusContext.setRequestId("nexus-request-id");
+
+    invoker.startActivity(newStartActivityInput());
+
+    ArgumentCaptor<StartActivityExecutionRequest> captor =
+        ArgumentCaptor.forClass(StartActivityExecutionRequest.class);
+    verify(genericClient).startActivity(captor.capture());
+    StartActivityExecutionRequest request = captor.getValue();
+    Assert.assertEquals("nexus-request-id", request.getRequestId());
+    Assert.assertEquals(0, request.getLinksCount());
+    Assert.assertEquals(0, request.getCompletionCallbacksCount());
+    Assert.assertFalse(request.hasOnConflictOptions());
+  }
+
+  @Test
+  public void nexusContextWithoutMetadataGetsAmbientLinksAndAmbientRequestIdButNoCallback() {
+    Link link = workflowEventLink();
+    nexusContext.setRequestLinks(Collections.singletonList(link));
+    nexusContext.setRequestId("ambient-nexus-request-id");
+
+    invoker.startActivity(newStartActivityInput());
+
+    ArgumentCaptor<StartActivityExecutionRequest> captor =
+        ArgumentCaptor.forClass(StartActivityExecutionRequest.class);
+    verify(genericClient).startActivity(captor.capture());
+    StartActivityExecutionRequest request = captor.getValue();
+    Assert.assertEquals("ambient-nexus-request-id", request.getRequestId());
+    Assert.assertEquals(Collections.singletonList(link), request.getLinksList());
+    Assert.assertEquals(0, request.getCompletionCallbacksCount());
+    Assert.assertTrue(request.getOnConflictOptions().getAttachRequestId());
+    Assert.assertTrue(request.getOnConflictOptions().getAttachLinks());
+    Assert.assertFalse(request.getOnConflictOptions().getAttachCompletionCallbacks());
+    Assert.assertEquals(Collections.singletonList(activityLink()), nexusContext.getResponseLinks());
+  }
+
+  @Test
+  public void twoStartsInTheSameInvocationShareTheAmbientRequestId() {
+    nexusContext.setRequestId("ambient-nexus-request-id");
+
+    invoker.startActivity(newStartActivityInput());
+    invoker.startActivity(newStartActivityInput());
+
+    ArgumentCaptor<StartActivityExecutionRequest> captor =
+        ArgumentCaptor.forClass(StartActivityExecutionRequest.class);
+    verify(genericClient, times(2)).startActivity(captor.capture());
+    List<StartActivityExecutionRequest> requests = captor.getAllValues();
+    Assert.assertEquals("ambient-nexus-request-id", requests.get(0).getRequestId());
+    Assert.assertEquals("ambient-nexus-request-id", requests.get(1).getRequestId());
+  }
+
+  @Test
+  public void nexusContextWithoutAmbientStateStartsOrdinaryActivity() {
+    invoker.startActivity(newStartActivityInput());
+
+    ArgumentCaptor<StartActivityExecutionRequest> captor =
+        ArgumentCaptor.forClass(StartActivityExecutionRequest.class);
+    verify(genericClient).startActivity(captor.capture());
+    StartActivityExecutionRequest request = captor.getValue();
+    Assert.assertFalse(request.getRequestId().isEmpty());
+    Assert.assertEquals(0, request.getLinksCount());
+    Assert.assertEquals(0, request.getCompletionCallbacksCount());
+    Assert.assertFalse(request.hasOnConflictOptions());
+    Assert.assertEquals(Collections.singletonList(activityLink()), nexusContext.getResponseLinks());
+  }
+
+  @Test
+  public void outsideNexusContextStartsOrdinaryActivity() {
+    CurrentNexusOperationContext.unset();
 
     invoker.startActivity(newStartActivityInput());
 
@@ -165,6 +237,34 @@ public class RootActivityClientInvokerTest {
                         "TestActivity", Collections.emptyList(), options, Header.empty())));
 
     Assert.assertEquals("taskQueue must not be null or empty", exception.getMessage());
+  }
+
+  @Test
+  public void startUsesTheInternalTransferAwareConverter() {
+    invoker =
+        new RootActivityClientInvoker(
+            genericClient,
+            NAMESPACE,
+            "test-identity",
+            ClientDataConverterFactory.forClient(DefaultDataConverter.newDefaultInstance()));
+    invoker.startActivity(
+        new StartActivityInput(
+            "TestActivity",
+            Collections.singletonList(new TransferTypeTestModel("value")),
+            newStartActivityInput().getOptions(),
+            Header.empty()));
+
+    ArgumentCaptor<StartActivityExecutionRequest> captor =
+        ArgumentCaptor.forClass(StartActivityExecutionRequest.class);
+    verify(genericClient).startActivity(captor.capture());
+    Assert.assertEquals(
+        "google.protobuf.StringValue",
+        captor
+            .getValue()
+            .getInput()
+            .getPayloads(0)
+            .getMetadataOrThrow("messageType")
+            .toStringUtf8());
   }
 
   private static StartActivityInput newStartActivityInput() {

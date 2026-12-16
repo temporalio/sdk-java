@@ -12,6 +12,7 @@ Java SDK:
 - [Java SDK documentation](https://docs.temporal.io/docs/java/introduction)
 - [Javadoc API reference](https://www.javadoc.io/doc/io.temporal/temporal-sdk/latest/index.html)
 - [Sample applications](https://github.com/temporalio/samples-java#samples-directory)
+- [Spring AI integration](https://github.com/temporalio/ai-integrations/tree/main/java/spring-ai)
 
 Temporal:
 
@@ -45,6 +46,16 @@ or to *build.gradle*:
 The Temporal Java SDK currently supports `protobuf-java` 3.x and 4.x. To support these, the Temporal Java SDK allows any protobuf library >= 3.25.
 Temporal strongly recommends using the latest `protobuf-java` 4.x library unless you absolutely cannot. 
 If you cannot use protobuf-java 3.25 >=, you can try `temporal-shaded` which includes a shaded version of the `protobuf-java` library.
+
+## Post-quantum TLS key exchange
+
+The SDK's bundled BoringSSL provider, accessed through Netty/tcnative, prefers
+`X25519MLKEM768`, a hybrid X25519/ML-KEM-768 key-exchange group, for TLS 1.3.
+Actual negotiation depends on the active TLS provider, runtime, client configuration,
+and server or TLS terminator. Applications using a Java TLS provider instead depend
+on that provider's post-quantum support.
+
+**This transition does not add post-quantum server or mTLS client certificate authentication.**
 
 ## Contributing
 
