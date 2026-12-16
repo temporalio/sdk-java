@@ -3,7 +3,6 @@ package io.temporal.client;
 import static io.temporal.testUtils.Eventually.assertEventually;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 import io.temporal.common.interceptors.WorkflowClientCallsInterceptor;
@@ -55,16 +54,17 @@ public class ListWorkflowExecutionsInterceptorTest {
         .start();
 
     String query = "TaskQueue='" + testWorkflowRule.getTaskQueue() + "'";
-    // Wait through the unintercepted client so the assertion below still verifies exactly one
-    // intercepted call.
+    AtomicInteger attempts = new AtomicInteger();
+    // Visibility reads are eventually consistent, so retry the intercepted query itself.
     assertEventually(
         Duration.ofSeconds(10),
-        () ->
-            assertTrue(
-                testWorkflowRule.getWorkflowClient().listExecutions(query).findAny().isPresent()));
-    java.util.List<WorkflowExecutionMetadata> result =
-        workflowClient.listExecutions(query).collect(java.util.stream.Collectors.toList());
-    assertFalse(result.isEmpty());
-    assertEquals(1, intercepted.get());
+        () -> {
+          attempts.incrementAndGet();
+          java.util.List<WorkflowExecutionMetadata> result =
+              workflowClient.listExecutions(query).collect(java.util.stream.Collectors.toList());
+          assertFalse(result.isEmpty());
+        });
+    // Check outside the retry so missing or duplicate interceptions cannot be retried away.
+    assertEquals(attempts.get(), intercepted.get());
   }
 }
