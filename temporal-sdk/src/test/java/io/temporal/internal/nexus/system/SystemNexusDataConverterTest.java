@@ -133,23 +133,21 @@ public class SystemNexusDataConverterTest {
   }
 
   @Test
-  public void requestRoundTripsAndDecodesEachEmbeddedPayloadAsAnObject() {
-    SignalWithStartWorkflowRequest request = request("target");
+  public void requestPayloadSequenceDecodingIsExplicitlyUnsupported() {
     SystemNexusDataConverter converter =
         new SystemNexusDataConverter(DefaultDataConverter.STANDARD_INSTANCE);
-    Payload encoded = converter.toPayload(request).get();
-
-    SignalWithStartWorkflowRequest decoded =
-        converter.fromPayload(
-            encoded, SignalWithStartWorkflowRequest.class, SignalWithStartWorkflowRequest.class);
-
-    assertEquals(Arrays.asList("workflow", 42), decoded.getArgs());
-    assertEquals(Collections.singletonList("signal"), decoded.getSignalArgs());
-    assertEquals(Collections.singletonMap("memo", "value"), decoded.getMemo());
-    assertEquals(request.getHeaders(), decoded.getHeaders());
-    assertEquals("summary", decoded.getUserMetadata().getStaticSummary());
-    assertEquals("target", decoded.getWorkflowId());
-    assertEquals("destination", decoded.getNamespace());
+    Payload encoded = converter.toPayload(request("target")).get();
+    UnsupportedOperationException failure =
+        assertThrows(
+            UnsupportedOperationException.class,
+            () ->
+                converter.fromPayload(
+                    encoded,
+                    SignalWithStartWorkflowRequest.class,
+                    SignalWithStartWorkflowRequest.class));
+    assertEquals(
+        "Decoding payload sequences is not implemented for workflow-side bindings",
+        failure.getMessage());
     assertThrows(IllegalStateException.class, SystemNexusDataConverter::currentDataConverter);
   }
 

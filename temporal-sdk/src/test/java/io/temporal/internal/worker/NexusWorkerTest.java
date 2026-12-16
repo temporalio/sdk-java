@@ -30,6 +30,7 @@ import io.nexusrpc.handler.HandlerException;
 import io.nexusrpc.handler.OperationHandler;
 import io.nexusrpc.handler.OperationImpl;
 import io.nexusrpc.handler.ServiceImpl;
+import io.temporal.api.common.v1.Memo;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.enums.v1.NexusHandlerErrorRetryBehavior;
@@ -456,7 +457,8 @@ public class NexusWorkerTest {
       ExternalStorageRunner storage = withStorage ? encodingStorage(driver) : null;
       SignalWithStartWorkflowExecutionRequest.Builder request =
           SignalWithStartWorkflowExecutionRequest.newBuilder()
-              .setInput(converter.toPayloads("workflow-input").get());
+              .setMemo(
+                  Memo.newBuilder().putFields("memo", converter.toPayload("workflow-input").get()));
       if (storage != null) {
         storage.store(request, null, null, CancellationToken.none());
         ExternalStorageOperations.encodeReferences(storage, request, codec);
@@ -502,7 +504,8 @@ public class NexusWorkerTest {
           ArgumentCaptor.forClass(RespondNexusTaskCompletedRequest.class);
       verify(fixture.blockingStub).respondNexusTaskCompleted(sent.capture());
       assertTrue(mode, sent.getValue().getResponse().getStartOperation().hasSyncSuccess());
-      assertEquals(mode, Collections.singletonList("workflow-input"), service.input.getArgs());
+      assertEquals(
+          mode, Collections.singletonMap("memo", "workflow-input"), service.input.getMemo());
       assertEquals(mode, withStorage, driver.retrieves.get() > 0);
     }
   }

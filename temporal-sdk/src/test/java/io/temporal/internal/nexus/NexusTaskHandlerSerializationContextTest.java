@@ -102,13 +102,13 @@ public class NexusTaskHandlerSerializationContextTest {
     DataConverter callerConverter = signingConverter(new SigningCodec());
     SigningCodec handlerCodec = new SigningCodec();
     DataConverter handlerConverter = signingConverter(handlerCodec);
-    // The caller codec encodes the embedded argument under the operation context. The envelope
+    // The caller codec encodes the embedded memo value under the operation context. The envelope
     // does not go through the codec.
     Payload input =
         new SystemNexusDataConverter(callerConverter.withContext(expected))
             .toPayload(
                 SignalWithStartWorkflowRequest.newBuilder()
-                    .setArgs(Collections.singletonList("system-input"))
+                    .setMemo(Collections.singletonMap("name", "system-input"))
                     .build())
             .get();
     Assert.assertTrue(SystemNexusPayloads.isSystemPayload(input));
@@ -127,7 +127,7 @@ public class NexusTaskHandlerSerializationContextTest {
             .withContext(expected)
             .fromPayload(resultPayload, String.class, String.class));
     Assert.assertEquals(
-        "the handler should decode the embedded argument and encode the result under the "
+        "the handler should decode the embedded memo value and encode the result under the "
             + "operation's context",
         java.util.Arrays.asList(expected, expected),
         handlerCodec.contexts());
@@ -308,7 +308,7 @@ public class NexusTaskHandlerSerializationContextTest {
     @OperationImpl
     public OperationHandler<SignalWithStartWorkflowRequest, String> operation() {
       return io.nexusrpc.handler.OperationHandler.sync(
-          (ctx, details, input) -> "Hello, " + input.getArgs().get(0) + "!");
+          (ctx, details, input) -> "Hello, " + input.getMemo().get("name") + "!");
     }
   }
 

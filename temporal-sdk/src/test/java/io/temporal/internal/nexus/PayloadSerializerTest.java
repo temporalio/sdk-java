@@ -1,5 +1,6 @@
 package io.temporal.internal.nexus;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.common.reflect.TypeToken;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.InvalidProtocolBufferException;
@@ -257,7 +258,7 @@ public class PayloadSerializerTest {
     PayloadCodecException original = new PayloadCodecException("codec server unavailable");
     PayloadSerializer serializer = failingSerializer(null, original);
     PayloadSerializer.Content content =
-        systemContent(dataConverter, signalWithStart(Collections.singletonList("test")));
+        systemContent(dataConverter, withMemo(Collections.singletonMap("memo", "test")));
 
     Assert.assertSame(
         original,
@@ -289,8 +290,7 @@ public class PayloadSerializerTest {
             .setNamespace("namespace")
             .setTaskQueue("task-queue")
             .setSignal("signal")
-            .setArgs(Arrays.asList("first", "second"))
-            .setSignalArgs(Collections.singletonList("signal-input"))
+            .setMemo(ImmutableMap.of("first", "a", "second", "b"))
             .build();
     AtomicInteger decodes = new AtomicInteger();
     PayloadSerializer serializer =
@@ -299,7 +299,6 @@ public class PayloadSerializerTest {
               @Override
               public <T> T fromPayload(Payload payload, Class<T> valueClass, Type valueType) {
                 Assert.assertFalse(SystemNexusPayloads.isSystemPayload(payload));
-                Assert.assertEquals(Object.class, valueClass);
                 decodes.incrementAndGet();
                 return valueClass.cast(
                     "converted-" + dataConverter.fromPayload(payload, String.class, String.class));
@@ -311,10 +310,9 @@ public class PayloadSerializerTest {
             serializer.deserialize(
                 systemContent(dataConverter, request), SignalWithStartWorkflowRequest.class);
 
-    Assert.assertEquals(3, decodes.get());
-    Assert.assertEquals(Arrays.asList("converted-first", "converted-second"), result.getArgs());
+    Assert.assertEquals(2, decodes.get());
     Assert.assertEquals(
-        Collections.singletonList("converted-signal-input"), result.getSignalArgs());
+        ImmutableMap.of("first", "converted-a", "second", "converted-b"), result.getMemo());
     Assert.assertEquals("workflow", result.getWorkflow());
     Assert.assertEquals("workflow-id", result.getWorkflowId());
     Assert.assertEquals("namespace", result.getNamespace());
@@ -365,8 +363,8 @@ public class PayloadSerializerTest {
     }
   }
 
-  private static SignalWithStartWorkflowRequest signalWithStart(List<Object> args) {
-    return SignalWithStartWorkflowRequest.newBuilder().setArgs(args).build();
+  private static SignalWithStartWorkflowRequest withMemo(Map<String, Object> memo) {
+    return SignalWithStartWorkflowRequest.newBuilder().setMemo(memo).build();
   }
 
   /** The content of a system Nexus envelope with payloads that {@code converter} encodes. */
