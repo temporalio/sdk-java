@@ -82,13 +82,18 @@ public class WorkflowExecutionUtils {
       case EVENT_TYPE_WORKFLOW_EXECUTION_TERMINATED:
         WorkflowExecutionTerminatedEventAttributes terminated =
             closeEvent.getWorkflowExecutionTerminatedEventAttributes();
+        Optional<Payloads> terminationDetails =
+            terminated.hasDetails() ? Optional.of(terminated.getDetails()) : Optional.empty();
         throw new WorkflowFailedException(
             workflowExecution,
             workflowType.orElse(null),
             closeEvent.getEventType(),
             -1,
             RetryState.RETRY_STATE_NON_RETRYABLE_FAILURE,
-            new TerminatedFailure(terminated.getReason(), null));
+            new TerminatedFailure(
+                terminated.getReason(),
+                new EncodedValues(terminationDetails, dataConverter),
+                null));
       case EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT:
         WorkflowExecutionTimedOutEventAttributes timedOut =
             closeEvent.getWorkflowExecutionTimedOutEventAttributes();
