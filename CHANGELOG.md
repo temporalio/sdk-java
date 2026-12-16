@@ -35,6 +35,17 @@ to docs, or any other relevant information.
   and so do System Nexus operations that declare no target of their own.
 
 ### Changed
+- **Local Activities without an explicit `scheduleToStartTimeout` or `scheduleToCloseTimeout` now
+  fail with a recorded `TIMEOUT_TYPE_SCHEDULE_TO_START` after a bounded slot-wait instead of
+  waiting indefinitely when all Local Activity execution slots are occupied (fixes
+  [#2823](https://github.com/temporalio/sdk-java/issues/2823)). Previously such activities could
+  hang until the workflow execution timeout with no failure marker. The implicit bound is 30
+  seconds and applies only when neither timeout is configured; an explicit `scheduleToCloseTimeout`
+  still bounds the wait on its own. **Experimental**:
+  `WorkerOptions.Builder.setDefaultLocalActivityScheduleToStartTimeout` configures a worker-level
+  default that applies whenever the activity does not set its own scheduleToStart timeout —
+  including when the activity sets `scheduleToCloseTimeout`, since it is an independent
+  queue-wait limit. Running activity code is never interrupted; only the slot wait is bounded.
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
   activity that a Nexus handler started, and the outcome of an update it sent, with the Nexus
   operation as the target instead of the backing execution. Completing such an activity from a
