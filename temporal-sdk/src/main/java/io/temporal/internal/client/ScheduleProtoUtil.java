@@ -514,10 +514,14 @@ public class ScheduleProtoUtil {
         userMetadata =
             new DescribedUserMetadata(
                 startWfAction.getUserMetadata(),
-                dataConverterWithWorkflowContext.fromPayload(
-                    startWfAction.getUserMetadata().getSummary(), String.class, String.class),
-                dataConverterWithWorkflowContext.fromPayload(
-                    startWfAction.getUserMetadata().getDetails(), String.class, String.class));
+                startWfAction.getUserMetadata().hasSummary()
+                    ? dataConverterWithWorkflowContext.fromPayload(
+                        startWfAction.getUserMetadata().getSummary(), String.class, String.class)
+                    : null,
+                startWfAction.getUserMetadata().hasDetails()
+                    ? dataConverterWithWorkflowContext.fromPayload(
+                        startWfAction.getUserMetadata().getDetails(), String.class, String.class)
+                    : null);
         wfOptionsBuilder.setStaticSummary(userMetadata.summary);
         wfOptionsBuilder.setStaticDetails(userMetadata.details);
       }
