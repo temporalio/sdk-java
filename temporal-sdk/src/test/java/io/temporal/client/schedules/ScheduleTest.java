@@ -18,6 +18,7 @@ import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -714,41 +715,35 @@ public class ScheduleTest {
     TracingScheduleInterceptor.FilteredTrace ft = new TracingScheduleInterceptor.FilteredTrace();
     String scheduleId = UUID.randomUUID().toString();
     TracingScheduleInterceptor interceptor = new TracingScheduleInterceptor(ft);
-    interceptor.setExpected(
-        "createSchedule: " + scheduleId,
-        "listSchedules",
-        "describeSchedule: " + scheduleId,
-        "pauseSchedule: " + scheduleId,
-        "unpauseSchedule: " + scheduleId,
-        "triggerSchedule: " + scheduleId,
-        "backfillSchedule: " + scheduleId,
-        "describeSchedule: " + scheduleId, // Updating a schedule implicitly calls describe.
-        "updateSchedule: " + scheduleId,
-        "deleteSchedule: " + scheduleId);
+    List<String> expected = new ArrayList<>();
+    expected.add("createSchedule: " + scheduleId);
     ScheduleClient client = createScheduleClient(interceptor);
     ScheduleHandle handle =
         client.createSchedule(
             scheduleId, createTestSchedule().build(), ScheduleOptions.newBuilder().build());
     try {
-      // Wait for the eventually consistent schedule list without recording extra interceptor calls.
-      ScheduleClient visibilityClient = createScheduleClient();
       Eventually.assertEventually(
           Duration.ofSeconds(30),
           () -> {
-            long matchingSchedules =
-                visibilityClient
-                    .listSchedules()
-                    .filter(s -> s.getScheduleId().equals(scheduleId))
-                    .count();
-            Assert.assertEquals(1, matchingSchedules);
+            expected.add("listSchedules");
+            try (Stream<ScheduleListDescription> scheduleStream = client.listSchedules()) {
+              List<ScheduleListDescription> listedSchedules =
+                  scheduleStream
+                      .filter(s -> s.getScheduleId().equals(scheduleId))
+                      .collect(Collectors.toList());
+              Assert.assertEquals(1, listedSchedules.size());
+            }
           });
-      // List all schedules and filter.
-      Stream<ScheduleListDescription> scheduleStream = client.listSchedules();
-      List<ScheduleListDescription> listedSchedules =
-          scheduleStream
-              .filter(s -> s.getScheduleId().equals(scheduleId))
-              .collect(Collectors.toList());
-      Assert.assertEquals(1, listedSchedules.size());
+      expected.addAll(
+          Arrays.asList(
+              "describeSchedule: " + scheduleId,
+              "pauseSchedule: " + scheduleId,
+              "unpauseSchedule: " + scheduleId,
+              "triggerSchedule: " + scheduleId,
+              "backfillSchedule: " + scheduleId,
+              "describeSchedule: " + scheduleId, // Updating implicitly calls describe.
+              "updateSchedule: " + scheduleId,
+              "deleteSchedule: " + scheduleId));
       // Verify the schedule description
       handle.describe();
       handle.pause();
@@ -759,6 +754,7 @@ public class ScheduleTest {
     } finally {
       handle.delete();
     }
+    interceptor.setExpected(expected.toArray(new String[0]));
     interceptor.assertExpected();
   }
 
