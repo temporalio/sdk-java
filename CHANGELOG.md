@@ -23,6 +23,13 @@ to docs, or any other relevant information.
 - **Update queries for opt-in worker-command metrics.** The `task_queue` label now uses the
   full control queue name so workers on different control queues report separate gauges.
   Queries that match `task_queue=temporal-sys-worker-commands` need to match the full queue names.
+- **Update code that reads a canceled child's details as a raw `Payloads` value.** A parent now
+  gets a canceled child's details decoded, from the `CanceledFailure` cause of its
+  `ChildWorkflowFailure`, and none when the child sent none. Before, `getDetails()` always held one
+  value: the raw `Payloads` proto, or `null` for a child canceled before it started. A workflow
+  whose commands depend on `getSize()` or on that raw value can fail with a non-determinism error
+  when a run started before the upgrade is replayed. Guard that code with `Workflow.getVersion`,
+  or let those runs finish before upgrading.
 
 ### Added
 - Add workflow-side signal-with-start through generated System Nexus APIs, with typed method
