@@ -372,7 +372,9 @@ public class ExternalStoragePayloadTransformerTest {
 
     CompletableFuture<List<Payload>> result =
         transformer.store(Collections.singletonList(payload("a")), null, CancellationToken.none());
-    assertSame(cancelled, assertThrows(CancellationException.class, result::get));
+    assertThrows(CancellationException.class, result::get);
+    // From JDK 23, get() throws a new CancellationException that has the original as its cause.
+    assertSame(cancelled, result.handle((payloads, failure) -> failure).join());
   }
 
   @Test
