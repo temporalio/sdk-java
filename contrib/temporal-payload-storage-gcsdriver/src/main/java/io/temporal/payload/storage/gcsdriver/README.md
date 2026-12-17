@@ -114,10 +114,11 @@ operation, and a SHA-256 hash:
 v0/ns/{namespace}/wt/{workflow-type}/wi/{workflow-id}/ri/{run-id}/d/sha256/{hex-digest}
 v0/ns/{namespace}/at/{activity-type}/ai/{activity-id}/ri/{run-id}/d/sha256/{hex-digest}
 v0/ep/{endpoint}/sv/{service}/op/{operation}/d/sha256/{hex-digest}
-v0/d/sha256/{hex-digest}
+v0/ns/{namespace}/d/sha256/{hex-digest}
 ```
 
-The last form is used when no target is available, or a Nexus target has no endpoint. Empty or
+The last form is used when no target is available, or a Nexus target has no endpoint. It is scoped
+to the namespace of the client or worker storing the payload (`null` when it is unknown). Empty or
 missing fields use `null`, including an empty namespace on a workflow or activity target. Names
 preserve Unicode and escape characters that interfere with
 [GCS tools](https://cloud.google.com/storage/docs/objects#naming), including `/` and `%` within

@@ -56,6 +56,10 @@ to docs, or any other relevant information.
   under `v0/ep/{endpoint}/sv/{service}/op/{operation}/d/sha256/{hash}`, scoped by the endpoint
   instead of a namespace, so the caller and the handler share one prefix. A policy that allows only
   `v0/ns/*` must also allow `v0/ep/*`. Existing objects remain retrievable.
+- **Experimental**: The GCS storage driver now writes payloads stored without a target, or with a
+  Nexus target that has no endpoint, under `v0/ns/{namespace}/d/sha256/{hash}`, using the namespace
+  of the storing client or worker (`null` when it is unknown), instead of `v0/d/sha256/{hash}`. A
+  policy that allows only `v0/d/*` must also allow `v0/ns/*`. Existing objects remain retrievable.
 - **Experimental**: Clients and workers with external storage configured now encode new storage
   references with the payload codec and mark them with `__temporal_external_storage_reference`
   metadata, so a codec can encrypt or sign references like any other payload.

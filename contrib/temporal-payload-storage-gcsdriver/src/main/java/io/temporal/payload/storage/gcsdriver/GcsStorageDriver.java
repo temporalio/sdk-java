@@ -82,7 +82,8 @@ public final class GcsStorageDriver implements StorageDriver {
         }
         byte[] data = payload.toByteArray();
         String hash = PayloadHasher.sha256Hex(data);
-        String objectName = GcsStorageKey.forPayload(context.getTarget(), hash);
+        String objectName =
+            GcsStorageKey.forPayload(context.getTarget(), context.getNamespace(), hash);
         prepared.add(new PreparedPayload(bucket, data, objectName, hash));
       }
       describeSuffix = prepared.isEmpty() ? "" : describeSuffix();
