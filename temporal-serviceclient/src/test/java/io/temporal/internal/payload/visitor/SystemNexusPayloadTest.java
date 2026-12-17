@@ -68,29 +68,84 @@ public class SystemNexusPayloadTest {
   }
 
   @Test
-  public void rejectsUnknownAndMalformedMarkedPayloads() {
-    Payload unknown =
-        SystemNexusPayloads.pack(SignalWithStartWorkflowExecutionRequest.getDefaultInstance())
-            .toBuilder()
-            .putMetadata("messageType", ByteString.copyFromUtf8("unknown.Message"))
-            .build();
-    Payload malformed =
-        SystemNexusPayloads.pack(SignalWithStartWorkflowExecutionRequest.getDefaultInstance())
-            .toBuilder()
-            .setData(ByteString.copyFrom(new byte[] {(byte) 0xff}))
-            .build();
-    for (Payload value : Arrays.asList(unknown, malformed)) {
-      CompletionException error =
-          assertThrows(
-              CompletionException.class,
-              () ->
-                  PayloadVisitors.visit(
-                          Payloads.newBuilder().addPayloads(value).build(),
-                          PayloadVisitorOptions.newBuilder(
-                                  (context, values) -> CompletableFuture.completedFuture(values))
-                              .build())
-                      .join());
-      assertTrue(error.getCause() instanceof VisitorException);
-    }
+  public void rejectsAnUnsupportedEncoding() {
+    SystemPayloadException error =
+        visitInvalid(
+            envelope().putMetadata("encoding", ByteString.copyFromUtf8("json/plain")).build());
+    assertEquals(SystemPayloadException.Reason.UNSUPPORTED_ENCODING, error.getReason());
+    assertEquals(
+        "temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest",
+        error.getMessageType());
+  }
+
+  @Test
+  public void rejectsAMissingMessageType() {
+    SystemPayloadException error = visitInvalid(envelope().removeMetadata("messageType").build());
+    assertEquals(SystemPayloadException.Reason.MISSING_MESSAGE_TYPE, error.getReason());
+    assertEquals("", error.getMessageType());
+  }
+
+  @Test
+  public void rejectsAnUnknownMessageType() {
+    SystemPayloadException error =
+        visitInvalid(
+            envelope()
+                .putMetadata("messageType", ByteString.copyFromUtf8("unknown.Message"))
+                .build());
+    assertEquals(SystemPayloadException.Reason.UNKNOWN_MESSAGE_TYPE, error.getReason());
+    assertEquals("unknown.Message", error.getMessageType());
+  }
+
+  @Test
+  public void rejectsMalformedData() {
+    SystemPayloadException error =
+        visitInvalid(envelope().setData(ByteString.copyFrom(new byte[] {(byte) 0xff})).build());
+    assertEquals(SystemPayloadException.Reason.MALFORMED_DATA, error.getReason());
+    assertEquals(
+        "temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest",
+        error.getMessageType());
+  }
+
+  @Test
+  public void doesNotWrapVisitorFailuresInAValidEnvelope() {
+    IllegalStateException failure = new IllegalStateException("visitor failed");
+    Payload valid =
+        SystemNexusPayloads.pack(
+            SignalWithStartWorkflowExecutionRequest.newBuilder()
+                .setInput(Payloads.newBuilder().addPayloads(payload("workflow")))
+                .build());
+    CompletionException error =
+        assertThrows(
+            CompletionException.class,
+            () ->
+                PayloadVisitors.visit(
+                        Payloads.newBuilder().addPayloads(valid).build(),
+                        PayloadVisitorOptions.newBuilder(
+                                (context, values) -> {
+                                  throw failure;
+                                })
+                            .build())
+                    .join());
+    assertSame(failure, error.getCause());
+  }
+
+  private static Payload.Builder envelope() {
+    return SystemNexusPayloads.pack(SignalWithStartWorkflowExecutionRequest.getDefaultInstance())
+        .toBuilder();
+  }
+
+  private static SystemPayloadException visitInvalid(Payload value) {
+    CompletionException error =
+        assertThrows(
+            CompletionException.class,
+            () ->
+                PayloadVisitors.visit(
+                        Payloads.newBuilder().addPayloads(value).build(),
+                        PayloadVisitorOptions.newBuilder(
+                                (context, values) -> CompletableFuture.completedFuture(values))
+                            .build())
+                    .join());
+    assertTrue(error.getCause() instanceof SystemPayloadException);
+    return (SystemPayloadException) error.getCause();
   }
 }

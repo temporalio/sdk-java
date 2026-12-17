@@ -9,6 +9,7 @@ import io.temporal.common.converter.DataConverterException;
 import io.temporal.common.converter.RawValue;
 import io.temporal.internal.common.converter.TemporalTransferTypeDataConverter;
 import io.temporal.internal.payload.visitor.SystemNexusPayloads;
+import io.temporal.internal.payload.visitor.SystemPayloadException;
 import java.lang.reflect.Type;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -52,7 +53,12 @@ public final class SystemNexusDataConverter implements DataConverter {
     return withDataConverter(
         userConverter,
         () -> {
-          Message value = SystemNexusPayloads.unpack(payload).build();
+          Message value;
+          try {
+            value = SystemNexusPayloads.unpack(payload).build();
+          } catch (SystemPayloadException e) {
+            throw new DataConverterException(payload, new Type[] {valueType}, e);
+          }
           TemporalTransferTypeDataConverter.TransferType transfer =
               TemporalTransferTypeDataConverter.transferTypeFor(valueClass, valueType);
           if (transfer == null) return valueClass.cast(value);

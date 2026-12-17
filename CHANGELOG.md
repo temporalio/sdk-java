@@ -33,6 +33,11 @@ to docs, or any other relevant information.
   standalone Nexus client starting one, and the Nexus handler now store the operation's payloads
   with this target. A summary that a workflow gives the operation keeps the workflow as its target,
   and so do System Nexus operations that declare no target of their own.
+- Nexus workers now decode a System Nexus envelope in the input of an operation. The payload codec
+  does not get the envelope. The configured data converter and payload codec decode each user value
+  in the envelope. If the envelope has a valid message type that the worker does not know, the task
+  fails with a retryable internal handler error. Any other invalid envelope fails the task with a
+  bad-request handler error.
 
 ### Changed
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
@@ -54,6 +59,9 @@ to docs, or any other relevant information.
 - **Experimental**: Nexus handler errors from SDK checks on `TemporalNexusClient` calls (starting more than one async
   operation, sending more than one signal, or calling `signalWithStart` without a workflow ID) are now `INTERNAL`
   and retryable instead of non-retryable `BAD_REQUEST`, so a fixed handler can succeed on a later attempt.
+- **Experimental**: The SDK no longer wraps an exception from `TransferTypeConverter.toTransferType`
+  or `fromTransferType` in a `DataConverterException`. Thus an exception from a data converter or a
+  payload codec that the converter calls keeps its type.
 
 ### Fixed
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
