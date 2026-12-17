@@ -72,6 +72,7 @@ import io.temporal.internal.payload.visitor.SystemNexusPayloads;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
 import io.temporal.payload.storage.StorageDriverNexusInfo;
@@ -384,7 +385,9 @@ public class NexusWorkerTest {
   private static ExternalStorageRunner encodingStorage(StorageDriver driver) {
     return ExternalStorageRunner.create(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-        "default");
+        "default",
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   private static DataConverter codecConverter(ReferenceFailingCodec codec) {
@@ -843,7 +846,9 @@ public class NexusWorkerTest {
               ? null
               : ExternalStorageRunner.create(
                   ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-                  "default"),
+                  "default",
+                  PayloadCache.disabled(),
+                  new NoopScope()),
           DefaultDataConverter.newDefaultInstance(),
           inboundPayload,
           metricsScope,

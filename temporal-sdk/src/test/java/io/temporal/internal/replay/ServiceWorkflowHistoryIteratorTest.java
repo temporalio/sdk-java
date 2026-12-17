@@ -1,6 +1,7 @@
 package io.temporal.internal.replay;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.history.v1.History;
@@ -15,6 +16,7 @@ import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.internal.worker.SingleWorkerOptions;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.testUtils.HistoryUtils;
 import java.nio.charset.Charset;
 import java.util.NoSuchElementException;
@@ -176,7 +178,9 @@ public class ServiceWorkflowHistoryIteratorTest {
             .setDriver(TestStorageDriver.create())
             .setPayloadSizeThreshold(0)
             .build(),
-        "default");
+        "default",
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   private static History historyWithInput(Payload payload) {
