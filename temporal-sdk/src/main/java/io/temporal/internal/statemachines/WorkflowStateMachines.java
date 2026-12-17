@@ -1186,12 +1186,15 @@ public final class WorkflowStateMachines {
     }
   }
 
-  public void cancelWorkflow() {
+  /**
+   * @param details the details of the workflow's cancellation, already converted to payloads
+   */
+  public void cancelWorkflow(Optional<Payloads> details) {
     checkEventLoopExecuting();
-    CancelWorkflowStateMachine.newInstance(
-        CancelWorkflowExecutionCommandAttributes.getDefaultInstance(),
-        commandSink,
-        stateMachineSink);
+    CancelWorkflowExecutionCommandAttributes.Builder attributes =
+        CancelWorkflowExecutionCommandAttributes.newBuilder();
+    details.ifPresent(attributes::setDetails);
+    CancelWorkflowStateMachine.newInstance(attributes.build(), commandSink, stateMachineSink);
     postCompletionMetricCounter = MetricsType.WORKFLOW_CANCELED_COUNTER;
   }
 

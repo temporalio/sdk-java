@@ -45,6 +45,10 @@ to docs, or any other relevant information.
   in the envelope. If the envelope has a valid message type that the worker does not know, the task
   fails with a retryable internal handler error. Any other invalid envelope fails the task with a
   bad-request handler error.
+- A workflow can now complete as canceled with details. When it throws a `CanceledFailure` with
+  details after cancellation is requested, the worker puts those details on its cancel command, so
+  the client and a parent workflow can read them. A cancellation without details sends none, as
+  before.
 
 ### Changed
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
