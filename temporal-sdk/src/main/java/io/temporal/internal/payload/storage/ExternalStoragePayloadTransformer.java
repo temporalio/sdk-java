@@ -321,8 +321,10 @@ final class ExternalStoragePayloadTransformer {
     }
   }
 
-  // Workers report a task as failed because of external storage by this type, and clients surface
-  // it, so every failure here but cancellation leaves as one.
+  // Workers use ExternalStorageException to find a storage failure. Workflow and activity workers
+  // then report the task with the EXTERNAL_STORAGE_FAILURE cause. A client caller can also use this
+  // type to find a storage failure. Cancellation keeps its type, because a worker that shuts down
+  // does not report a cancelled task as a failure.
   private static <T> CompletableFuture<T> asStorageFailure(
       CompletableFuture<T> future, String message) {
     CompletableFuture<T> result = new CompletableFuture<>();

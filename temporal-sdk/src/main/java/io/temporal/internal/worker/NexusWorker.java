@@ -755,8 +755,9 @@ final class NexusWorker implements SuspendableWorker {
                   + " configured"
               : "External storage failed for a nexus task";
       log.warn(message, e);
-      // The error a driver or selector threw says more than the storage failure that wraps it. A
-      // storage failure with no such error is reported as itself.
+      // The handler error message already shows that external storage failed. The error from the
+      // driver or the selector gives more information. Some storage failures do not have that
+      // error, for example a wrong number of claims. Their message is the only information.
       Throwable cause =
           e instanceof ExternalStorageException && e.getCause() != null ? e.getCause() : e;
       sendReply(
