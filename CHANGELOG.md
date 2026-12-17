@@ -20,6 +20,9 @@ to docs, or any other relevant information.
 ## [Unreleased]
 
 ### :boom: Breaking Changes
+- **Experimental**: Read the Nexus handler invocation cancellation token from
+  `Nexus.getOperationContext().getCancellationToken()`. Replace calls to
+  `Nexus.getOperationContext().getInfo().getCancellationToken()` introduced in 1.42.0.
 - **Update queries for opt-in worker-command metrics.** The `task_queue` label now uses the
   full control queue name so workers on different control queues report separate gauges.
   Queries that match `task_queue=temporal-sys-worker-commands` need to match the full queue names.
