@@ -616,7 +616,7 @@ final class ActivityWorker implements SuspendableWorker {
             null,
             codec(ActivitySerializationContexts.result(namespace, activityInfo(pollResponse))),
             storageCancellation.token());
-      } catch (ReferenceCodecException e) {
+      } catch (ReferenceCodecException | ExternalStorageException e) {
         throw e;
       } catch (Throwable e) {
         if (isShutdownCancellation(e)) {
