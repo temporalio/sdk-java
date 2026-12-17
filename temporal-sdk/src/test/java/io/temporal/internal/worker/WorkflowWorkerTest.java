@@ -72,6 +72,7 @@ import io.temporal.internal.replay.ReplayWorkflowFactory;
 import io.temporal.internal.replay.ReplayWorkflowTaskHandler;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
@@ -1032,7 +1033,9 @@ public class WorkflowWorkerTest {
                                 .setDriver(driver)
                                 .setPayloadSizeThreshold(0)
                                 .build(),
-                            "default"))
+                            "default",
+                            PayloadCache.disabled(),
+                            new NoopScope()))
                 .setStorageCancellation(storageCancellation)
                 .build(),
             runLockManager,
@@ -1144,7 +1147,9 @@ public class WorkflowWorkerTest {
                               .setDriver(driver)
                               .setPayloadSizeThreshold(0)
                               .build(),
-                          "default"))
+                          "default",
+                          PayloadCache.disabled(),
+                          new NoopScope()))
                   .setStorageCancellation(storageCancellation.token())
                   .build(),
               runLockManager,
