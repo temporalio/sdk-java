@@ -15,7 +15,8 @@ final class GcsStorageKey {
 
   private GcsStorageKey() {}
 
-  static String forPayload(StorageDriverTargetInfo target, String hexDigest) {
+  static String forPayload(
+      @Nullable StorageDriverTargetInfo target, @Nullable String namespace, String hexDigest) {
     String digest = "/d/sha256/" + hexDigest;
     StorageDriverNexusInfo nexus = nexusWithEndpoint(target);
     String prefix;
@@ -54,7 +55,8 @@ final class GcsStorageKey {
               + escapePathSegment(nexus.getOperation())
               + digest;
     } else {
-      return "v0" + digest;
+      prefix = "v0/ns/" + escapePathSegment(namespace);
+      name = prefix + digest;
     }
     if (utf8Length(name) > MAX_NAME_BYTES) {
       // Keep the namespace or endpoint scope for authorization policies.

@@ -4,9 +4,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assume.assumeTrue;
 
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.errordetails.v1.WorkflowNotReadyFailure;
 import io.temporal.client.*;
+import io.temporal.serviceclient.StatusUtils;
+import io.temporal.testUtils.Eventually;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.Async;
@@ -55,7 +60,11 @@ public class SpeculativeUpdateTest {
 
     assertThrows(WorkflowUpdateException.class, () -> workflow.update(0, "reject"));
 
-    workflow.complete();
+    // An event from an earlier update, such as one of its timers firing, can arrive while the
+    // workflow task carrying complete() is in flight. The server then rejects the workflow's
+    // completion and aborts the update without accepting it, so it is safe to send again.
+    Eventually.assertEventually(
+        Duration.ofSeconds(10), SpeculativeUpdateTest::isWorkflowNotReady, workflow::complete);
     String result =
         testWorkflowRule
             .getWorkflowClient()
@@ -63,6 +72,16 @@ public class SpeculativeUpdateTest {
                 WorkflowTargetOptions.newBuilder().setWorkflowExecution(execution).build())
             .getResult(String.class);
     assertEquals("", result);
+  }
+
+  private static boolean isWorkflowNotReady(Throwable e) {
+    if (!(e instanceof WorkflowServiceException)
+        || !(e.getCause() instanceof StatusRuntimeException)) {
+      return false;
+    }
+    StatusRuntimeException sre = (StatusRuntimeException) e.getCause();
+    return sre.getStatus().getCode() == Status.Code.FAILED_PRECONDITION
+        && StatusUtils.hasFailure(sre, WorkflowNotReadyFailure.class);
   }
 
   public static class TestUpdateWorkflowImpl implements WorkflowWithUpdate {
