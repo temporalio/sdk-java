@@ -709,6 +709,26 @@ public class ScheduleTest {
             });
   }
 
+  @Test(timeout = 60_000)
+  public void listSchedulesIncludesCreatedSchedule() {
+    ScheduleClient client = createScheduleClient();
+    String scheduleId = UUID.randomUUID().toString();
+    ScheduleHandle handle =
+        client.createSchedule(
+            scheduleId, createTestSchedule().build(), ScheduleOptions.newBuilder().build());
+    try {
+      Eventually.assertEventually(
+          Duration.ofSeconds(30),
+          () -> {
+            long matchingSchedules =
+                client.listSchedules().filter(s -> s.getScheduleId().equals(scheduleId)).count();
+            Assert.assertEquals(1, matchingSchedules);
+          });
+    } finally {
+      handle.delete();
+    }
+  }
+
   @Test
   public void testInterceptors() {
     TracingScheduleInterceptor.FilteredTrace ft = new TracingScheduleInterceptor.FilteredTrace();
@@ -730,25 +750,7 @@ public class ScheduleTest {
         client.createSchedule(
             scheduleId, createTestSchedule().build(), ScheduleOptions.newBuilder().build());
     try {
-      // Wait for the eventually consistent schedule list without recording extra interceptor calls.
-      ScheduleClient visibilityClient = createScheduleClient();
-      Eventually.assertEventually(
-          Duration.ofSeconds(30),
-          () -> {
-            long matchingSchedules =
-                visibilityClient
-                    .listSchedules()
-                    .filter(s -> s.getScheduleId().equals(scheduleId))
-                    .count();
-            Assert.assertEquals(1, matchingSchedules);
-          });
-      // List all schedules and filter.
-      Stream<ScheduleListDescription> scheduleStream = client.listSchedules();
-      List<ScheduleListDescription> listedSchedules =
-          scheduleStream
-              .filter(s -> s.getScheduleId().equals(scheduleId))
-              .collect(Collectors.toList());
-      Assert.assertEquals(1, listedSchedules.size());
+      client.listSchedules();
       // Verify the schedule description
       handle.describe();
       handle.pause();

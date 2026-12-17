@@ -2,8 +2,6 @@ package io.temporal.client;
 
 import static io.temporal.testUtils.Eventually.assertEventually;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
 
 import io.temporal.common.interceptors.WorkflowClientCallsInterceptor;
@@ -12,7 +10,11 @@ import io.temporal.common.interceptors.WorkflowClientInterceptorBase;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -31,40 +33,71 @@ public class ListWorkflowExecutionsInterceptorTest {
 
     AtomicInteger intercepted = new AtomicInteger();
     WorkflowClient workflowClient =
-        WorkflowClient.newInstance(
-            testWorkflowRule.getWorkflowServiceStubs(),
-            WorkflowClientOptions.newBuilder(testWorkflowRule.getWorkflowClient().getOptions())
-                .setInterceptors(
-                    new WorkflowClientInterceptorBase() {
-                      @Override
-                      public WorkflowClientCallsInterceptor workflowClientCallsInterceptor(
-                          WorkflowClientCallsInterceptor next) {
-                        return new WorkflowClientCallsInterceptorBase(next) {
-                          @Override
-                          public ListWorkflowExecutionsOutput listWorkflowExecutions(
-                              ListWorkflowExecutionsInput input) {
-                            intercepted.incrementAndGet();
-                            return super.listWorkflowExecutions(input);
-                          }
-                        };
-                      }
-                    })
-                .validateAndBuildWithDefaults());
+        newClientWithInterceptor(
+            next ->
+                new WorkflowClientCallsInterceptorBase(next) {
+                  @Override
+                  public ListWorkflowExecutionsOutput listWorkflowExecutions(
+                      ListWorkflowExecutionsInput input) {
+                    intercepted.incrementAndGet();
+                    return super.listWorkflowExecutions(input);
+                  }
+                });
 
-    WorkflowStub.fromTyped(testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class))
-        .start();
+    workflowClient.listExecutions("TaskQueue='" + testWorkflowRule.getTaskQueue() + "'");
+    assertEquals(1, intercepted.get());
+  }
 
-    String query = "TaskQueue='" + testWorkflowRule.getTaskQueue() + "'";
-    // Wait through the unintercepted client so the assertion below still verifies exactly one
-    // intercepted call.
+  @Test
+  public void listExecutions_usesQueryFromInterceptor() {
+    assumeTrue(
+        "Test Server doesn't support listWorkflowExecutions endpoint yet",
+        SDKTestWorkflowRule.useExternalService);
+
+    String workflowId =
+        WorkflowStub.fromTyped(testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class))
+            .start()
+            .getWorkflowId();
+    String interceptorQuery = "WorkflowId='" + workflowId + "'";
+    // Matches nothing, so any execution listed comes from interceptorQuery.
+    String callerQuery = "WorkflowId='" + UUID.randomUUID() + "'";
+    WorkflowClient workflowClient =
+        newClientWithInterceptor(
+            next ->
+                new WorkflowClientCallsInterceptorBase(next) {
+                  // Replaces the caller's query with one that matches the started workflow.
+                  @Override
+                  public ListWorkflowExecutionsOutput listWorkflowExecutions(
+                      ListWorkflowExecutionsInput input) {
+                    return super.listWorkflowExecutions(
+                        new ListWorkflowExecutionsInput(interceptorQuery, input.getPageSize()));
+                  }
+                });
+
     assertEventually(
         Duration.ofSeconds(10),
         () ->
-            assertTrue(
-                testWorkflowRule.getWorkflowClient().listExecutions(query).findAny().isPresent()));
-    java.util.List<WorkflowExecutionMetadata> result =
-        workflowClient.listExecutions(query).collect(java.util.stream.Collectors.toList());
-    assertFalse(result.isEmpty());
-    assertEquals(1, intercepted.get());
+            assertEquals(
+                Collections.singletonList(workflowId),
+                workflowClient
+                    .listExecutions(callerQuery)
+                    .map(execution -> execution.getExecution().getWorkflowId())
+                    .collect(Collectors.toList())));
+  }
+
+  private WorkflowClient newClientWithInterceptor(
+      Function<WorkflowClientCallsInterceptor, WorkflowClientCallsInterceptor> callsInterceptor) {
+    return WorkflowClient.newInstance(
+        testWorkflowRule.getWorkflowServiceStubs(),
+        WorkflowClientOptions.newBuilder(testWorkflowRule.getWorkflowClient().getOptions())
+            .setInterceptors(
+                new WorkflowClientInterceptorBase() {
+                  @Override
+                  public WorkflowClientCallsInterceptor workflowClientCallsInterceptor(
+                      WorkflowClientCallsInterceptor next) {
+                    return callsInterceptor.apply(next);
+                  }
+                })
+            .validateAndBuildWithDefaults());
   }
 }
