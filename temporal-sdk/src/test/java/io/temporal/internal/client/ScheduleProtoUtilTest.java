@@ -24,6 +24,71 @@ public class ScheduleProtoUtilTest {
       new ScheduleProtoUtil(null, "test-namespace", Collections.emptyList(), null);
 
   @Test
+  public void actionMetadataNeitherField() {
+    assertActionMetadataRoundTrip(null, null);
+  }
+
+  @Test
+  public void actionMetadataSummaryOnly() {
+    assertActionMetadataRoundTrip("s", null);
+  }
+
+  @Test
+  public void actionMetadataDetailsOnly() {
+    assertActionMetadataRoundTrip(null, "d");
+  }
+
+  @Test
+  public void actionMetadataBothFields() {
+    assertActionMetadataRoundTrip("s", "d");
+  }
+
+  @Test
+  public void actionMetadataEmptySummary() {
+    assertActionMetadataRoundTrip("", null);
+  }
+
+  @Test
+  public void actionMetadataEmptyDetails() {
+    assertActionMetadataRoundTrip(null, "");
+  }
+
+  private void assertActionMetadataRoundTrip(String summary, String details) {
+    ScheduleProtoUtil util =
+        new ScheduleProtoUtil(
+            null,
+            "test-namespace",
+            Collections.emptyList(),
+            DefaultDataConverter.STANDARD_INSTANCE);
+    ScheduleActionStartWorkflow action =
+        ScheduleActionStartWorkflow.newBuilder()
+            .setWorkflowType("workflow")
+            .setOptions(
+                WorkflowOptions.newBuilder()
+                    .setWorkflowId("id")
+                    .setTaskQueue("q")
+                    .setStaticSummary(summary)
+                    .setStaticDetails(details)
+                    .build())
+            .build();
+    ScheduleAction proto = util.actionToProto(action, null);
+    Assert.assertEquals(
+        summary != null || details != null, proto.getStartWorkflow().hasUserMetadata());
+    Assert.assertEquals(summary != null, proto.getStartWorkflow().getUserMetadata().hasSummary());
+    Assert.assertEquals(details != null, proto.getStartWorkflow().getUserMetadata().hasDetails());
+
+    ScheduleActionStartWorkflow restored = (ScheduleActionStartWorkflow) util.protoToAction(proto);
+    Assert.assertEquals(summary, restored.getOptions().getStaticSummary());
+    Assert.assertEquals(details, restored.getOptions().getStaticDetails());
+    Assert.assertEquals(
+        proto.getStartWorkflow().getUserMetadata(),
+        util.actionToProto(restored, null).getStartWorkflow().getUserMetadata());
+    Assert.assertEquals(
+        proto.getStartWorkflow().hasUserMetadata(),
+        util.actionToProto(restored, null).getStartWorkflow().hasUserMetadata());
+  }
+
+  @Test
   public void policyToProtoOmitsDefaultCatchupWindow() {
     Assert.assertFalse(util.policyToProto(SchedulePolicy.newBuilder().build()).hasCatchupWindow());
   }

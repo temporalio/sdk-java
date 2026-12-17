@@ -137,19 +137,39 @@ public class SystemNexusDataConverterTest {
     SystemNexusDataConverter converter =
         new SystemNexusDataConverter(DefaultDataConverter.STANDARD_INSTANCE);
     Payload encoded = converter.toPayload(request("target")).get();
-    DataConverterException failure =
+    UnsupportedOperationException failure =
         assertThrows(
-            DataConverterException.class,
+            UnsupportedOperationException.class,
             () ->
                 converter.fromPayload(
                     encoded,
                     SignalWithStartWorkflowRequest.class,
                     SignalWithStartWorkflowRequest.class));
-    assertTrue(failure.getCause() instanceof UnsupportedOperationException);
     assertEquals(
         "Decoding payload sequences is not implemented for workflow-side bindings",
-        failure.getCause().getMessage());
+        failure.getMessage());
     assertThrows(IllegalStateException.class, SystemNexusDataConverter::currentDataConverter);
+  }
+
+  @Test
+  public void invalidEnvelopeIsADataConverterException() {
+    Payload invalid =
+        SystemNexusPayloads.pack(SignalWithStartWorkflowExecutionRequest.getDefaultInstance())
+            .toBuilder()
+            .setData(ByteString.copyFrom(new byte[] {(byte) 0xff}))
+            .build();
+
+    DataConverterException failure =
+        assertThrows(
+            DataConverterException.class,
+            () ->
+                new SystemNexusDataConverter(DefaultDataConverter.STANDARD_INSTANCE)
+                    .fromPayload(
+                        invalid,
+                        SignalWithStartWorkflowRequest.class,
+                        SignalWithStartWorkflowRequest.class));
+    assertTrue(
+        failure.getCause() instanceof io.temporal.internal.payload.visitor.SystemPayloadException);
   }
 
   @Test

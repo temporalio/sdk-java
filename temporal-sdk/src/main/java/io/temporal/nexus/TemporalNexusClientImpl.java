@@ -606,11 +606,10 @@ final class TemporalNexusClientImpl implements TemporalNexusClient {
   }
 
   /**
-   * @throws OperationException if the options provided are invalid like missing
+   * @throws HandlerException if the options provided are invalid like missing
    *     UpdateName/WorkflowID/etc
    */
-  private <R> void checkNexusUpdateOptionsValid(UpdateOptions<R> options)
-      throws OperationException {
+  private <R> void checkNexusUpdateOptionsValid(UpdateOptions<R> options) {
     if (options.getWaitForStage() != WorkflowUpdateStage.ACCEPTED) {
       throw new HandlerException(
           HandlerException.ErrorType.INTERNAL,
@@ -633,7 +632,7 @@ final class TemporalNexusClientImpl implements TemporalNexusClient {
   private void markAsyncOperationStarted() {
     if (!asyncOperationStarted.compareAndSet(false, true)) {
       throw new HandlerException(
-          HandlerException.ErrorType.BAD_REQUEST,
+          HandlerException.ErrorType.INTERNAL,
           new IllegalStateException(
               "Only one async operation can be started per operation handler invocation. "
                   + "Use getWorkflowClient() for additional workflow interactions."));
