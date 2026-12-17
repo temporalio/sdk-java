@@ -1,7 +1,6 @@
 package io.temporal.payload.storage.gcsdriver;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import io.temporal.payload.storage.StorageDriverActivityInfo;
@@ -134,7 +133,7 @@ public class GcsStorageKeyTest {
   }
 
   @Test
-  public void fallbackMustAlsoFitUtf8Limit() {
+  public void theFallbackKeepsANamespaceOverTheLimit() {
     String prefix = "v0/ns/";
     String suffix = "/d/sha256/" + DIGEST;
     int available = 1024 - prefix.length() - suffix.length();
@@ -143,19 +142,18 @@ public class GcsStorageKeyTest {
         prefix + namespace + suffix,
         GcsStorageKey.forPayload(
             new StorageDriverWorkflowInfo(namespace, "long", "r", "w"), AMBIENT, DIGEST));
-    assertThrows(
-        GcsStorageException.class,
-        () ->
-            GcsStorageKey.forPayload(
-                new StorageDriverWorkflowInfo(namespace + "a", "id", "r", "w"), AMBIENT, DIGEST));
+    assertEquals(
+        prefix + namespace + "a" + suffix,
+        GcsStorageKey.forPayload(
+            new StorageDriverWorkflowInfo(namespace + "a", "id", "r", "w"), AMBIENT, DIGEST));
     assertEquals(prefix + namespace + suffix, GcsStorageKey.forPayload(null, namespace, DIGEST));
-    assertThrows(
-        GcsStorageException.class, () -> GcsStorageKey.forPayload(null, namespace + "a", DIGEST));
-    assertThrows(
-        GcsStorageException.class,
-        () ->
-            GcsStorageKey.forPayload(
-                new StorageDriverActivityInfo(repeat("日", 400), "id", "r", "a"), AMBIENT, DIGEST));
+    assertEquals(
+        prefix + namespace + "a" + suffix, GcsStorageKey.forPayload(null, namespace + "a", DIGEST));
+    String wideNamespace = repeat("日", 400);
+    assertEquals(
+        prefix + wideNamespace + suffix,
+        GcsStorageKey.forPayload(
+            new StorageDriverActivityInfo(wideNamespace, "id", "r", "a"), AMBIENT, DIGEST));
   }
 
   private static String repeat(String value, int count) {

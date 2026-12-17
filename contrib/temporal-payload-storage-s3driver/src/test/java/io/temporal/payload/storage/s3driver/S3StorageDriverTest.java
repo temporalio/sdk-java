@@ -80,6 +80,10 @@ public class S3StorageDriverTest {
     return null;
   }
 
+  private static String repeat(String value, int count) {
+    return String.join("", Collections.nCopies(count, value));
+  }
+
   // --- Builder ---
 
   @Test
@@ -374,6 +378,67 @@ public class S3StorageDriverTest {
         "v0/ns/handler-ns/d/sha256/" + digest,
         S3StorageKey.forPayload(
             new StorageDriverNexusInfo("", "svc", "op"), "handler-ns", "sha256", digest));
+  }
+
+  @Test
+  public void aKeyOverTheLimitFallsBackWhilePreservingNamespace() {
+    String digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    String prefix = "v0/ns/my-ns/wt/MyWorkflow/wi/";
+    String suffix = "/ri/run-456/d/sha256/" + digest;
+    String id = repeat("x", 1024 - prefix.length() - suffix.length());
+    String exact =
+        S3StorageKey.forPayload(
+            new StorageDriverWorkflowInfo("my-ns", id, "run-456", "MyWorkflow"),
+            null,
+            "sha256",
+            digest);
+    assertEquals(prefix + id + suffix, exact);
+    assertEquals(1024, exact.length());
+    assertEquals(
+        "v0/ns/my-ns/d/sha256/" + digest,
+        S3StorageKey.forPayload(
+            new StorageDriverWorkflowInfo("my-ns", id + "x", "run-456", "MyWorkflow"),
+            null,
+            "sha256",
+            digest));
+
+    // Each 'é' escapes to six bytes, so these fields only overflow once escaped.
+    String longField = repeat("é", 60);
+    for (StorageDriverTargetInfo target :
+        new StorageDriverTargetInfo[] {
+          new StorageDriverWorkflowInfo("my/ns", longField, longField, longField),
+          new StorageDriverActivityInfo("my/ns", longField, longField, longField)
+        }) {
+      assertEquals(
+          "v0/ns/my%2Fns/d/sha256/" + digest,
+          S3StorageKey.forPayload(target, "caller-ns", "sha256", digest));
+    }
+  }
+
+  @Test
+  public void aLongNexusKeyFallsBackWhilePreservingTheEndpoint() {
+    String digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    String longField = repeat("x", 600);
+    assertEquals(
+        "v0/ep/payments%20ep/d/sha256/" + digest,
+        S3StorageKey.forPayload(
+            new StorageDriverNexusInfo("payments ep", longField, longField),
+            "caller-ns",
+            "sha256",
+            digest));
+  }
+
+  @Test
+  public void theFallbackKeepsANamespaceOverTheLimit() {
+    String digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    String namespace = repeat("x", 1024);
+    assertEquals(
+        "v0/ns/" + namespace + "/d/sha256/" + digest,
+        S3StorageKey.forPayload(null, namespace, "sha256", digest));
+    assertEquals(
+        "v0/ns/" + namespace + "/d/sha256/" + digest,
+        S3StorageKey.forPayload(
+            new StorageDriverWorkflowInfo(namespace, "id", "run", "type"), null, "sha256", digest));
   }
 
   @Test

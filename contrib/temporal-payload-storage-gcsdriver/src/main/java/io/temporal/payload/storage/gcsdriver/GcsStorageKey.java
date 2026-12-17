@@ -59,11 +59,9 @@ final class GcsStorageKey {
       name = prefix + digest;
     }
     if (utf8Length(name) > MAX_NAME_BYTES) {
-      // Keep the namespace or endpoint scope for authorization policies.
+      // Keep the namespace or endpoint scope for authorization policies. A name that is still too
+      // long is left for GCS to reject.
       name = prefix + digest;
-    }
-    if (utf8Length(name) > MAX_NAME_BYTES) {
-      throw new GcsStorageException("object name exceeds maximum 1024 UTF-8 bytes: " + name);
     }
     return name;
   }

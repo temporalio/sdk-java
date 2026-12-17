@@ -86,6 +86,9 @@ to docs, or any other relevant information.
 - **Experimental**: External storage now stores the Event Group labels of a child workflow start
   with the calling workflow as their target instead of the child, because only the calling
   workflow's history keeps them.
+- **Experimental**: The S3 storage driver now stores a payload whose key would exceed 1,024 bytes
+  under `v0/ns/{namespace}/d/sha256/{hash}`, or `v0/ep/{endpoint}/d/sha256/{hash}` for a Nexus
+  operation, instead of failing to store it.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
 - **Experimental**: Clients and workers with external storage configured no longer hang on a
