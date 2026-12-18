@@ -102,6 +102,9 @@ to docs, or any other relevant information.
 - **Experimental**: Clients and workers with external storage configured no longer hang on a
   message with thousands of payloads queued behind slower store or retrieve calls. Until now these
   could overflow the stack, and the operation never completed.
+- Nexus callers no longer get an empty error message when an operation handler fails or cancels an
+  operation with `OperationException` and no cause while the worker uses the old Nexus failure
+  format.
 
 ## [1.42.0] - 2026-12-08
 
