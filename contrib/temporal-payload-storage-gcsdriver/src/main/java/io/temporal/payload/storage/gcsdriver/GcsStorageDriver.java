@@ -218,10 +218,7 @@ public final class GcsStorageDriver implements StorageDriver {
       throw new GcsStorageException(
           "integrity check failed "
               + location
-              + ": expected hash "
-              + expectedHash
-              + ", got "
-              + actualHash);
+              + ": retrieved object does not match the hash in its claim");
     }
     try {
       return Payload.parseFrom(data);

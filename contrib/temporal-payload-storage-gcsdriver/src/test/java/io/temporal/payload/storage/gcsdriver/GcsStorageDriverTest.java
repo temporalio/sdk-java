@@ -422,6 +422,9 @@ public class GcsStorageDriverTest {
             .getMessage()
             .startsWith(
                 "integrity check failed [bucket=test-bucket, object_name=v0/ns/null/d/sha256/"));
+    assertFalse(
+        error.getMessage(),
+        error.getMessage().contains(PayloadHasher.sha256Hex(new byte[] {(byte) 0xff})));
     assertNull(error.getCause());
   }
 

@@ -536,6 +536,7 @@ public class S3StorageDriverTest {
 
     String message = failureMessage(driver.retrieve(RETRIEVE_CONTEXT, claims));
     assertTrue(message, message.startsWith("integrity check failed [bucket=test-bucket, key="));
+    assertFalse(message, message.contains(PayloadHasher.sha256Hex("corrupted".getBytes())));
   }
 
   @Test
