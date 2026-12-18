@@ -82,6 +82,8 @@ to docs, or any other relevant information.
   `TemporalException`, not an `IllegalStateException`, if a driver returns the wrong number of
   claims or payloads, or a null claim or payload. This is also true for a driver that is not
   registered.
+- **Experimental**: The S3 and GCS storage drivers' integrity-check errors no longer include the
+  hash computed from the retrieved object.
 
 ### Fixed
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
