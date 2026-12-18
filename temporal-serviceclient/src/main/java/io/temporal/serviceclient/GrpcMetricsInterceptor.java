@@ -2,6 +2,8 @@ package io.temporal.serviceclient;
 
 import static io.temporal.serviceclient.MetricsTag.OPERATION_NAME;
 import static io.temporal.serviceclient.MetricsTag.STATUS_CODE;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS_CALL_OPTIONS_KEY;
 
 import com.uber.m3.tally.Scope;
 import com.uber.m3.tally.Stopwatch;
@@ -22,6 +24,9 @@ import java.util.*;
 /** Reports metrics on GRPC service calls */
 class GrpcMetricsInterceptor implements ClientInterceptor {
   private static final Map<Status.Code, Map<String, String>> STATUS_CODE_TAGS;
+  // Prometheus requires the same tag keys for all series in a metric family.
+  private static final Map<String, String> DEFAULT_RPC_TAGS =
+      Collections.singletonMap(WORKER_COMMANDS, "false");
 
   private final Scope defaultScope;
   private final Map<MethodDescriptor<?, ?>, Map<String, String>> methodTags;
@@ -37,7 +42,10 @@ class GrpcMetricsInterceptor implements ClientInterceptor {
       int beginIndex = serviceName.length() + 1;
       String name = method.getFullMethodName().substring(beginIndex);
       Map<String, String> tags =
-          new ImmutableMap.Builder<String, String>(1).put(OPERATION_NAME, name).build();
+          new ImmutableMap.Builder<String, String>(2)
+              .put(OPERATION_NAME, name)
+              .putAll(DEFAULT_RPC_TAGS)
+              .build();
       methodTags.put(method, tags);
     }
     this.methodTags = Collections.unmodifiableMap(methodTags);
@@ -50,8 +58,11 @@ class GrpcMetricsInterceptor implements ClientInterceptor {
     if (scope == null) {
       scope = defaultScope;
     }
-    Map<String, String> tags = methodTags.get(method);
+    Map<String, String> tags = methodTags.getOrDefault(method, DEFAULT_RPC_TAGS);
     scope = scope.tagged(tags);
+    if (callOptions.getOption(WORKER_COMMANDS_CALL_OPTIONS_KEY)) {
+      scope = MetricsTag.tagged(scope, WORKER_COMMANDS, "true");
+    }
     return new MetricsClientCall<>(next, method, callOptions, scope);
   }
 

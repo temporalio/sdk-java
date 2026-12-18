@@ -4,6 +4,7 @@ import static io.temporal.serviceclient.MetricsType.TEMPORAL_LONG_REQUEST;
 import static io.temporal.serviceclient.MetricsType.TEMPORAL_REQUEST;
 import static io.temporal.serviceclient.MetricsType.TEMPORAL_REQUEST_FAILURE;
 import static io.temporal.serviceclient.MetricsType.TEMPORAL_REQUEST_LATENCY;
+import static io.temporal.testUtils.Eventually.assertEventually;
 import static io.temporal.testing.internal.SDKTestWorkflowRule.NAMESPACE;
 import static io.temporal.worker.MetricsType.*;
 import static org.junit.Assert.assertEquals;
@@ -269,6 +270,7 @@ public class MetricsTest {
         new ImmutableMap.Builder<String, String>()
             .putAll(TAGS_ACTIVITY_WORKER)
             .put(MetricsTag.OPERATION_NAME, "PollActivityTaskQueue")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
 
     reporter.assertCounter(TEMPORAL_LONG_REQUEST, pollActivityTaskQueueTag);
@@ -277,6 +279,7 @@ public class MetricsTest {
         new ImmutableMap.Builder<String, String>()
             .putAll(TAGS_WORKFLOW_WORKER)
             .put(MetricsTag.OPERATION_NAME, "PollWorkflowTaskQueue")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
 
     reporter.assertCounter(TEMPORAL_LONG_REQUEST, pollWorkflowTaskQueueTag);
@@ -298,11 +301,13 @@ public class MetricsTest {
             .put(MetricsTag.ACTIVITY_TYPE, "Execute")
             .put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow")
             .put(MetricsTag.OPERATION_NAME, "RespondActivityTaskCompleted")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
     reporter.assertCounter(TEMPORAL_REQUEST, activityCompletionTags, 1);
 
     workflowTags.put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow");
     workflowTags.put(MetricsTag.OPERATION_NAME, "StartWorkflowExecution");
+    workflowTags.put(MetricsTag.WORKER_COMMANDS, "false");
 
     reporter.assertCounter(TEMPORAL_REQUEST, workflowTags, 1);
     reporter.assertTimer(TEMPORAL_REQUEST_LATENCY, workflowTags);
@@ -324,6 +329,7 @@ public class MetricsTest {
             .putAll(TAGS_WORKFLOW_WORKER)
             .put(MetricsTag.WORKFLOW_TYPE, "NoArgsWorkflow")
             .put(MetricsTag.OPERATION_NAME, "RespondWorkflowTaskCompleted")
+            .put(MetricsTag.WORKER_COMMANDS, "false")
             .build();
     reporter.assertCounter(TEMPORAL_REQUEST, workflowTaskCompletionTags, 4);
   }
@@ -425,6 +431,7 @@ public class MetricsTest {
 
     Map<String, String> tags = new HashMap<>(MetricsTag.defaultTags(MetricsTag.DEFAULT_VALUE));
     tags.put(MetricsTag.OPERATION_NAME, "DescribeNamespace");
+    tags.put(MetricsTag.WORKER_COMMANDS, "false");
     reporter.assertCounter(TEMPORAL_REQUEST, tags, 1);
     tags.put(MetricsTag.STATUS_CODE, "INVALID_ARGUMENT");
     reporter.assertCounter(TEMPORAL_REQUEST_FAILURE, tags, 1);
@@ -496,6 +503,7 @@ public class MetricsTest {
 
     Map<String, String> tags = new HashMap<>(MetricsTag.defaultTags(MetricsTag.DEFAULT_VALUE));
     tags.put(MetricsTag.OPERATION_NAME, "StartWorkflowExecution");
+    tags.put(MetricsTag.WORKER_COMMANDS, "false");
     reporter.assertCounter(TEMPORAL_REQUEST, tags, 1);
     tags.put(MetricsTag.STATUS_CODE, "INVALID_ARGUMENT");
     reporter.assertCounter(TEMPORAL_REQUEST_FAILURE, tags, 1);
@@ -523,9 +531,13 @@ public class MetricsTest {
     CompletableFuture<Void> wfFuture = WorkflowClient.execute(workflow::execute);
     SDKTestWorkflowRule.waitForOKQuery(WorkflowStub.fromTyped(workflow));
 
-    Thread.sleep(REPORTING_FLUSH_TIME);
-    reporter.assertGauge(STICKY_CACHE_SIZE, TAGS_NAMESPACE, 1);
-    reporter.assertGauge(WORKFLOW_ACTIVE_THREAD_COUNT, TAGS_NAMESPACE, val -> val == 1 || val == 2);
+    assertEventually(
+        Duration.ofSeconds(5),
+        () -> {
+          reporter.assertGauge(STICKY_CACHE_SIZE, TAGS_NAMESPACE, 1);
+          reporter.assertGauge(
+              WORKFLOW_ACTIVE_THREAD_COUNT, TAGS_NAMESPACE, val -> val == 1 || val == 2);
+        });
 
     workflow.complete();
     wfFuture.get();

@@ -1,6 +1,5 @@
 package io.temporal.internal.worker;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -46,8 +45,7 @@ public class ActivityWorkerEncodedReferencesTest {
           DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));
   // Every payload is offloaded.
   private final ExternalStorage storage =
-      encodingReferences(ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
-          .build();
+      ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build();
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =

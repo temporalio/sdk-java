@@ -2,9 +2,12 @@ package io.temporal.payload.storage;
 
 public final class ExternalStorageTestUtils {
 
-  /** Turns on encoding of the references that replace stored payloads with the payload codec. */
-  public static ExternalStorage.Builder encodingReferences(ExternalStorage.Builder builder) {
-    return builder.setEncodeReferences(true);
+  /**
+   * Writes plain, unmarked references, like the ones in histories written before references were
+   * encoded.
+   */
+  public static ExternalStorage.Builder plainReferences(ExternalStorage.Builder builder) {
+    return builder.setEncodeReferences(false);
   }
 
   private ExternalStorageTestUtils() {}

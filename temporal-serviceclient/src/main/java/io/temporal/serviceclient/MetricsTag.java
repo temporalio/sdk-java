@@ -12,6 +12,7 @@ public class MetricsTag {
   public static final String NAMESPACE = "namespace";
   public static final String TASK_QUEUE = "task_queue";
   public static final String WORKER_TYPE = "worker_type";
+  public static final String WORKER_COMMANDS = "worker_commands";
 
   public static final String ACTIVITY_TYPE = "activity_type";
   public static final String WORKFLOW_TYPE = "workflow_type";
@@ -28,6 +29,7 @@ public class MetricsTag {
   public static final String TASK_FAILURE_VALUE_GRPC_MESSAGE_TOO_LARGE = "GrpcMessageTooLarge";
   public static final String TASK_FAILURE_VALUE_REQUEST_TOO_LARGE = "RequestTooLarge";
   public static final String TASK_FAILURE_VALUE_PAYLOADS_TOO_LARGE = "PayloadsTooLarge";
+  public static final String TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR = "ExternalStorageError";
   public static final String TASK_FAILURE_VALUE_WORKFLOW_ERROR = "WorkflowError";
   public static final String TASK_FAILURE_VALUE_ACTIVITY_ERROR = "ActivityError";
   public static final String TASK_FAILURE_VALUE_OPERATION_FAILED = "operation_failed";
@@ -42,6 +44,9 @@ public class MetricsTag {
   /** Used to pass metrics scope to the interceptor */
   public static final CallOptions.Key<Scope> METRICS_TAGS_CALL_OPTIONS_KEY =
       CallOptions.Key.create("metrics-tags-call-options-key");
+
+  public static final CallOptions.Key<Boolean> WORKER_COMMANDS_CALL_OPTIONS_KEY =
+      CallOptions.Key.createWithDefault("worker-commands-call-options-key", false);
 
   /** Indicates to interceptors that GetWorkflowExecutionHistory is a long poll. */
   public static final CallOptions.Key<Boolean> HISTORY_LONG_POLL_CALL_OPTIONS_KEY =

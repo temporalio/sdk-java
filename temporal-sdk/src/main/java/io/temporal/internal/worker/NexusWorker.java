@@ -2,16 +2,20 @@ package io.temporal.internal.worker;
 
 import static io.temporal.serviceclient.MetricsTag.METRICS_TAGS_CALL_OPTIONS_KEY;
 import static io.temporal.serviceclient.MetricsTag.TASK_FAILURE_TYPE;
+import static io.temporal.serviceclient.MetricsTag.WORKER_COMMANDS_CALL_OPTIONS_KEY;
 
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
+import com.uber.m3.tally.NoopScope;
 import com.uber.m3.tally.Scope;
 import com.uber.m3.tally.Stopwatch;
 import com.uber.m3.util.Duration;
 import com.uber.m3.util.ImmutableMap;
+import io.grpc.Deadline;
 import io.grpc.StatusRuntimeException;
 import io.nexusrpc.OperationState;
 import io.nexusrpc.handler.HandlerException;
+import io.temporal.api.enums.v1.TaskQueueType;
 import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.nexus.v1.*;
 import io.temporal.api.workflowservice.v1.*;
@@ -21,6 +25,7 @@ import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.MetricsUtils;
 import io.temporal.internal.common.NexusUtil;
 import io.temporal.internal.common.ProtobufTimeUtils;
+import io.temporal.internal.common.env.EnvironmentVariableUtils;
 import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.internal.logging.LoggerTag;
 import io.temporal.internal.logging.PrefixedMdc;
@@ -28,9 +33,13 @@ import io.temporal.internal.nexus.NexusSerializationContexts;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.NexusStorageTargets;
+import io.temporal.internal.payload.storage.ReferenceCodecException;
+import io.temporal.internal.payload.visitor.SystemPayloadException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
@@ -55,6 +64,8 @@ import org.slf4j.LoggerFactory;
 
 final class NexusWorker implements SuspendableWorker {
   private static final Logger log = LoggerFactory.getLogger(NexusWorker.class);
+  private static final String ENABLE_WORKER_COMMAND_METRICS =
+      "TEMPORAL_ENABLE_WORKER_COMMAND_METRICS";
 
   private SuspendableWorker poller = new NoopWorker();
   private PollTaskExecutor<NexusTask> pollTaskExecutor;
@@ -66,6 +77,7 @@ final class NexusWorker implements SuspendableWorker {
   private final SingleWorkerOptions options;
   private PollerOptions pollerOptions;
   private final Scope workerMetricsScope;
+  private final Scope rpcMetricsScope;
   private final DataConverter dataConverter;
   private final GrpcRetryer grpcRetryer;
   private final GrpcRetryer.GrpcRetryerOptions replyGrpcRetryerOptions;
@@ -117,12 +129,23 @@ final class NexusWorker implements SuspendableWorker {
     this.dataConverter = Objects.requireNonNull(dataConverter);
     this.options = Objects.requireNonNull(options);
     this.pollerOptions = getPollerOptions(options);
-    this.workerMetricsScope =
+    this.rpcMetricsScope =
         MetricsTag.tagged(options.getMetricsScope(), WorkerMetricsTag.WorkerType.NEXUS_WORKER);
+    if (!workerCommandsTaskQueue) {
+      this.workerMetricsScope = rpcMetricsScope;
+    } else if (Boolean.parseBoolean(
+        EnvironmentVariableUtils.readString(ENABLE_WORKER_COMMAND_METRICS))) {
+      this.workerMetricsScope =
+          MetricsTag.tagged(rpcMetricsScope, MetricsTag.TASK_QUEUE, taskQueue);
+    } else {
+      this.workerMetricsScope = new NoopScope();
+    }
     this.grpcRetryer = new GrpcRetryer(service.getServerCapabilities());
     this.replyGrpcRetryerOptions =
         new GrpcRetryer.GrpcRetryerOptions(
-            DefaultStubServiceOperationRpcRetryOptions.INSTANCE, null);
+            DefaultStubServiceOperationRpcRetryOptions.INSTANCE,
+            null,
+            workerCommandsTaskQueue ? taskQueue : null);
 
     this.slotSupplier = new TrackingSlotSupplier<>(slotSupplier, this.workerMetricsScope);
     this.namespaceCapabilities = namespaceCapabilities;
@@ -165,6 +188,7 @@ final class NexusWorker implements SuspendableWorker {
                     options.getWorkerInstanceKey(),
                     options.getWorkerVersioningOptions(),
                     workerMetricsScope,
+                    rpcMetricsScope,
                     service.getServerCapabilities(),
                     this.slotSupplier,
                     pollerTracker,
@@ -186,6 +210,7 @@ final class NexusWorker implements SuspendableWorker {
                     options.getWorkerVersioningOptions(),
                     this.slotSupplier,
                     workerMetricsScope,
+                    rpcMetricsScope,
                     service.getServerCapabilities(),
                     pollerTracker,
                     pollerOptions.getFixedPollerCount(),
@@ -209,8 +234,44 @@ final class NexusWorker implements SuspendableWorker {
       storageCancellation.cancel();
     }
     String supplierName = this + "#executorSlots";
-    return poller
-        .shutdown(shutdownManager, interruptTasks)
+    CompletableFuture<Void> pollerShutdown = poller.shutdown(shutdownManager, interruptTasks);
+    if (workerCommandsTaskQueue
+        && !interruptTasks
+        && namespaceCapabilities.isGracefulPollShutdown()) {
+      // Poller shutdown closes admission immediately. Wake any suspended poller so it can exit.
+      poller.resumePolling();
+      ShutdownWorkerRequest request =
+          ShutdownWorkerRequest.newBuilder()
+              .setNamespace(namespace)
+              .setIdentity(options.getIdentity())
+              .setWorkerInstanceKey(options.getWorkerInstanceKey())
+              .setTaskQueue(taskQueue)
+              .setReason("graceful shutdown")
+              .addTaskQueueTypes(TaskQueueType.TASK_QUEUE_TYPE_NEXUS)
+              .build();
+      CompletableFuture<Void> gracefulPollerShutdown = pollerShutdown;
+      // The RPC and poll completion share one timeout budget.
+      Deadline deadline =
+          Deadline.after(service.getOptions().getRpcTimeout().toMillis(), TimeUnit.MILLISECONDS);
+      CompletableFuture<Boolean> gracefulShutdown =
+          shutdownManager
+              .waitOnWorkerShutdownRequestResult(
+                  service.futureStub().withDeadline(deadline).shutdownWorker(request))
+              .thenCompose(
+                  succeeded ->
+                      succeeded
+                          ? gracefulPollerShutdown.thenApply(ignored -> true)
+                          : CompletableFuture.completedFuture(false));
+      pollerShutdown =
+          shutdownManager
+              .waitForCompletionUntil(gracefulShutdown, deadline)
+              .thenCompose(
+                  completed ->
+                      completed
+                          ? CompletableFuture.completedFuture(null)
+                          : poller.shutdown(shutdownManager, true));
+    }
+    return pollerShutdown
         .thenCompose(
             ignore ->
                 !interruptTasks
@@ -300,10 +361,20 @@ final class NexusWorker implements SuspendableWorker {
         options.getIdentity(), namespace, taskQueue);
   }
 
-  private static final class ExternalStorageTaskFailure extends RuntimeException {
-    ExternalStorageTaskFailure(String message, Throwable cause) {
-      super(message, cause);
+  /**
+   * Converts an invalid system Nexus envelope to a handler error. Only an unknown message type is
+   * retryable, because a worker with a newer SDK can know it.
+   */
+  private static HandlerException systemPayloadToHandlerException(SystemPayloadException e) {
+    if (e.getReason() == SystemPayloadException.Reason.UNKNOWN_MESSAGE_TYPE) {
+      return new HandlerException(
+          HandlerException.ErrorType.INTERNAL,
+          "unrecognized system Nexus envelope message type \"" + e.getMessageType() + "\"",
+          e,
+          HandlerException.RetryBehavior.RETRYABLE);
     }
+    return new HandlerException(
+        HandlerException.ErrorType.BAD_REQUEST, "invalid system Nexus operation input", e);
   }
 
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<NexusTask> {
@@ -369,9 +440,30 @@ final class NexusWorker implements SuspendableWorker {
             return;
           }
           taskFailed = true;
-          recordStorageFailure(metricsScope);
-          sendStorageFailure(
-              pollResponse.getTaskToken(), supportsTemporalFailure(pollResponse), metricsScope, e);
+          if (e instanceof SystemPayloadException) {
+            sendInvalidSystemPayloadFailure(
+                pollResponse.getTaskToken(),
+                supportsTemporalFailure(pollResponse),
+                metricsScope,
+                (SystemPayloadException) e,
+                NexusSerializationContexts.forRequest(pollResponse.getRequest()));
+            return;
+          }
+          recordInternalHandlerError(metricsScope);
+          if (e instanceof ReferenceCodecException) {
+            sendReferenceCodecFailure(
+                pollResponse.getTaskToken(),
+                supportsTemporalFailure(pollResponse),
+                metricsScope,
+                (ReferenceCodecException) e,
+                NexusSerializationContexts.forRequest(pollResponse.getRequest()));
+          } else {
+            sendStorageFailure(
+                pollResponse.getTaskToken(),
+                supportsTemporalFailure(pollResponse),
+                metricsScope,
+                e);
+          }
           return;
         }
 
@@ -470,12 +562,22 @@ final class NexusWorker implements SuspendableWorker {
 
       try {
         sendReply(taskToken, supportsTemporalFailure(pollResponse), result, metricsScope, true);
-      } catch (ExternalStorageTaskFailure e) {
+      } catch (ReferenceCodecException e) {
         if (!failed) {
-          recordStorageFailure(metricsScope);
+          recordInternalHandlerError(metricsScope);
         }
-        sendStorageFailure(
-            taskToken, supportsTemporalFailure(pollResponse), metricsScope, e.getCause());
+        sendReferenceCodecFailure(
+            taskToken,
+            supportsTemporalFailure(pollResponse),
+            metricsScope,
+            e,
+            result.getSerializationContext());
+        return true;
+      } catch (ExternalStorageException e) {
+        if (!failed) {
+          recordInternalHandlerError(metricsScope);
+        }
+        sendStorageFailure(taskToken, supportsTemporalFailure(pollResponse), metricsScope, e);
         return true;
       } catch (CancellationException e) {
         // Absorbed by handle() when this worker is shutting down.
@@ -487,7 +589,7 @@ final class NexusWorker implements SuspendableWorker {
         Optional<PayloadLimitViolationException> violationException =
             PayloadLimitViolationException.find(e);
         if (!violationException.isPresent()) {
-          logExceptionDuringResultReporting(e, pollResponse, result);
+          logExceptionDuringResultReporting(e, result);
           throw e;
         }
         // The validator already logged the violation.
@@ -502,7 +604,7 @@ final class NexusWorker implements SuspendableWorker {
             violationException.get().getViolation());
         return true;
       } catch (Exception e) {
-        logExceptionDuringResultReporting(e, pollResponse, result);
+        logExceptionDuringResultReporting(e, result);
         throw e;
       }
 
@@ -512,17 +614,17 @@ final class NexusWorker implements SuspendableWorker {
       return failed;
     }
 
-    private void logExceptionDuringResultReporting(
-        Exception e,
-        PollNexusTaskQueueResponseOrBuilder pollResponse,
-        NexusTaskHandler.Result result) {
+    private void logExceptionDuringResultReporting(Exception e, NexusTaskHandler.Result result) {
+      String taskQueueContext = workerCommandsTaskQueue ? " TaskQueue=" + taskQueue : "";
       if (log.isDebugEnabled()) {
         log.debug(
-            "Failure during reporting of nexus task result to the server. TaskResult={}",
+            "Failure during reporting of nexus task result to the server.{} TaskResult={}",
+            taskQueueContext,
             result,
             e);
       } else {
-        log.warn("Failure during reporting of nexus task result to the server.", e);
+        log.warn(
+            "Failure during reporting of nexus task result to the server.{}", taskQueueContext, e);
       }
     }
 
@@ -555,6 +657,12 @@ final class NexusWorker implements SuspendableWorker {
         NexusTaskHandler.Result response,
         Scope metricsScope,
         boolean useExternalStorage) {
+      Scope replyMetricsScope = workerCommandsTaskQueue ? rpcMetricsScope : metricsScope;
+      WorkflowServiceGrpc.WorkflowServiceBlockingStub replyStub =
+          service
+              .blockingStub()
+              .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, replyMetricsScope)
+              .withOption(WORKER_COMMANDS_CALL_OPTIONS_KEY, workerCommandsTaskQueue);
       Response taskResponse = response.getResponse();
       if (taskResponse != null) {
         // For old servers that do not support TemporalFailure in Failure proto,
@@ -575,9 +683,7 @@ final class NexusWorker implements SuspendableWorker {
 
         grpcRetryer.retry(
             () ->
-                service
-                    .blockingStub()
-                    .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                replyStub
                     .withOption(
                         PayloadErrorLimits.CALL_OPTIONS_KEY,
                         options.payloadErrorLimits(namespaceCapabilities))
@@ -611,9 +717,7 @@ final class NexusWorker implements SuspendableWorker {
           RespondNexusTaskFailedRequest failedRequest = request.build();
           grpcRetryer.retry(
               () ->
-                  service
-                      .blockingStub()
-                      .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
+                  replyStub
                       .withOption(
                           PayloadErrorLimits.CALL_OPTIONS_KEY,
                           options.payloadErrorLimits(namespaceCapabilities))
@@ -630,7 +734,7 @@ final class NexusWorker implements SuspendableWorker {
           && pollResponse.getRequest().getCapabilities().getTemporalFailureResponses();
     }
 
-    private void recordStorageFailure(Scope metricsScope) {
+    private void recordInternalHandlerError(Scope metricsScope) {
       metricsScope
           .tagged(
               Collections.singletonMap(
@@ -651,11 +755,64 @@ final class NexusWorker implements SuspendableWorker {
                   + " configured"
               : "External storage failed for a nexus task";
       log.warn(message, e);
+      // The handler error message already shows that external storage failed. The error from the
+      // driver or the selector gives more information. Some storage failures do not have that
+      // error, for example a wrong number of claims. Their message is the only information.
+      Throwable cause =
+          e instanceof ExternalStorageException && e.getCause() != null ? e.getCause() : e;
       sendReply(
           taskToken,
           supportTemporalFailure,
           new NexusTaskHandler.Result(
-              new HandlerException(HandlerException.ErrorType.INTERNAL, message, e)),
+              new HandlerException(HandlerException.ErrorType.INTERNAL, message, cause)),
+          metricsScope,
+          false);
+    }
+
+    /**
+     * Reports an input that has the system Nexus marker but is not a valid system Nexus envelope.
+     * The handler does not run. The reply bypasses external storage.
+     */
+    private void sendInvalidSystemPayloadFailure(
+        ByteString taskToken,
+        boolean supportTemporalFailure,
+        Scope metricsScope,
+        SystemPayloadException e,
+        @Nullable NexusSerializationContext serializationContext) {
+      log.warn("Invalid system Nexus operation input", e);
+      HandlerException handlerException = systemPayloadToHandlerException(e);
+      metricsScope
+          .tagged(
+              Collections.singletonMap(
+                  TASK_FAILURE_TYPE, "handler_error_" + handlerException.getErrorType()))
+          .counter(MetricsType.NEXUS_EXEC_FAILED_COUNTER)
+          .inc(1);
+      sendReply(
+          taskToken,
+          supportTemporalFailure,
+          new NexusTaskHandler.Result(handlerException, serializationContext),
+          metricsScope,
+          false);
+    }
+
+    /**
+     * Reports a payload codec that failed on an external storage reference as the handler reports a
+     * codec that fails on any other payload. It bypasses external storage.
+     */
+    private void sendReferenceCodecFailure(
+        ByteString taskToken,
+        boolean supportTemporalFailure,
+        Scope metricsScope,
+        ReferenceCodecException e,
+        @Nullable NexusSerializationContext serializationContext) {
+      log.warn("The payload codec failed on an external storage reference of a nexus task", e);
+      sendReply(
+          taskToken,
+          supportTemporalFailure,
+          new NexusTaskHandler.Result(
+              new HandlerException(
+                  HandlerException.ErrorType.INTERNAL, "internal handler error", e.getCause()),
+              serializationContext),
           metricsScope,
           false);
     }
@@ -714,9 +871,11 @@ final class NexusWorker implements SuspendableWorker {
           task.getCompletionCallback());
     }
 
+    /** The codec for the references of a task in {@code context}. */
     private @Nullable PayloadCodec codec(@Nullable NexusSerializationContext context) {
       PayloadCodec codec = HeaderUtils.resolveHeaderCodec(dataConverter);
-      return context != null ? HeaderUtils.withContext(codec, context) : codec;
+      return ReferenceCodecException.thrownBy(
+          context != null ? HeaderUtils.withContext(codec, context) : codec);
     }
 
     private void storeOutbound(
@@ -729,16 +888,18 @@ final class NexusWorker implements SuspendableWorker {
         ExternalStorageOperations.store(
             externalStorageRunner,
             builder,
-            null,
+            serializationContext != null ? NexusStorageTargets.of(serializationContext) : null,
             null,
             codec(serializationContext),
             storageCancellation.token());
+      } catch (ReferenceCodecException | ExternalStorageException e) {
+        throw e;
       } catch (CancellationException e) {
         // A shutdown cancellation is not a task failure. Let it reach handle(), which abandons the
         // task rather than telling the server the handler failed.
         throw e;
       } catch (Exception e) {
-        throw new ExternalStorageTaskFailure("External storage store failed", e);
+        throw new ExternalStorageException("External storage store failed", e);
       }
     }
   }

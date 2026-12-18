@@ -42,8 +42,25 @@ public final class ExternalStorageOperations {
    */
   public static void encodeReferences(
       ExternalStorageRunner runner, Message.Builder builder, @Nullable PayloadCodec codec) {
+    encodeReferences(runner, builder, codec, null);
+  }
+
+  /**
+   * Like {@link #encodeReferences(ExternalStorageRunner, Message.Builder, PayloadCodec)}, with
+   * {@code codecVisitor} choosing the codec for each message from the codec of the message that
+   * encloses it.
+   *
+   * @param codec the codec to encode the references of {@code builder} with, or null if there is
+   *     none
+   */
+  public static void encodeReferences(
+      ExternalStorageRunner runner,
+      Message.Builder builder,
+      @Nullable PayloadCodec codec,
+      @Nullable MessageVisitor<PayloadCodec> codecVisitor) {
     if (runner.isEncodeReferences()) {
-      ExternalStorageRunner.join(ExternalStorageReferenceCodec.encode(builder, codec));
+      ExternalStorageRunner.join(
+          ExternalStorageReferenceCodec.encode(builder, codec, codecVisitor));
     }
   }
 

@@ -1,6 +1,5 @@
 package io.temporal.client.nexus;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -39,8 +38,7 @@ public class NexusEncodedReferencesTest {
       new CodecDataConverter(
           DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));
   private final ExternalStorage storage =
-      encodingReferences(ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0))
-          .build();
+      ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build();
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =

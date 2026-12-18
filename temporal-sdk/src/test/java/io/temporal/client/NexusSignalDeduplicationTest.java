@@ -115,7 +115,7 @@ public class NexusSignalDeduplicationTest {
 
   private static void assertOneSignalRejection(Runnable second) {
     HandlerException e = Assert.assertThrows(HandlerException.class, second::run);
-    Assert.assertEquals(HandlerException.ErrorType.BAD_REQUEST, e.getErrorType());
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, e.getErrorType());
     Assert.assertEquals(
         "Only one signal can be sent per Nexus operation invocation.", e.getCause().getMessage());
   }
@@ -220,7 +220,7 @@ public class NexusSignalDeduplicationTest {
     enableSignalDeduplication();
 
     HandlerException e = Assert.assertThrows(HandlerException.class, () -> signalWithStart(null));
-    Assert.assertEquals(HandlerException.ErrorType.BAD_REQUEST, e.getErrorType());
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, e.getErrorType());
     Assert.assertEquals(
         "signalWithStart from a Nexus operation handler requires a workflow ID.",
         e.getCause().getMessage());

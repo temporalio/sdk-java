@@ -52,10 +52,11 @@ The application owns the Google client; see [Configuration](#configuration).
 ## Configuration
 
 The adapter runs each blocking GCS call on its own thread pool of up to 400 threads, matching the
-worker's default 200 activity slots and 200 workflow task slots. Threads start on demand and stop
-after a minute without work; calls beyond the limit wait in a queue. If you raise the worker's
-slots, raise the pool with `setThreadPoolMaxSize(n)` to at least the activity slots plus workflow
-task slots. A smaller pool queues storage calls and slows workflow tasks under load.
+worker's default 200 activity slots and 200 workflow task slots. Idle threads are reused, new
+threads start only when none is idle, and threads stop after 10 seconds without work; calls beyond
+the limit wait in a queue. If you raise the worker's slots, raise the pool with
+`setThreadPoolMaxSize(n)` to at least the activity slots plus workflow task slots. A smaller pool
+queues storage calls and slows workflow tasks under load.
 
 To use your own executor instead, such as `Executors.newVirtualThreadPerTaskExecutor()` on
 Java 21+, call `setExecutor(...)`. Avoid an executor that rejects tasks, because a rejection fails
@@ -105,22 +106,30 @@ DirectPath providers and native crypto can load.
 
 ## Object names and integrity
 
-Objects store the full Temporal payload, including metadata. Names include the namespace,
-available workflow or activity identifiers, and a SHA-256 hash:
+Objects store the full Temporal payload, including metadata. Names include the namespace and
+available workflow or activity identifiers, or a Nexus operation's endpoint, service and
+operation, and a SHA-256 hash:
 
 ```text
 v0/ns/{namespace}/wt/{workflow-type}/wi/{workflow-id}/ri/{run-id}/d/sha256/{hex-digest}
 v0/ns/{namespace}/at/{activity-type}/ai/{activity-id}/ri/{run-id}/d/sha256/{hex-digest}
-v0/d/sha256/{hex-digest}
+v0/ep/{endpoint}/sv/{service}/op/{operation}/d/sha256/{hex-digest}
+v0/ns/{namespace}/d/sha256/{hex-digest}
 ```
 
-The last form is used when no target is available. Empty or missing fields use `null`,
-including an empty namespace on a workflow or activity target. Names preserve Unicode and
-escape characters that interfere with [GCS tools](https://cloud.google.com/storage/docs/objects#naming),
-including `/` and `%` within individual fields.
+The last form is used when no target is available, or a Nexus target has no endpoint. It is scoped
+to the namespace of the client or worker storing the payload (`null` when it is unknown). Empty or
+missing fields use `null`, including an empty namespace on a workflow or activity target. Names
+preserve Unicode and escape characters that interfere with
+[GCS tools](https://cloud.google.com/storage/docs/objects#naming), including `/` and `%` within
+individual fields.
 
-Names over 1,024 UTF-8 bytes fall back to `v0/ns/{namespace}/d/sha256/{hex-digest}`,
-retaining the namespace for access policies. Identical payload bytes in the same context reuse an
+The caller and the handler of a Nexus operation can run in different namespaces, and each reads
+what the other stores. Grant both access to the `v0/ep/{endpoint}/` prefix.
+
+Names over 1,024 UTF-8 bytes fall back to `v0/ns/{namespace}/d/sha256/{hex-digest}`, or
+`v0/ep/{endpoint}/d/sha256/{hex-digest}` for a Nexus operation, retaining the namespace or
+endpoint for access policies. Identical payload bytes in the same context reuse an
 object. The driver checks whether the object exists before uploading, so repeated payloads, such as
 those stored again during replay, are not sent twice. Uploads never overwrite existing objects, and
 downloads verify the hash before decoding.

@@ -1,6 +1,6 @@
 package io.temporal.internal.payload.storage;
 
-import static io.temporal.payload.storage.ExternalStorageTestUtils.encodingReferences;
+import static io.temporal.payload.storage.ExternalStorageTestUtils.plainReferences;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -9,6 +9,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.api.failure.v1.Failure;
@@ -18,6 +19,7 @@ import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import java.lang.reflect.Type;
@@ -149,7 +151,7 @@ public class ExternalStorageDataConverterTest {
   public void arrayFromPayloadsDecodesThroughTheCodecInOneBatch() {
     TestStorageDriver driver = TestStorageDriver.create();
     CountingCodec codec = new CountingCodec();
-    DataConverter converter = codecBacked(driver, codec);
+    DataConverter converter = plainCodecBacked(driver, codec);
 
     Optional<Payloads> stored = converter.toPayloads("a", "b", "c");
     assertEquals(1, codec.encodeCalls.get());
@@ -197,7 +199,7 @@ public class ExternalStorageDataConverterTest {
     EnvelopeCodec codec = new EnvelopeCodec();
     TestStorageDriver driver = TestStorageDriver.create();
 
-    Optional<Payloads> stored = encodingCodecBacked(driver, codec).toPayloads("a");
+    Optional<Payloads> stored = codecBacked(driver, codec).toPayloads("a");
 
     Payload reference = stored.get().getPayloads(0);
     assertTrue(ExternalStorageReferences.isMarked(reference));
@@ -213,7 +215,7 @@ public class ExternalStorageDataConverterTest {
   @Test
   public void withEncodingOffReferencesStayPlain() {
     EnvelopeCodec codec = new EnvelopeCodec();
-    DataConverter converter = codecBacked(TestStorageDriver.create(), codec);
+    DataConverter converter = plainCodecBacked(TestStorageDriver.create(), codec);
 
     Optional<Payloads> stored = converter.toPayloads("a");
 
@@ -226,7 +228,7 @@ public class ExternalStorageDataConverterTest {
   @Test
   public void failureDetailsRoundTripAsEncodedReferences() {
     EnvelopeCodec codec = new EnvelopeCodec();
-    DataConverter converter = encodingCodecBacked(TestStorageDriver.create(), codec);
+    DataConverter converter = codecBacked(TestStorageDriver.create(), codec);
 
     Failure failure =
         converter.exceptionToFailure(
@@ -240,8 +242,7 @@ public class ExternalStorageDataConverterTest {
   @Test
   public void withoutStorageAnEncodedReferenceRaisesTheNotConfiguredError() {
     EnvelopeCodec codec = new EnvelopeCodec();
-    Payload reference =
-        encodingCodecBacked(TestStorageDriver.create(), codec).toPayload("offloaded").get();
+    Payload reference = codecBacked(TestStorageDriver.create(), codec).toPayload("offloaded").get();
     DataConverter unconfigured =
         new ExternalStorageDataConverter(
             new CodecDataConverter(plain, Collections.singletonList(codec)), null);
@@ -256,14 +257,18 @@ public class ExternalStorageDataConverterTest {
     return codecBacked(codec, ExternalStorage.newBuilder().setDriver(driver));
   }
 
-  private DataConverter encodingCodecBacked(StorageDriver driver, PayloadCodec codec) {
-    return codecBacked(codec, encodingReferences(ExternalStorage.newBuilder().setDriver(driver)));
+  private DataConverter plainCodecBacked(StorageDriver driver, PayloadCodec codec) {
+    return codecBacked(codec, plainReferences(ExternalStorage.newBuilder().setDriver(driver)));
   }
 
   private DataConverter codecBacked(PayloadCodec codec, ExternalStorage.Builder storage) {
     return new ExternalStorageDataConverter(
         new CodecDataConverter(plain, Collections.singletonList(codec)),
-        ExternalStorageRunner.create(storage.setPayloadSizeThreshold(0).build(), "default"));
+        ExternalStorageRunner.create(
+            storage.setPayloadSizeThreshold(0).build(),
+            "default",
+            PayloadCache.disabled(),
+            new NoopScope()));
   }
 
   private DataConverter resolving(StorageDriver driver, int threshold) {
@@ -273,7 +278,9 @@ public class ExternalStorageDataConverterTest {
   private static ExternalStorageRunner runner(StorageDriver driver, int threshold) {
     return ExternalStorageRunner.create(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(threshold).build(),
-        "default");
+        "default",
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   /** Obscures payload bytes so plaintext reaching a driver is detectable. */
@@ -314,7 +321,9 @@ public class ExternalStorageDataConverterTest {
                     .setDriver(TestStorageDriver.create())
                     .setPayloadSizeThreshold(0)
                     .build(),
-                "default"));
+                "default",
+                PayloadCache.disabled(),
+                new NoopScope()));
     return configured.toPayload(value).get();
   }
 

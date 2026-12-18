@@ -76,6 +76,7 @@ public class MetricsTest {
                 nameValueEntry ->
                     new ImmutableTag(nameValueEntry.getKey(), nameValueEntry.getValue()))
             .collect(Collectors.toList());
+    tagsNamespace = replaceTag(tagsNamespace, MetricsTag.WORKER_COMMANDS, "false");
     tagsNamespaceQueue =
         replaceTags(tagsNamespace, MetricsTag.TASK_QUEUE, testWorkflowRule.getTaskQueue());
   }

@@ -2,6 +2,7 @@ package io.temporal.internal.payload.storage;
 
 import static org.junit.Assert.assertEquals;
 
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
 import io.temporal.common.CancellationToken;
@@ -9,6 +10,7 @@ import io.temporal.internal.common.AsyncSemaphore;
 import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.ExternalStorageConcurrency;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
@@ -112,7 +114,9 @@ public class ExternalStorageConcurrencyTest {
   private static ExternalStoragePayloadTransformer transformer(StorageDriver driver) {
     return ExternalStoragePayloadTransformer.fromOptions(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-        "default");
+        "default",
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   private static List<Payload> payloads(int count) {
@@ -176,8 +180,10 @@ public class ExternalStorageConcurrencyTest {
                     .build())
             .build();
 
-    ExternalStorageRunner clientRunner = ExternalStorageRunner.create(storage, "default");
-    ExternalStorageRunner workerRunner = ExternalStorageRunner.create(storage, "default");
+    ExternalStorageRunner clientRunner =
+        ExternalStorageRunner.create(storage, "default", PayloadCache.disabled(), new NoopScope());
+    ExternalStorageRunner workerRunner =
+        ExternalStorageRunner.create(storage, "default", PayloadCache.disabled(), new NoopScope());
 
     List<CompletableFuture<Void>> messages =
         Arrays.asList(

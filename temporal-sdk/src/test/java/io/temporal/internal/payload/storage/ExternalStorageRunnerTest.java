@@ -7,6 +7,7 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CommandOrBuilder;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
@@ -26,6 +27,7 @@ import io.temporal.internal.common.AsyncSemaphore;
 import io.temporal.internal.concurrent.structured.CancelSource;
 import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
@@ -36,6 +38,34 @@ import org.junit.Test;
 
 /** Tests external storage message conversion. */
 public class ExternalStorageRunnerTest {
+
+  @Test
+  public void systemEnvelopeOffloadsOnlyNestedPayloads() throws Exception {
+    TestStorageDriver driver = TestStorageDriver.named("system");
+    ExternalStorageRunner transformer = transformer(driver, 0);
+    io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest request =
+        io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest.newBuilder()
+            .setInput(Payloads.newBuilder().addPayloads(payload("workflow")))
+            .setSignalInput(Payloads.newBuilder().addPayloads(payload("signal")))
+            .setSearchAttributes(
+                SearchAttributes.newBuilder().putIndexedFields("key", payload("search")))
+            .build();
+    Payload envelope = io.temporal.internal.payload.visitor.SystemNexusPayloads.pack(request);
+    Payloads original = Payloads.newBuilder().addPayloads(envelope).build();
+    Payloads.Builder builder = original.toBuilder();
+    transformer.store(builder, null, null, CancellationToken.none());
+    Payload stored = builder.getPayloads(0);
+    assertTrue(io.temporal.internal.payload.visitor.SystemNexusPayloads.isSystemPayload(stored));
+    assertNull(ExternalStorageReferences.tryParseReference(stored));
+    io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest nested =
+        io.temporal.api.workflowservice.v1.SignalWithStartWorkflowExecutionRequest.parseFrom(
+            stored.getData());
+    assertNotNull(ExternalStorageReferences.tryParseReference(nested.getInput().getPayloads(0)));
+    assertNotNull(
+        ExternalStorageReferences.tryParseReference(nested.getSignalInput().getPayloads(0)));
+    assertEquals(request.getSearchAttributes(), nested.getSearchAttributes());
+    assertEquals(original, transformer.retrieve(builder.build(), CancellationToken.none()));
+  }
 
   @Test
   public void storeAndRetrieveRoundTripsOverAMessage() throws Exception {
@@ -282,7 +312,9 @@ public class ExternalStorageRunnerTest {
                 .setDriver(driver)
                 .setPayloadSizeThreshold(threshold)
                 .build(),
-            "default");
+            "default",
+            PayloadCache.disabled(),
+            new NoopScope());
     return new ExternalStorageRunner(payloadTransformer, 4, new AsyncSemaphore(64), false);
   }
 
