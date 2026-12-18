@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import javax.annotation.Nullable;
 
@@ -32,6 +33,9 @@ import javax.annotation.Nullable;
  * entries to storage drivers.
  */
 final class ExternalStoragePayloadTransformer {
+  private static final String STORE_FAILED = "External storage store failed";
+  private static final String RETRIEVE_FAILED = "External storage retrieve failed";
+
   private final Map<String, StorageDriver> driversByName;
   private final StorageDriverSelector selector;
   private final int payloadSizeThreshold;
@@ -92,16 +96,19 @@ final class ExternalStoragePayloadTransformer {
     try {
       batches = buildStoreBatches(payloads, selectContext);
     } catch (RuntimeException e) {
-      return failedFuture(e);
+      return failedFuture(asStorageFailure(e, STORE_FAILED));
     }
     if (batches.isEmpty()) {
       return CompletableFuture.completedFuture(payloads);
     }
-    return runStoreDrivers(batches, target, cancellationToken, metrics)
-        .thenCompose(
-            referencePayloads ->
-                cacheStoredPayloads(referencePayloads, payloads)
-                    .thenApply(ignored -> applyPayloadReplacements(payloads, referencePayloads)));
+    return asStorageFailure(
+        runStoreDrivers(batches, target, cancellationToken, metrics)
+            .thenCompose(
+                referencePayloads ->
+                    cacheStoredPayloads(referencePayloads, payloads)
+                        .thenApply(
+                            ignored -> applyPayloadReplacements(payloads, referencePayloads))),
+        STORE_FAILED);
   }
 
   private Map<String, Batch<Payload>> buildStoreBatches(
@@ -112,12 +119,19 @@ final class ExternalStoragePayloadTransformer {
       if (payloadSizeThreshold > 0 && payload.getSerializedSize() < payloadSizeThreshold) {
         continue;
       }
-      StorageDriver driver = selector.selectDriver(context, payload);
+      StorageDriver driver;
+      try {
+        driver = selector.selectDriver(context, payload);
+      } catch (CancellationException e) {
+        throw e;
+      } catch (RuntimeException e) {
+        throw new ExternalStorageException("Storage driver selector failed", e);
+      }
       if (driver == null) {
         continue;
       }
       if (driversByName.get(driver.getName()) != driver) {
-        throw new IllegalStateException(
+        throw new ExternalStorageException(
             "Storage driver selector returned a driver not registered with this external storage: '"
                 + driver.getName()
                 + "'");
@@ -186,7 +200,7 @@ final class ExternalStoragePayloadTransformer {
   private static List<IndexedValue<Payload>> createReferencePayloads(
       Batch<Payload> batch, List<StorageDriverClaim> claims) {
     if (claims == null || claims.size() != batch.size()) {
-      throw new IllegalStateException(
+      throw new ExternalStorageException(
           String.format(
               "Storage driver '%s' returned %d claims for %d payloads",
               batch.driver.getName(), claims == null ? 0 : claims.size(), batch.size()));
@@ -195,7 +209,7 @@ final class ExternalStoragePayloadTransformer {
     for (int batchIndex = 0; batchIndex < claims.size(); batchIndex++) {
       StorageDriverClaim claim = claims.get(batchIndex);
       if (claim == null) {
-        throw new IllegalStateException(
+        throw new ExternalStorageException(
             String.format(
                 "Storage driver '%s' returned a null claim at index %d",
                 batch.driver.getName(), batchIndex));
@@ -223,35 +237,40 @@ final class ExternalStoragePayloadTransformer {
     try {
       items = parseRetrieveItems(payloads);
     } catch (RuntimeException e) {
-      return failedFuture(e);
+      return failedFuture(asStorageFailure(e, RETRIEVE_FAILED));
     }
     if (items.isEmpty()) {
       return CompletableFuture.completedFuture(payloads);
     }
     if (!isCachingEnabled()) {
-      return runRetrieveDrivers(buildRetrieveBatches(items), cancellationToken, metrics)
-          .thenApply(retrievedPayloads -> applyPayloadReplacements(payloads, retrievedPayloads));
+      return asStorageFailure(
+          runRetrieveDrivers(buildRetrieveBatches(items), cancellationToken, metrics)
+              .thenApply(
+                  retrievedPayloads -> applyPayloadReplacements(payloads, retrievedPayloads)),
+          RETRIEVE_FAILED);
     }
-    return readFromCache(items)
-        .thenCompose(
-            cachedPayloads -> {
-              List<IndexedValue<Payload>> hits = new ArrayList<>();
-              List<RetrieveItem> misses = new ArrayList<>();
-              for (int i = 0; i < items.size(); i++) {
-                RetrieveItem item = items.get(i);
-                Optional<Payload> cached = cachedPayloads.get(i);
-                if (cached.isPresent()) {
-                  hits.add(new IndexedValue<>(item.originalIndex, cached.get()));
-                } else {
-                  misses.add(item);
-                }
-              }
-              List<Payload> payloadsWithHits = applyPayloadReplacements(payloads, hits);
-              if (misses.isEmpty()) {
-                return CompletableFuture.completedFuture(payloadsWithHits);
-              }
-              return retrieveMisses(payloadsWithHits, misses, cancellationToken, metrics);
-            });
+    return asStorageFailure(
+        readFromCache(items)
+            .thenCompose(
+                cachedPayloads -> {
+                  List<IndexedValue<Payload>> hits = new ArrayList<>();
+                  List<RetrieveItem> misses = new ArrayList<>();
+                  for (int i = 0; i < items.size(); i++) {
+                    RetrieveItem item = items.get(i);
+                    Optional<Payload> cached = cachedPayloads.get(i);
+                    if (cached.isPresent()) {
+                      hits.add(new IndexedValue<>(item.originalIndex, cached.get()));
+                    } else {
+                      misses.add(item);
+                    }
+                  }
+                  List<Payload> payloadsWithHits = applyPayloadReplacements(payloads, hits);
+                  if (misses.isEmpty()) {
+                    return CompletableFuture.completedFuture(payloadsWithHits);
+                  }
+                  return retrieveMisses(payloadsWithHits, misses, cancellationToken, metrics);
+                }),
+        RETRIEVE_FAILED);
   }
 
   /** Downloads {@code misses}, caches them, and replaces them in {@code payloadsWithHits}. */
@@ -280,7 +299,7 @@ final class ExternalStoragePayloadTransformer {
       }
       StorageDriver driver = driversByName.get(reference.driverName);
       if (driver == null) {
-        throw new IllegalStateException(
+        throw new ExternalStorageException(
             "No storage driver registered with name '" + reference.driverName + "'");
       }
       String cacheKey =
@@ -414,7 +433,7 @@ final class ExternalStoragePayloadTransformer {
   private static List<IndexedValue<Payload>> mapPayloadsToOriginalPositions(
       Batch<StorageDriverClaim> batch, List<Payload> payloads) {
     if (payloads == null || payloads.size() != batch.size()) {
-      throw new IllegalStateException(
+      throw new ExternalStorageException(
           String.format(
               "Storage driver '%s' returned %d payloads for %d claims",
               batch.driver.getName(), payloads == null ? 0 : payloads.size(), batch.size()));
@@ -423,7 +442,7 @@ final class ExternalStoragePayloadTransformer {
     for (int batchIndex = 0; batchIndex < payloads.size(); batchIndex++) {
       Payload payload = payloads.get(batchIndex);
       if (payload == null) {
-        throw new IllegalStateException(
+        throw new ExternalStorageException(
             String.format(
                 "Storage driver '%s' returned a null payload at index %d",
                 batch.driver.getName(), batchIndex));
@@ -456,6 +475,35 @@ final class ExternalStoragePayloadTransformer {
     if (metrics != null) {
       metrics.recordBatch(payloadCount, sizeBytes, startNanos, System.nanoTime(), driver.getName());
     }
+  }
+
+  // Workers use ExternalStorageException to find a storage failure. Workflow and activity workers
+  // then report the task with the EXTERNAL_STORAGE_FAILURE cause. A client caller can also use this
+  // type to find a storage failure. Cancellation keeps its type, because a worker that shuts down
+  // does not report a cancelled task as a failure.
+  private static <T> CompletableFuture<T> asStorageFailure(
+      CompletableFuture<T> future, String message) {
+    CompletableFuture<T> result = new CompletableFuture<>();
+    future.whenComplete(
+        (value, error) -> {
+          if (error == null) {
+            result.complete(value);
+          } else {
+            result.completeExceptionally(asStorageFailure(error, message));
+          }
+        });
+    return result;
+  }
+
+  private static Throwable asStorageFailure(Throwable error, String message) {
+    Throwable cause = error;
+    while (cause instanceof CompletionException && cause.getCause() != null) {
+      cause = cause.getCause();
+    }
+    if (cause instanceof CancellationException || cause instanceof ExternalStorageException) {
+      return cause;
+    }
+    return new ExternalStorageException(message, cause);
   }
 
   private static <T> CompletableFuture<T> failedFuture(Throwable t) {

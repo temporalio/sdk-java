@@ -135,7 +135,7 @@ public class ExternalStoragePayloadCacheTest {
             .retrieve(stored, CancellationToken.none());
 
     ExecutionException error = assertThrows(ExecutionException.class, retrieve::get);
-    assertTrue(error.getCause() instanceof IllegalStateException);
+    assertTrue(error.getCause() instanceof ExternalStorageException);
   }
 
   @Test

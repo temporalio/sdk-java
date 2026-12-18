@@ -271,7 +271,7 @@ public class ExternalStoragePayloadTransformerTest {
         causeOf(
             transformer.store(
                 Collections.singletonList(payload("a")), null, CancellationToken.none()));
-    assertTrue(cause instanceof IllegalStateException);
+    assertTrue(cause instanceof ExternalStorageException);
     assertTrue(cause.getMessage().contains("returned 0 claims for 1 payloads"));
   }
 
@@ -291,7 +291,7 @@ public class ExternalStoragePayloadTransformerTest {
         causeOf(
             transformer.store(
                 Collections.singletonList(payload("a")), null, CancellationToken.none()));
-    assertTrue(cause instanceof IllegalStateException);
+    assertTrue(cause instanceof ExternalStorageException);
     assertTrue(cause.getMessage().contains("returned a null claim at index 0"));
   }
 
@@ -313,7 +313,7 @@ public class ExternalStoragePayloadTransformerTest {
     Throwable cause =
         causeOf(
             transformer.retrieve(Collections.singletonList(reference), CancellationToken.none()));
-    assertTrue(cause instanceof IllegalStateException);
+    assertTrue(cause instanceof ExternalStorageException);
     assertTrue(cause.getMessage().contains("returned a null payload at index 0"));
   }
 
@@ -328,7 +328,7 @@ public class ExternalStoragePayloadTransformerTest {
     Throwable cause =
         causeOf(
             transformer.retrieve(Collections.singletonList(reference), CancellationToken.none()));
-    assertTrue(cause instanceof IllegalStateException);
+    assertTrue(cause instanceof ExternalStorageException);
     assertTrue(cause.getMessage().contains("No storage driver registered with name 'ghost'"));
   }
 
@@ -351,8 +351,81 @@ public class ExternalStoragePayloadTransformerTest {
         causeOf(
             transformer.store(
                 Collections.singletonList(payload("a")), null, CancellationToken.none()));
-    assertTrue(cause instanceof IllegalStateException);
+    assertTrue(cause instanceof ExternalStorageException);
     assertTrue(cause.getMessage().contains("not registered"));
+  }
+
+  @Test
+  public void selectorFailureIsAStorageFailure() {
+    RuntimeException selectorError = new RuntimeException("no route");
+    ExternalStoragePayloadTransformer transformer =
+        transformerWithSelector(
+            (context, payload) -> {
+              throw selectorError;
+            });
+
+    Throwable cause =
+        causeOf(
+            transformer.store(
+                Collections.singletonList(payload("a")), null, CancellationToken.none()));
+    assertTrue(cause instanceof ExternalStorageException);
+    assertEquals("Storage driver selector failed", cause.getMessage());
+    assertSame(selectorError, cause.getCause());
+  }
+
+  @Test
+  public void selectorCancellationIsNotAStorageFailure() {
+    CancellationException cancelled = new CancellationException("stopping");
+    ExternalStoragePayloadTransformer transformer =
+        transformerWithSelector(
+            (context, payload) -> {
+              throw cancelled;
+            });
+
+    CompletableFuture<List<Payload>> result =
+        transformer.store(Collections.singletonList(payload("a")), null, CancellationToken.none());
+    assertThrows(CancellationException.class, result::get);
+    // From JDK 23, get() throws a new CancellationException that has the original as its cause.
+    assertSame(cancelled, result.handle((payloads, failure) -> failure).join());
+  }
+
+  @Test
+  public void driverFailuresAreStorageFailures() {
+    RuntimeException storeError = new RuntimeException("store boom");
+    RuntimeException retrieveError = new RuntimeException("retrieve boom");
+    StorageDriver failing =
+        new FakeDriver("d1") {
+          @Override
+          public CompletableFuture<List<StorageDriverClaim>> store(
+              StorageDriverStoreContext context, List<Payload> payloads) {
+            return failedFuture(storeError);
+          }
+
+          @Override
+          public CompletableFuture<List<Payload>> retrieve(
+              StorageDriverRetrieveContext context, List<StorageDriverClaim> claims) {
+            throw retrieveError;
+          }
+        };
+    ExternalStoragePayloadTransformer transformer = transformer(failing, 0);
+    Payload reference =
+        ExternalStorageReferences.toReferencePayload(
+            "d1", new StorageDriverClaim(Collections.singletonMap("key", "k")), 1L);
+
+    Throwable stored =
+        causeOf(
+            transformer.store(
+                Collections.singletonList(payload("a")), null, CancellationToken.none()));
+    assertTrue(stored instanceof ExternalStorageException);
+    assertEquals("External storage store failed", stored.getMessage());
+    assertSame(storeError, stored.getCause());
+
+    Throwable retrieved =
+        causeOf(
+            transformer.retrieve(Collections.singletonList(reference), CancellationToken.none()));
+    assertTrue(retrieved instanceof ExternalStorageException);
+    assertEquals("External storage retrieve failed", retrieved.getMessage());
+    assertSame(retrieveError, retrieved.getCause());
   }
 
   @Test
@@ -422,6 +495,7 @@ public class ExternalStoragePayloadTransformerTest {
     assertTrue(cancellationRequested.get());
     assertTrue(inFlight.isCancelled());
     assertTrue(result.isCompletedExceptionally());
+    assertThrows(CancellationException.class, result::get);
   }
 
   @Test
@@ -451,6 +525,7 @@ public class ExternalStoragePayloadTransformerTest {
     assertTrue(cancellationRequested.get());
     assertTrue(inFlight.isCancelled());
     assertTrue(result.isCompletedExceptionally());
+    assertThrows(CancellationException.class, result::get);
   }
 
   @Test
@@ -476,6 +551,25 @@ public class ExternalStoragePayloadTransformerTest {
     transformer.store(Collections.singletonList(payload("a")), null, caller.token());
 
     assertSame(caller.token(), observed.get());
+  }
+
+  private static ExternalStoragePayloadTransformer transformerWithSelector(
+      StorageDriverSelector selector) {
+    return ExternalStoragePayloadTransformer.fromOptions(
+        ExternalStorage.newBuilder()
+            .setDriver(TestStorageDriver.named("d1"))
+            .setDriverSelector(selector)
+            .setPayloadSizeThreshold(0)
+            .build(),
+        "default",
+        PayloadCache.disabled(),
+        new NoopScope());
+  }
+
+  private static <T> CompletableFuture<T> failedFuture(Throwable error) {
+    CompletableFuture<T> future = new CompletableFuture<>();
+    future.completeExceptionally(error);
+    return future;
   }
 
   private static ExternalStoragePayloadTransformer transformer(

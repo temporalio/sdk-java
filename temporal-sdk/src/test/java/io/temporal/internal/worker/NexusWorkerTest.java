@@ -202,6 +202,28 @@ public class NexusWorkerTest {
   }
 
   @Test
+  public void anOutboundStorageFailureIsCausedByTheDriverError() throws Exception {
+    Failure failure = runToFailure(new Fixture(brokenDriver())).getFailure();
+
+    assertEquals("External storage failed for a nexus task", failure.getMessage());
+    assertEquals("storage unavailable", failure.getCause().getMessage());
+  }
+
+  @Test
+  public void anOutboundStorageFailureWithNoDriverErrorKeepsItsMessage() throws Exception {
+    BlockingDriver driver =
+        new BlockingDriver(
+            new CountDownLatch(1), CompletableFuture.completedFuture(Collections.emptyList()));
+
+    Failure failure = runToFailure(new Fixture(driver)).getFailure();
+
+    assertEquals("External storage failed for a nexus task", failure.getMessage());
+    assertEquals(
+        "Storage driver 'blocking' returned 0 claims for 1 payloads",
+        failure.getCause().getMessage());
+  }
+
+  @Test
   public void aReplyIsStoredUnderTheOperationItAnswers() throws Exception {
     BlockingDriver driver = brokenDriver();
     NexusTaskHandler.Result handled = syncSuccess();

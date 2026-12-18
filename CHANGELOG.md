@@ -76,6 +76,12 @@ to docs, or any other relevant information.
 - **Experimental**: The SDK no longer wraps an exception from `TransferTypeConverter.toTransferType`
   or `fromTransferType` in a `DataConverterException`. Thus an exception from a data converter or a
   payload codec that the converter calls keeps its type.
+- **Experimental**: A storage driver or a driver selector can throw an error in a client call. The
+  SDK now puts that error in a `TemporalException` as its cause. Code that looks for the exception
+  type of a driver must now examine the cause of that `TemporalException`. The SDK also throws a
+  `TemporalException`, not an `IllegalStateException`, if a driver returns the wrong number of
+  claims or payloads, or a null claim or payload. This is also true for a driver that is not
+  registered.
 
 ### Fixed
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
