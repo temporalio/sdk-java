@@ -7,12 +7,12 @@ then update that submodule pointer; do not copy or patch WIT in the SDK.
 `temporal-serviceclient:generateProto` compiles the protobufs and emits the
 descriptor set that nexgen uses to validate the WIT mappings.
 
-Regenerate with the published nexgen 0.2.16 release, installed with its
+Regenerate with the published nexgen 0.2.17 release, installed with its
 `advanced` feature, and `google-java-format` 1.24.0 on `PATH`:
 
 ```sh
 git submodule update --init --recursive
-cargo install nexgen --version '=0.2.16' --locked --features advanced
+cargo install nexgen --version '=0.2.17' --locked --features advanced
 ./gradlew :temporal-sdk:generateNexusSystemApi
 ./gradlew --offline spotlessApply
 ```

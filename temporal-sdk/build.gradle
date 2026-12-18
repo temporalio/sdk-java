@@ -342,7 +342,7 @@ tasks.named('check') {
 
 // Explicit regeneration keeps normal SDK builds independent of the Rust toolchain.
 // Use -PnexgenBinary=/path/to/nexgen to test an unreleased generator.
-def nexgenVersion = '0.2.16'
+def nexgenVersion = '0.2.17'
 def nexusApiDir = project(':temporal-serviceclient').file('src/main/proto/nexus')
 def nexusDescriptors = project(':temporal-serviceclient').layout.buildDirectory.file('generated/descriptors/temporal-api.desc')
 // Each WIT file generates one package. nexgen requires that the output directory has the name of

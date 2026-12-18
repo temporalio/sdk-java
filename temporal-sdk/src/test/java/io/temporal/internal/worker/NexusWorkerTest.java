@@ -73,6 +73,7 @@ import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.internal.payload.visitor.SystemNexusPayloads;
 import io.temporal.nexus.OnCompleteRequest;
 import io.temporal.nexus.OnCompleteRequestResult;
+import io.temporal.nexus.OnCompleteResponse;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
@@ -437,7 +438,7 @@ public class NexusWorkerTest {
   @Service(name = "service")
   public interface NotificationInputService {
     @Operation(name = "operation")
-    String operation(OnCompleteRequest<TestOutput, WorkflowType> input);
+    OnCompleteResponse operation(OnCompleteRequest<TestOutput, WorkflowType> input);
   }
 
   @ServiceImpl(service = NotificationInputService.class)
@@ -445,11 +446,12 @@ public class NexusWorkerTest {
     volatile OnCompleteRequest<TestOutput, WorkflowType> input;
 
     @OperationImpl
-    public OperationHandler<OnCompleteRequest<TestOutput, WorkflowType>, String> operation() {
+    public OperationHandler<OnCompleteRequest<TestOutput, WorkflowType>, OnCompleteResponse>
+        operation() {
       return OperationHandler.sync(
           (context, details, request) -> {
             input = request;
-            return "handled";
+            return OnCompleteResponse.newBuilder().build();
           });
     }
   }
