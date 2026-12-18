@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -35,7 +36,9 @@ import java.util.TreeMap;
  * into. Accessor names derived by {@link io.temporal.internal.payload.gen.ProtoNames} are therefore
  * checked by compiling the generated source rather than by reflection here.
  *
- * <p>Usage: {@code PayloadVisitorGenerator <descriptor-set-file> <output-source-root>}.
+ * <p>Usage: {@code PayloadVisitorGenerator <descriptor-set-file> <output-source-root>
+ * [<system-nexus-roots-file>...]}. Each roots file lists the messages that a system Nexus envelope
+ * can hold, one full name on each line.
  */
 public final class PayloadVisitorGenerator {
 
@@ -85,10 +88,12 @@ public final class PayloadVisitorGenerator {
   public static void main(String[] args) throws Exception {
     if (args.length < 2) {
       throw new IllegalArgumentException(
-          "usage: PayloadVisitorGenerator <descriptor-set-file> <output-source-root>");
+          "usage: PayloadVisitorGenerator <descriptor-set-file> <output-source-root>"
+              + " [<system-nexus-roots-file>...]");
     }
-    new PayloadVisitorGenerator()
-        .run(Paths.get(args[0]), Paths.get(args[1]), args.length > 2 ? Paths.get(args[2]) : null);
+    List<Path> systemRootsFiles = new ArrayList<>();
+    for (int i = 2; i < args.length; i++) systemRootsFiles.add(Paths.get(args[i]));
+    new PayloadVisitorGenerator().run(Paths.get(args[0]), Paths.get(args[1]), systemRootsFiles);
   }
 
   private ProtoClosure closure;
@@ -96,13 +101,13 @@ public final class PayloadVisitorGenerator {
 
   void run(Path descriptorSetFile, Path outputRoot)
       throws IOException, DescriptorValidationException {
-    run(descriptorSetFile, outputRoot, null);
+    run(descriptorSetFile, outputRoot, Collections.emptyList());
   }
 
-  void run(Path descriptorSetFile, Path outputRoot, Path systemRootsFile)
+  void run(Path descriptorSetFile, Path outputRoot, List<Path> systemRootsFiles)
       throws IOException, DescriptorValidationException {
     Map<String, FileDescriptor> files = ProtoDescriptorSets.load(descriptorSetFile);
-    if (systemRootsFile != null) {
+    for (Path systemRootsFile : systemRootsFiles) {
       for (String line : Files.readAllLines(systemRootsFile, StandardCharsets.UTF_8)) {
         if (!line.trim().isEmpty()) systemRoots.add(line.trim());
       }

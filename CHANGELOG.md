@@ -48,6 +48,10 @@ to docs, or any other relevant information.
 - **Experimental**: Opt-in payload caching is now available. External Storage is the only feature
   currently using it. To enable it, call `setPayloadCache` on your client options with a cache (e.g.
   `InMemoryPayloadCache`) or `PayloadCache.disabled()` to disable caching.
+- **Experimental**: `io.temporal.nexus` now has `OnCompleteRequest`, `OnCompleteRequestResult`, and
+  `OnCompleteResponse` for Nexus completion notifications. The configured data converter encodes the
+  result and the source context. Nexus workers accept a System Nexus envelope that holds one of
+  these models.
 
 ### Changed
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
