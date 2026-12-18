@@ -299,6 +299,7 @@ public final class WorkflowRunStorage {
                       .getWorkflowId()));
         case COMPLETE_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         case FAIL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+        case CANCEL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
           return codec(contexts.resultContext());
         case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
           ScheduleNexusOperationCommandAttributes nexus =
@@ -316,7 +317,6 @@ public final class WorkflowRunStorage {
           return codec(contexts.workflowContext());
         case CONTINUE_AS_NEW_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         case MODIFY_WORKFLOW_PROPERTIES_COMMAND_ATTRIBUTES:
-        case CANCEL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         case UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_COMMAND_ATTRIBUTES:
         case START_TIMER_COMMAND_ATTRIBUTES:
         case CANCEL_TIMER_COMMAND_ATTRIBUTES:
