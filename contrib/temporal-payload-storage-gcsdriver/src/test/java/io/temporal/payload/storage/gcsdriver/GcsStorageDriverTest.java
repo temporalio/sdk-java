@@ -245,17 +245,17 @@ public class GcsStorageDriverTest {
   }
 
   @Test
-  public void rejectsUnusableNamespaceBeforeUpload() {
+  public void uploadsUnderANameOverTheLimit() {
     InMemoryClient client = new InMemoryClient();
     String namespace = String.join("", Collections.nCopies(400, "日"));
     StorageDriverStoreContext context =
         () -> new StorageDriverWorkflowInfo(namespace, "id", "run", "type");
-    assertTrue(
-        failure(driver(client).store(context, Collections.singletonList(payload("x"))))
-            .getMessage()
-            .contains("1024 UTF-8 bytes"));
-    assertEquals(0, client.existsAttempts.get());
-    assertEquals(0, client.putAttempts.get());
+    StorageDriverClaim claim =
+        driver(client).store(context, Collections.singletonList(payload("x"))).join().get(0);
+    assertEquals(
+        "v0/ns/" + namespace + "/d/sha256/" + claim.getClaimData().get("hash_value"),
+        objectName(claim));
+    assertEquals(1, client.putAttempts.get());
   }
 
   @Test

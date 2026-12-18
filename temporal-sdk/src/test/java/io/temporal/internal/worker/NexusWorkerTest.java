@@ -72,6 +72,7 @@ import io.temporal.internal.payload.visitor.SystemNexusPayloads;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
 import io.temporal.payload.storage.StorageDriverNexusInfo;
@@ -198,6 +199,28 @@ public class NexusWorkerTest {
 
     verify(fixture.blockingStub, never()).respondNexusTaskCompleted(any());
     assertEquals("the report must not go through storage again", 1, driver.stores.get());
+  }
+
+  @Test
+  public void anOutboundStorageFailureIsCausedByTheDriverError() throws Exception {
+    Failure failure = runToFailure(new Fixture(brokenDriver())).getFailure();
+
+    assertEquals("External storage failed for a nexus task", failure.getMessage());
+    assertEquals("storage unavailable", failure.getCause().getMessage());
+  }
+
+  @Test
+  public void anOutboundStorageFailureWithNoDriverErrorKeepsItsMessage() throws Exception {
+    BlockingDriver driver =
+        new BlockingDriver(
+            new CountDownLatch(1), CompletableFuture.completedFuture(Collections.emptyList()));
+
+    Failure failure = runToFailure(new Fixture(driver)).getFailure();
+
+    assertEquals("External storage failed for a nexus task", failure.getMessage());
+    assertEquals(
+        "Storage driver 'blocking' returned 0 claims for 1 payloads",
+        failure.getCause().getMessage());
   }
 
   @Test
@@ -362,7 +385,9 @@ public class NexusWorkerTest {
   private static ExternalStorageRunner encodingStorage(StorageDriver driver) {
     return ExternalStorageRunner.create(
         ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-        "default");
+        "default",
+        PayloadCache.disabled(),
+        new NoopScope());
   }
 
   private static DataConverter codecConverter(ReferenceFailingCodec codec) {
@@ -821,7 +846,9 @@ public class NexusWorkerTest {
               ? null
               : ExternalStorageRunner.create(
                   ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-                  "default"),
+                  "default",
+                  PayloadCache.disabled(),
+                  new NoopScope()),
           DefaultDataConverter.newDefaultInstance(),
           inboundPayload,
           metricsScope,

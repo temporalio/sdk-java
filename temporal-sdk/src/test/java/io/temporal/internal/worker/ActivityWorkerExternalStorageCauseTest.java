@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 import com.google.protobuf.ByteString;
+import com.uber.m3.tally.NoopScope;
 import com.uber.m3.tally.RootScopeBuilder;
 import com.uber.m3.tally.Scope;
 import com.uber.m3.util.ImmutableMap;
@@ -42,6 +43,7 @@ import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.payload.storage.ReferenceFailingCodec;
 import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.MetricsType;
@@ -67,12 +69,16 @@ public class ActivityWorkerExternalStorageCauseTest {
   private final ExternalStorageRunner storage =
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-          "default");
+          "default",
+          PayloadCache.disabled(),
+          new NoopScope());
   private final ReferenceFailingCodec codec = new ReferenceFailingCodec();
   private final ExternalStorageRunner encodingStorage =
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-          "default");
+          "default",
+          PayloadCache.disabled(),
+          new NoopScope());
   private final DataConverter codecConverter =
       new CodecDataConverter(
           DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec));

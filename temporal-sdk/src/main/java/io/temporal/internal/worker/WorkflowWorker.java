@@ -527,6 +527,8 @@ final class WorkflowWorker implements SuspendableWorker {
       // if the worker is shutting down, extstore will throw a CancellationException and we need to
       // rethrow it here so the handle() method can decide what to do.
       throw e;
+    } catch (ExternalStorageException e) {
+      throw e;
     } catch (Exception e) {
       throw new ExternalStorageException("External storage store failed", e);
     }

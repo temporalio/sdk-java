@@ -577,8 +577,7 @@ final class NexusWorker implements SuspendableWorker {
         if (!failed) {
           recordInternalHandlerError(metricsScope);
         }
-        sendStorageFailure(
-            taskToken, supportsTemporalFailure(pollResponse), metricsScope, e.getCause());
+        sendStorageFailure(taskToken, supportsTemporalFailure(pollResponse), metricsScope, e);
         return true;
       } catch (CancellationException e) {
         // Absorbed by handle() when this worker is shutting down.
@@ -756,11 +755,16 @@ final class NexusWorker implements SuspendableWorker {
                   + " configured"
               : "External storage failed for a nexus task";
       log.warn(message, e);
+      // The handler error message already shows that external storage failed. The error from the
+      // driver or the selector gives more information. Some storage failures do not have that
+      // error, for example a wrong number of claims. Their message is the only information.
+      Throwable cause =
+          e instanceof ExternalStorageException && e.getCause() != null ? e.getCause() : e;
       sendReply(
           taskToken,
           supportTemporalFailure,
           new NexusTaskHandler.Result(
-              new HandlerException(HandlerException.ErrorType.INTERNAL, message, e)),
+              new HandlerException(HandlerException.ErrorType.INTERNAL, message, cause)),
           metricsScope,
           false);
     }
@@ -888,7 +892,7 @@ final class NexusWorker implements SuspendableWorker {
             null,
             codec(serializationContext),
             storageCancellation.token());
-      } catch (ReferenceCodecException e) {
+      } catch (ReferenceCodecException | ExternalStorageException e) {
         throw e;
       } catch (CancellationException e) {
         // A shutdown cancellation is not a task failure. Let it reach handle(), which abandons the

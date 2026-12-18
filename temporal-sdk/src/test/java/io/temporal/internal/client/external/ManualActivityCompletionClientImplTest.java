@@ -3,6 +3,7 @@ package io.temporal.internal.client.external;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,9 +16,11 @@ import io.temporal.api.workflowservice.v1.GetSystemInfoResponse;
 import io.temporal.client.ActivityCompletionFailureException;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverClaim;
@@ -53,7 +56,9 @@ public class ManualActivityCompletionClientImplTest {
                 .setPayloadSizeThreshold(0)
                 .setMaxConcurrentPayloadVisits(1)
                 .build(),
-            "default");
+            "default",
+            PayloadCache.disabled(),
+            new NoopScope());
   }
 
   @Test
@@ -63,7 +68,8 @@ public class ManualActivityCompletionClientImplTest {
     ActivityCompletionFailureException failure =
         assertThrows(ActivityCompletionFailureException.class, () -> client.complete("result"));
 
-    assertSame(storageFailure, failure.getCause());
+    assertTrue(failure.getCause() instanceof ExternalStorageException);
+    assertSame(storageFailure, failure.getCause().getCause());
     verify(service, never()).blockingStub();
   }
 
@@ -76,7 +82,8 @@ public class ManualActivityCompletionClientImplTest {
             ActivityCompletionFailureException.class,
             () -> client.fail(ApplicationFailure.newFailure("activity failed", "test", "details")));
 
-    assertSame(storageFailure, failure.getCause());
+    assertTrue(failure.getCause() instanceof ExternalStorageException);
+    assertSame(storageFailure, failure.getCause().getCause());
     verify(service, never()).blockingStub();
   }
 

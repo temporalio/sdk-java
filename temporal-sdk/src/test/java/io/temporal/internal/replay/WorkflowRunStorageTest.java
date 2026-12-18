@@ -12,6 +12,7 @@ import com.google.protobuf.Any;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.FailWorkflowExecutionCommandAttributes;
@@ -68,6 +69,7 @@ import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.SerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import java.util.Collections;
 import org.junit.Test;
 
@@ -96,7 +98,9 @@ public class WorkflowRunStorageTest {
   private final ExternalStorageRunner writer =
       ExternalStorageRunner.create(
           ExternalStorage.newBuilder().setDriver(driver).setPayloadSizeThreshold(0).build(),
-          NAMESPACE);
+          NAMESPACE,
+          PayloadCache.disabled(),
+          new NoopScope());
   private final SingleWorkerOptions options = options(true);
 
   @Test
@@ -623,7 +627,10 @@ public class WorkflowRunStorageTest {
                 .setDataConverter(DefaultDataConverter.STANDARD_INSTANCE)
                 .setExternalStorageRunner(
                     ExternalStorageRunner.create(
-                        ExternalStorage.newBuilder().setDriver(driver).build(), NAMESPACE))
+                        ExternalStorage.newBuilder().setDriver(driver).build(),
+                        NAMESPACE,
+                        PayloadCache.disabled(),
+                        new NoopScope()))
                 .build());
     PollWorkflowTaskQueueResponse.Builder task =
         task(
@@ -734,7 +741,10 @@ public class WorkflowRunStorageTest {
                 DefaultDataConverter.STANDARD_INSTANCE, Collections.singletonList(codec)))
         .setExternalStorageRunner(
             ExternalStorageRunner.create(
-                (encodeReferences ? storage : plainReferences(storage)).build(), NAMESPACE))
+                (encodeReferences ? storage : plainReferences(storage)).build(),
+                NAMESPACE,
+                PayloadCache.disabled(),
+                new NoopScope()))
         .build();
   }
 

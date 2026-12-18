@@ -49,6 +49,9 @@ to docs, or any other relevant information.
   details after cancellation is requested, the worker puts those details on its cancel command, so
   the client and a parent workflow can read them. A cancellation without details sends none, as
   before.
+- **Experimental**: Opt-in payload caching is now available. External Storage is the only feature
+  currently using it. To enable it, call `setPayloadCache` on your client options with a cache (e.g.
+  `InMemoryPayloadCache`) or `PayloadCache.disabled()` to disable caching.
 
 ### Changed
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
@@ -77,6 +80,12 @@ to docs, or any other relevant information.
 - **Experimental**: The SDK no longer wraps an exception from `TransferTypeConverter.toTransferType`
   or `fromTransferType` in a `DataConverterException`. Thus an exception from a data converter or a
   payload codec that the converter calls keeps its type.
+- **Experimental**: A storage driver or a driver selector can throw an error in a client call. The
+  SDK now puts that error in a `TemporalException` as its cause. Code that looks for the exception
+  type of a driver must now examine the cause of that `TemporalException`. The SDK also throws a
+  `TemporalException`, not an `IllegalStateException`, if a driver returns the wrong number of
+  claims or payloads, or a null claim or payload. This is also true for a driver that is not
+  registered.
 
 ### Fixed
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
@@ -87,6 +96,9 @@ to docs, or any other relevant information.
 - **Experimental**: External storage now stores the Event Group labels of a child workflow start
   with the calling workflow as their target instead of the child, because only the calling
   workflow's history keeps them.
+- **Experimental**: The S3 storage driver now stores a payload whose key would exceed 1,024 bytes
+  under `v0/ns/{namespace}/d/sha256/{hash}`, or `v0/ep/{endpoint}/d/sha256/{hash}` for a Nexus
+  operation, instead of failing to store it.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
 - **Experimental**: Clients and workers with external storage configured no longer hang on a
