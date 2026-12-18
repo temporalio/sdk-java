@@ -13,6 +13,7 @@ import com.google.protobuf.Descriptors;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import com.uber.m3.tally.NoopScope;
+import io.temporal.api.command.v1.CancelWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.Command;
 import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributes;
 import io.temporal.api.command.v1.FailWorkflowExecutionCommandAttributes;
@@ -37,6 +38,7 @@ import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.history.v1.MarkerRecordedEventAttributes;
 import io.temporal.api.history.v1.NexusOperationScheduledEventAttributes;
 import io.temporal.api.history.v1.StartChildWorkflowExecutionInitiatedEventAttributes;
+import io.temporal.api.history.v1.WorkflowExecutionCanceledEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionStartedEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionUpdateAcceptedEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionUpdateRejectedEventAttributes;
@@ -472,6 +474,51 @@ public class WorkflowRunStorageTest {
   }
 
   @Test
+  public void aNexusStartedWorkflowsCancellationDetailsAreEncodedInTheCallersContext() {
+    WorkflowRunStorage storage = storage();
+    storage.retrieveTask(task(nexusStarted()), null);
+
+    RespondWorkflowTaskCompletedRequest completion =
+        encoded(
+            storage,
+            RespondWorkflowTaskCompletedRequest.newBuilder()
+                .addCommands(
+                    Command.newBuilder()
+                        .setCancelWorkflowExecutionCommandAttributes(
+                            CancelWorkflowExecutionCommandAttributes.newBuilder()
+                                .setDetails(payloads("details")))));
+
+    assertEncodedIn(
+        NEXUS,
+        completion
+            .getCommands(0)
+            .getCancelWorkflowExecutionCommandAttributes()
+            .getDetails()
+            .getPayloads(0));
+  }
+
+  @Test
+  public void aNexusStartedWorkflowsCancellationDetailsDecodeInTheCallersContext() {
+    HistoryEvent canceled =
+        HistoryEvent.newBuilder()
+            .setEventId(5)
+            .setEventType(EventType.EVENT_TYPE_WORKFLOW_EXECUTION_CANCELED)
+            .setWorkflowExecutionCanceledEventAttributes(
+                stored(
+                    WorkflowExecutionCanceledEventAttributes.newBuilder()
+                        .setDetails(payloads("details")),
+                    NEXUS))
+            .build();
+
+    PollWorkflowTaskQueueResponse.Builder task = task(nexusStarted(), canceled);
+    storage().retrieveTask(task, null);
+
+    assertEquals(
+        payloads("details"),
+        task.getHistory().getEvents(1).getWorkflowExecutionCanceledEventAttributes().getDetails());
+  }
+
+  @Test
   public void aLocalActivityMarkerIsEncodedSoThatItDecodesAgain() {
     WorkflowRunStorage storage = storage();
     storage.retrieveTask(task(started()), null);
@@ -664,6 +711,7 @@ public class WorkflowRunStorageTest {
             Rejection.newBuilder().setRejectedRequest(nexusUpdate("rejected"))));
     assertNull(storage.returnedNexusContext(response("from-a-client")));
     assertNull(storage.returnedNexusContext(ScheduleActivityTaskCommandAttributes.newBuilder()));
+    assertNull(storage.returnedNexusContext(CancelWorkflowExecutionCommandAttributes.newBuilder()));
   }
 
   @Test

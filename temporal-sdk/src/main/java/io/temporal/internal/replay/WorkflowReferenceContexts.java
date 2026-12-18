@@ -56,7 +56,7 @@ final class WorkflowReferenceContexts {
     return workflowContext;
   }
 
-  /** The context of the result and the failure that closes the workflow. */
+  /** The context of the result, failure or cancellation details that close the workflow. */
   SerializationContext resultContext() {
     // They go back to the Nexus caller.
     return propagatedNexusContext != null ? propagatedNexusContext : workflowContext;
@@ -78,6 +78,8 @@ final class WorkflowReferenceContexts {
    * The Nexus context of the payloads in {@code message} that go back to the Nexus caller that
    * started the run or sent an update: the result or failure that closes the run, or an update's
    * outcome. Null for every other message, and when no Nexus caller is waiting for them.
+   * Cancellation details also go back to the caller, but are stored with the workflow, so they get
+   * null too.
    */
   @Nullable
   NexusSerializationContext returnedNexusContext(MessageOrBuilder message) {
@@ -138,6 +140,7 @@ final class WorkflowReferenceContexts {
         return workflowContext;
       case WORKFLOW_EXECUTION_COMPLETED_EVENT_ATTRIBUTES:
       case WORKFLOW_EXECUTION_FAILED_EVENT_ATTRIBUTES:
+      case WORKFLOW_EXECUTION_CANCELED_EVENT_ATTRIBUTES:
         return resultContext();
       case ACTIVITY_TASK_SCHEDULED_EVENT_ATTRIBUTES:
         ActivityTaskScheduledEventAttributes activity =
