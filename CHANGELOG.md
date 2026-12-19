@@ -90,6 +90,8 @@ to docs, or any other relevant information.
   hash computed from the retrieved object.
 
 ### Fixed
+- Keep Nexus response request counters and latency metrics compatible with Prometheus by including
+  `nexus_service` and `nexus_operation` on regular gRPC request metrics, where they default to `none`.
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
   one of `staticSummary` or `staticDetails` set. Unset fields now remain `null`.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
