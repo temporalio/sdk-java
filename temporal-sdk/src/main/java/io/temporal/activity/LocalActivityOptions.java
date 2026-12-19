@@ -86,7 +86,12 @@ public final class LocalActivityOptions {
      * <p>ScheduleToStartTimeout is always non-retryable. Retrying after this timeout doesn't make
      * sense as it would just put the Activity Task back into the same Task Queue.
      *
-     * <p>Defaults to unlimited.
+     * <p>If unset, the worker-level default configured via {@link
+     * io.temporal.worker.WorkerOptions.Builder#setDefaultLocalActivityScheduleToStartTimeout}
+     * applies; if that is also unset, a 30-second SDK default applies unless {@code
+     * scheduleToCloseTimeout} is configured (which already bounds the slot wait). A scheduleToStart
+     * timeout failure is execution-final: it is recorded as a Local Activity failure marker and
+     * surfaced to the workflow; running user code is never interrupted.
      */
     public Builder setScheduleToStartTimeout(Duration timeout) {
       if (timeout.isZero() || timeout.isNegative()) {

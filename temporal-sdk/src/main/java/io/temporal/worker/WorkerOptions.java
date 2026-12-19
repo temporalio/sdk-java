@@ -64,6 +64,7 @@ public final class WorkerOptions {
     private Duration maxHeartbeatThrottleInterval;
     private Duration defaultHeartbeatThrottleInterval;
     private Duration stickyQueueScheduleToStartTimeout;
+    private @Nullable Duration defaultLocalActivityScheduleToStartTimeout;
     private boolean disableEagerExecution;
     private int maxEagerActivityReservationsPerWorkflowTask = Config.EAGER_ACTIVITIES_LIMIT;
     private String buildId;
@@ -111,6 +112,8 @@ public final class WorkerOptions {
       this.maxHeartbeatThrottleInterval = o.maxHeartbeatThrottleInterval;
       this.defaultHeartbeatThrottleInterval = o.defaultHeartbeatThrottleInterval;
       this.stickyQueueScheduleToStartTimeout = o.stickyQueueScheduleToStartTimeout;
+      this.defaultLocalActivityScheduleToStartTimeout =
+          o.defaultLocalActivityScheduleToStartTimeout;
       this.disableEagerExecution = o.disableEagerExecution;
       this.maxEagerActivityReservationsPerWorkflowTask =
           o.maxEagerActivityReservationsPerWorkflowTask;
@@ -387,6 +390,23 @@ public final class WorkerOptions {
      */
     public Builder setStickyQueueScheduleToStartTimeout(Duration timeout) {
       this.stickyQueueScheduleToStartTimeout = timeout;
+      return this;
+    }
+
+    /**
+     * Default bound on how long a Local Activity attempt may wait for an execution slot when the
+     * activity does not configure its own {@code scheduleToStartTimeout}. This worker-level value
+     * applies even when the activity configures {@code scheduleToCloseTimeout}: it is an
+     * operator-defined queue-wait limit and may intentionally produce a {@code
+     * TIMEOUT_TYPE_SCHEDULE_TO_START} failure before the scheduleToClose deadline.
+     *
+     * <p>If unset, the 30-second SDK default applies (only when no scheduleToClose timeout is
+     * configured).
+     */
+    @Experimental
+    public Builder setDefaultLocalActivityScheduleToStartTimeout(
+        Duration defaultLocalActivityScheduleToStartTimeout) {
+      this.defaultLocalActivityScheduleToStartTimeout = defaultLocalActivityScheduleToStartTimeout;
       return this;
     }
 
@@ -684,7 +704,8 @@ public final class WorkerOptions {
           preferredVersionProvider,
           workflowTaskPollersConfigured,
           activityTaskPollersConfigured,
-          nexusTaskPollersConfigured);
+          nexusTaskPollersConfigured,
+          defaultLocalActivityScheduleToStartTimeout);
     }
 
     public WorkerOptions validateAndBuildWithDefaults() {
@@ -729,6 +750,11 @@ public final class WorkerOptions {
           stickyQueueScheduleToStartTimeout == null
               || !stickyQueueScheduleToStartTimeout.isNegative(),
           "negative stickyQueueScheduleToStartTimeout");
+      Preconditions.checkState(
+          defaultLocalActivityScheduleToStartTimeout == null
+              || (!defaultLocalActivityScheduleToStartTimeout.isZero()
+                  && !defaultLocalActivityScheduleToStartTimeout.isNegative()),
+          "defaultLocalActivityScheduleToStartTimeout must be a positive duration");
       if (useBuildIdForVersioning) {
         Preconditions.checkState(
             buildId != null && !buildId.isEmpty(),
@@ -827,7 +853,8 @@ public final class WorkerOptions {
           preferredVersionProvider,
           workflowTaskPollersConfigured,
           activityTaskPollersConfigured,
-          nexusTaskPollersConfigured);
+          nexusTaskPollersConfigured,
+          defaultLocalActivityScheduleToStartTimeout);
     }
   }
 
@@ -866,6 +893,7 @@ public final class WorkerOptions {
   private final boolean workflowTaskPollersConfigured;
   private final boolean activityTaskPollersConfigured;
   private final boolean nexusTaskPollersConfigured;
+  private final @Nullable Duration defaultLocalActivityScheduleToStartTimeout;
 
   private WorkerOptions(
       double maxWorkerActivitiesPerSecond,
@@ -902,7 +930,8 @@ public final class WorkerOptions {
       PreferredVersionProvider preferredVersionProvider,
       boolean workflowTaskPollersConfigured,
       boolean activityTaskPollersConfigured,
-      boolean nexusTaskPollersConfigured) {
+      boolean nexusTaskPollersConfigured,
+      @Nullable Duration defaultLocalActivityScheduleToStartTimeout) {
     this.maxWorkerActivitiesPerSecond = maxWorkerActivitiesPerSecond;
     this.maxConcurrentActivityExecutionSize = maxConcurrentActivityExecutionSize;
     this.maxConcurrentWorkflowTaskExecutionSize = maxConcurrentWorkflowTaskExecutionSize;
@@ -938,6 +967,7 @@ public final class WorkerOptions {
     this.workflowTaskPollersConfigured = workflowTaskPollersConfigured;
     this.activityTaskPollersConfigured = activityTaskPollersConfigured;
     this.nexusTaskPollersConfigured = nexusTaskPollersConfigured;
+    this.defaultLocalActivityScheduleToStartTimeout = defaultLocalActivityScheduleToStartTimeout;
   }
 
   /**
@@ -1040,6 +1070,11 @@ public final class WorkerOptions {
   @Nonnull
   public Duration getStickyQueueScheduleToStartTimeout() {
     return stickyQueueScheduleToStartTimeout;
+  }
+
+  /** Worker-level default slot-wait bound for Local Activities; null means unset. */
+  public @Nullable Duration getDefaultLocalActivityScheduleToStartTimeout() {
+    return defaultLocalActivityScheduleToStartTimeout;
   }
 
   public boolean isEagerExecutionDisabled() {
@@ -1146,6 +1181,9 @@ public final class WorkerOptions {
         && Objects.equals(maxHeartbeatThrottleInterval, that.maxHeartbeatThrottleInterval)
         && Objects.equals(defaultHeartbeatThrottleInterval, that.defaultHeartbeatThrottleInterval)
         && Objects.equals(stickyQueueScheduleToStartTimeout, that.stickyQueueScheduleToStartTimeout)
+        && Objects.equals(
+            defaultLocalActivityScheduleToStartTimeout,
+            that.defaultLocalActivityScheduleToStartTimeout)
         && Objects.equals(buildId, that.buildId)
         && Objects.equals(stickyTaskQueueDrainTimeout, that.stickyTaskQueueDrainTimeout)
         && Objects.equals(identity, that.identity)
@@ -1180,6 +1218,7 @@ public final class WorkerOptions {
         maxHeartbeatThrottleInterval,
         defaultHeartbeatThrottleInterval,
         stickyQueueScheduleToStartTimeout,
+        defaultLocalActivityScheduleToStartTimeout,
         disableEagerExecution,
         maxEagerActivityReservationsPerWorkflowTask,
         useBuildIdForVersioning,
@@ -1232,6 +1271,8 @@ public final class WorkerOptions {
         + defaultHeartbeatThrottleInterval
         + ", stickyQueueScheduleToStartTimeout="
         + stickyQueueScheduleToStartTimeout
+        + ", defaultLocalActivityScheduleToStartTimeout="
+        + defaultLocalActivityScheduleToStartTimeout
         + ", disableEagerExecution="
         + disableEagerExecution
         + ", maxEagerActivityReservationsPerWorkflowTask="

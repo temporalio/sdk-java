@@ -41,6 +41,7 @@ public final class SingleWorkerOptions {
     private List<ContextPropagator> contextPropagators;
     private WorkerInterceptor[] workerInterceptors;
     private Duration stickyQueueScheduleToStartTimeout;
+    private @Nullable Duration defaultLocalActivityScheduleToStartTimeout;
     private long defaultDeadlockDetectionTimeout;
     private Duration maxHeartbeatThrottleInterval;
     private Duration defaultHeartbeatThrottleInterval;
@@ -71,6 +72,8 @@ public final class SingleWorkerOptions {
       this.contextPropagators = options.getContextPropagators();
       this.workerInterceptors = options.getWorkerInterceptors();
       this.stickyQueueScheduleToStartTimeout = options.getStickyQueueScheduleToStartTimeout();
+      this.defaultLocalActivityScheduleToStartTimeout =
+          options.getDefaultLocalActivityScheduleToStartTimeout();
       this.defaultDeadlockDetectionTimeout = options.getDefaultDeadlockDetectionTimeout();
       this.maxHeartbeatThrottleInterval = options.getMaxHeartbeatThrottleInterval();
       this.defaultHeartbeatThrottleInterval = options.getDefaultHeartbeatThrottleInterval();
@@ -135,6 +138,12 @@ public final class SingleWorkerOptions {
     public Builder setStickyQueueScheduleToStartTimeout(
         Duration stickyQueueScheduleToStartTimeout) {
       this.stickyQueueScheduleToStartTimeout = stickyQueueScheduleToStartTimeout;
+      return this;
+    }
+
+    public Builder setDefaultLocalActivityScheduleToStartTimeout(
+        @Nullable Duration defaultLocalActivityScheduleToStartTimeout) {
+      this.defaultLocalActivityScheduleToStartTimeout = defaultLocalActivityScheduleToStartTimeout;
       return this;
     }
 
@@ -259,6 +268,7 @@ public final class SingleWorkerOptions {
           this.contextPropagators,
           this.workerInterceptors,
           this.stickyQueueScheduleToStartTimeout,
+          this.defaultLocalActivityScheduleToStartTimeout,
           this.defaultDeadlockDetectionTimeout,
           this.maxHeartbeatThrottleInterval,
           this.defaultHeartbeatThrottleInterval,
@@ -287,6 +297,7 @@ public final class SingleWorkerOptions {
   private final List<ContextPropagator> contextPropagators;
   private final WorkerInterceptor[] workerInterceptors;
   private final Duration stickyQueueScheduleToStartTimeout;
+  private final @Nullable Duration defaultLocalActivityScheduleToStartTimeout;
   private final long defaultDeadlockDetectionTimeout;
   private final Duration maxHeartbeatThrottleInterval;
   private final Duration defaultHeartbeatThrottleInterval;
@@ -314,6 +325,7 @@ public final class SingleWorkerOptions {
       List<ContextPropagator> contextPropagators,
       WorkerInterceptor[] workerInterceptors,
       Duration stickyQueueScheduleToStartTimeout,
+      @Nullable Duration defaultLocalActivityScheduleToStartTimeout,
       long defaultDeadlockDetectionTimeout,
       Duration maxHeartbeatThrottleInterval,
       Duration defaultHeartbeatThrottleInterval,
@@ -339,6 +351,7 @@ public final class SingleWorkerOptions {
     this.contextPropagators = contextPropagators;
     this.workerInterceptors = workerInterceptors;
     this.stickyQueueScheduleToStartTimeout = stickyQueueScheduleToStartTimeout;
+    this.defaultLocalActivityScheduleToStartTimeout = defaultLocalActivityScheduleToStartTimeout;
     this.defaultDeadlockDetectionTimeout = defaultDeadlockDetectionTimeout;
     this.maxHeartbeatThrottleInterval = maxHeartbeatThrottleInterval;
     this.defaultHeartbeatThrottleInterval = defaultHeartbeatThrottleInterval;
@@ -426,6 +439,11 @@ public final class SingleWorkerOptions {
 
   public Duration getStickyQueueScheduleToStartTimeout() {
     return stickyQueueScheduleToStartTimeout;
+  }
+
+  /** Worker-level default slot-wait bound for Local Activities; null means unset. */
+  public @Nullable Duration getDefaultLocalActivityScheduleToStartTimeout() {
+    return defaultLocalActivityScheduleToStartTimeout;
   }
 
   public long getDefaultDeadlockDetectionTimeout() {

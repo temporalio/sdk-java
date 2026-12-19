@@ -251,6 +251,63 @@ public class WorkerOptionsTest {
   }
 
   @Test
+  public void defaultLocalActivityScheduleToStartTimeoutDefaultsToNull() {
+    assertNull(WorkerOptions.newBuilder().build().getDefaultLocalActivityScheduleToStartTimeout());
+    assertNull(
+        WorkerOptions.newBuilder()
+            .validateAndBuildWithDefaults()
+            .getDefaultLocalActivityScheduleToStartTimeout());
+  }
+
+  @Test
+  public void defaultLocalActivityScheduleToStartTimeoutAcceptsPositiveDuration() {
+    WorkerOptions options =
+        WorkerOptions.newBuilder()
+            .setDefaultLocalActivityScheduleToStartTimeout(Duration.ofSeconds(5))
+            .validateAndBuildWithDefaults();
+    assertEquals(Duration.ofSeconds(5), options.getDefaultLocalActivityScheduleToStartTimeout());
+    assertEquals(
+        Duration.ofSeconds(5),
+        WorkerOptions.newBuilder(options).build().getDefaultLocalActivityScheduleToStartTimeout());
+  }
+
+  @Test
+  public void defaultLocalActivityScheduleToStartTimeoutRejectsNonPositiveDurations() {
+    for (Duration value : new Duration[] {Duration.ZERO, Duration.ofMillis(-1)}) {
+      IllegalStateException exception =
+          assertThrows(
+              IllegalStateException.class,
+              () ->
+                  WorkerOptions.newBuilder()
+                      .setDefaultLocalActivityScheduleToStartTimeout(value)
+                      .validateAndBuildWithDefaults());
+      assertEquals(
+          "defaultLocalActivityScheduleToStartTimeout must be a positive duration",
+          exception.getMessage());
+    }
+  }
+
+  @Test
+  public void defaultLocalActivityScheduleToStartTimeoutParticipatesInValueEquality() {
+    Duration timeout = Duration.ofSeconds(5);
+    WorkerOptions unset = WorkerOptions.newBuilder().build();
+    WorkerOptions set =
+        WorkerOptions.newBuilder().setDefaultLocalActivityScheduleToStartTimeout(timeout).build();
+    WorkerOptions same =
+        WorkerOptions.newBuilder().setDefaultLocalActivityScheduleToStartTimeout(timeout).build();
+    WorkerOptions different =
+        WorkerOptions.newBuilder()
+            .setDefaultLocalActivityScheduleToStartTimeout(Duration.ofSeconds(10))
+            .build();
+
+    assertNotEquals(unset, set);
+    assertEquals(set, same);
+    assertEquals(set.hashCode(), same.hashCode());
+    assertNotEquals(set, different);
+    assertTrue(set.toString().contains("defaultLocalActivityScheduleToStartTimeout=PT5S"));
+  }
+
+  @Test
   public void rejectsNonPositiveMaxEagerActivityReservationsPerWorkflowTask() {
     for (int value : new int[] {0, -1}) {
       IllegalStateException exception =
