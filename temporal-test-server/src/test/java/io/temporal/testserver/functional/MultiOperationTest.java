@@ -86,6 +86,89 @@ public class MultiOperationTest {
   }
 
   @Test
+  public void resendWithSameStartRequestIdReturnsUpdateState() {
+    String workflowId = UUID.randomUUID().toString();
+    StartWorkflowExecutionRequest.Builder startRequest =
+        validStartRequest(workflowId)
+            .setWorkflowIdConflictPolicy(
+                WorkflowIdConflictPolicy.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING);
+    UpdateWorkflowExecutionRequest.Builder updateRequest = validUpdateRequest(workflowId);
+
+    ExecuteMultiOperationResponse first =
+        executeMultiOperation(
+            (builder) ->
+                builder
+                    .addOperations(
+                        ExecuteMultiOperationRequest.Operation.newBuilder()
+                            .setStartWorkflow(startRequest))
+                    .addOperations(
+                        ExecuteMultiOperationRequest.Operation.newBuilder()
+                            .setUpdateWorkflow(updateRequest)));
+    assertTrue(first.getResponses(0).getStartWorkflow().getStarted());
+
+    ExecuteMultiOperationResponse second =
+        executeMultiOperation(
+            (builder) ->
+                builder
+                    .addOperations(
+                        ExecuteMultiOperationRequest.Operation.newBuilder()
+                            .setStartWorkflow(startRequest))
+                    .addOperations(
+                        ExecuteMultiOperationRequest.Operation.newBuilder()
+                            .setUpdateWorkflow(updateRequest)));
+
+    assertFalse(second.getResponses(0).getStartWorkflow().getStarted());
+    assertEquals(
+        first.getResponses(0).getStartWorkflow().getRunId(),
+        second.getResponses(0).getStartWorkflow().getRunId());
+    assertEquals(
+        first.getResponses(1).getUpdateWorkflow().getUpdateRef(),
+        second.getResponses(1).getUpdateWorkflow().getUpdateRef());
+    assertEquals(
+        UpdateWorkflowExecutionLifecycleStage.UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_COMPLETED,
+        second.getResponses(1).getUpdateWorkflow().getStage());
+  }
+
+  @Test
+  public void resendWithSameStartRequestIdAfterWorkflowCompleted() {
+    String workflowId = UUID.randomUUID().toString();
+    StartWorkflowExecutionRequest.Builder startRequest =
+        validStartRequest(workflowId)
+            .setWorkflowIdConflictPolicy(
+                WorkflowIdConflictPolicy.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING);
+    UpdateWorkflowExecutionRequest.Builder updateRequest = validUpdateRequest(workflowId);
+    updateRequest
+        .getRequestBuilder()
+        .getInputBuilder()
+        .setArgs(
+            DefaultDataConverter.newDefaultInstance()
+                .toPayloads(TestWorkflows.UpdateType.FINISH_WORKFLOW)
+                .get());
+
+    Consumer<ExecuteMultiOperationRequest.Builder> apply =
+        (builder) ->
+            builder
+                .addOperations(
+                    ExecuteMultiOperationRequest.Operation.newBuilder()
+                        .setStartWorkflow(startRequest))
+                .addOperations(
+                    ExecuteMultiOperationRequest.Operation.newBuilder()
+                        .setUpdateWorkflow(updateRequest));
+    ExecuteMultiOperationResponse first = executeMultiOperation(apply);
+    testWorkflowRule.getWorkflowClient().newUntypedWorkflowStub(workflowId).getResult(Void.class);
+
+    ExecuteMultiOperationResponse resend = executeMultiOperation(apply);
+
+    assertFalse(resend.getResponses(0).getStartWorkflow().getStarted());
+    assertEquals(
+        first.getResponses(0).getStartWorkflow().getRunId(),
+        resend.getResponses(0).getStartWorkflow().getRunId());
+    assertEquals(
+        UpdateWorkflowExecutionLifecycleStage.UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_COMPLETED,
+        resend.getResponses(1).getUpdateWorkflow().getStage());
+  }
+
+  @Test
   public void failWhenStartOperationIsInvalid() {
     String workflowId = UUID.randomUUID().toString();
 

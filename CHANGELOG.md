@@ -90,6 +90,9 @@ to docs, or any other relevant information.
   hash computed from the retrieved object.
 
 ### Fixed
+- The test server no longer fails an update-with-start that is resent with the same start request
+  id with `UNKNOWN`. It applies the update to the run the start matched and reports `started=false`,
+  like the real server.
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
   one of `staticSummary` or `staticDetails` set. Unset fields now remain `null`.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
