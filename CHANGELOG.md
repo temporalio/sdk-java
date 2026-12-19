@@ -52,6 +52,10 @@ to docs, or any other relevant information.
   `OnCompleteResponse` for Nexus completion notifications. The configured data converter encodes the
   result and the source context. Nexus workers accept a System Nexus envelope that holds one of
   these models.
+- **Experimental**: Added `TemporalNexusClient.startWorkflowUpdateWithStart`, which backs a Nexus
+  operation with update-with-start: it starts the workflow if needed, runs the update, and completes
+  with the update result. `WorkflowOptions` must set a workflow ID so retried Nexus tasks are
+  deduplicated. The task queue defaults to the handler's.;
 
 ### Changed
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
