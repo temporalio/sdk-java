@@ -1,5 +1,6 @@
 package io.temporal.internal.sync;
 
+import io.temporal.internal.common.SdkFlag;
 import io.temporal.workflow.CompletablePromise;
 import io.temporal.workflow.Functions;
 import io.temporal.workflow.Promise;
@@ -49,7 +50,17 @@ class AllOfPromise implements Promise<Void> {
             }
             return null;
           });
+    } else if (failOnCompletedFailure() && f.getFailure() != null) {
+      impl.completeExceptionally(f.getFailure());
     }
+  }
+
+  private static boolean failOnCompletedFailure() {
+    // Enable this flag with tryUseSdkFlag only in a release after it is introduced.
+    return DeterministicRunnerImpl.currentThreadInternal()
+        .getWorkflowContext()
+        .getReplayContext()
+        .checkSdkFlag(SdkFlag.FAIL_ALL_OF_ON_COMPLETED_FAILURE);
   }
 
   @Override
