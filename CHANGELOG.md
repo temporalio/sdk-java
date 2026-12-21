@@ -90,6 +90,9 @@ to docs, or any other relevant information.
   hash computed from the retrieved object.
 
 ### Fixed
+- `WorkflowStub.getResult` now returns details passed to `terminate` on
+  `TerminatedFailure.getDetails()`. The details are retrieved and decoded with the workflow data
+  converter, so a payload codec or external payload storage still yields the original values.
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
   one of `staticSummary` or `staticDetails` set. Unset fields now remain `null`.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
