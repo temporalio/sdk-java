@@ -16,8 +16,8 @@ import javax.annotation.Nullable;
 @Experimental
 public interface StorageDriverStoreContext {
   /**
-   * Identity of the workflow or activity the payload is being stored for, or {@code null} when it
-   * is not available.
+   * Identity of the workflow, activity or Nexus operation the payload is being stored for, or
+   * {@code null} when it is not available.
    */
   @Nullable
   StorageDriverTargetInfo getTarget();

@@ -1,12 +1,17 @@
 package io.temporal.internal.replay;
 
 import com.google.common.base.Strings;
+import com.google.protobuf.MessageOrBuilder;
+import io.temporal.api.command.v1.CompleteWorkflowExecutionCommandAttributesOrBuilder;
+import io.temporal.api.command.v1.FailWorkflowExecutionCommandAttributesOrBuilder;
 import io.temporal.api.history.v1.ActivityTaskScheduledEventAttributes;
 import io.temporal.api.history.v1.HistoryEventOrBuilder;
 import io.temporal.api.history.v1.NexusOperationScheduledEventAttributes;
 import io.temporal.api.history.v1.StartChildWorkflowExecutionInitiatedEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionStartedEventAttributes;
+import io.temporal.api.update.v1.RejectionOrBuilder;
 import io.temporal.api.update.v1.RequestOrBuilder;
+import io.temporal.api.update.v1.ResponseOrBuilder;
 import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
 import io.temporal.payload.context.ActivitySerializationContext;
 import io.temporal.payload.context.NexusSerializationContext;
@@ -51,7 +56,7 @@ final class WorkflowReferenceContexts {
     return workflowContext;
   }
 
-  /** The context of the result and the failure that closes the workflow. */
+  /** The context of the result, failure or cancellation details that close the workflow. */
   SerializationContext resultContext() {
     // They go back to the Nexus caller.
     return propagatedNexusContext != null ? propagatedNexusContext : workflowContext;
@@ -67,6 +72,28 @@ final class WorkflowReferenceContexts {
   SerializationContext updateRejectionContext(RequestOrBuilder request) {
     NexusSerializationContext context = updateNexusContext(request);
     return context != null ? context : workflowContext;
+  }
+
+  /**
+   * The Nexus context of the payloads in {@code message} that go back to the Nexus caller that
+   * started the run or sent an update: the result or failure that closes the run, or an update's
+   * outcome. Null for every other message, and when no Nexus caller is waiting for them.
+   * Cancellation details also go back to the caller, but are stored with the workflow, so they get
+   * null too.
+   */
+  @Nullable
+  NexusSerializationContext returnedNexusContext(MessageOrBuilder message) {
+    if (message instanceof CompleteWorkflowExecutionCommandAttributesOrBuilder
+        || message instanceof FailWorkflowExecutionCommandAttributesOrBuilder) {
+      return propagatedNexusContext;
+    }
+    if (message instanceof ResponseOrBuilder) {
+      return updateNexusContexts.get(((ResponseOrBuilder) message).getMeta().getUpdateId());
+    }
+    if (message instanceof RejectionOrBuilder) {
+      return updateNexusContext(((RejectionOrBuilder) message).getRejectedRequest());
+    }
+    return null;
   }
 
   /** Remembers the Nexus context of an update's request, if it has one, for its outcome. */
@@ -113,6 +140,7 @@ final class WorkflowReferenceContexts {
         return workflowContext;
       case WORKFLOW_EXECUTION_COMPLETED_EVENT_ATTRIBUTES:
       case WORKFLOW_EXECUTION_FAILED_EVENT_ATTRIBUTES:
+      case WORKFLOW_EXECUTION_CANCELED_EVENT_ATTRIBUTES:
         return resultContext();
       case ACTIVITY_TASK_SCHEDULED_EVENT_ATTRIBUTES:
         ActivityTaskScheduledEventAttributes activity =

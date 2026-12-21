@@ -117,9 +117,10 @@ public final class WorkflowRunStorage {
       return message;
     }
     if (codec == null) {
-      // There is no codec to choose a context for.
+      // There is no codec to choose a context for, but the targets of the run's completions still
+      // need the Nexus contexts.
       return ExternalStorageOperations.retrieve(
-          runner, message, null, null, cancellationToken, metrics);
+          runner, message, null, new ContextRecordingVisitor(), cancellationToken, metrics);
     }
     // Payloads outside history events, such as queries and update requests, are in the workflow
     // context.
@@ -153,12 +154,28 @@ public final class WorkflowRunStorage {
         runner, completion, codec(contexts.workflowContext()), new CompletionCodecVisitor(runner));
   }
 
+  public @Nullable NexusSerializationContext returnedNexusContext(MessageOrBuilder message) {
+    return contexts.returnedNexusContext(message);
+  }
+
   WorkflowReferenceContexts getContexts() {
     return contexts;
   }
 
   private PayloadCodec codec(SerializationContext context) {
     return ReferenceCodecException.thrownBy(HeaderUtils.withContext(codec, context));
+  }
+
+  private final class ContextRecordingVisitor implements MessageVisitor<PayloadCodec> {
+    @Override
+    public PayloadCodec onEnter(PayloadCodec current, MessageOrBuilder message) {
+      if (message instanceof HistoryEvent.Builder) {
+        contexts.eventContext((HistoryEvent.Builder) message);
+      } else if (message instanceof RequestOrBuilder) {
+        contexts.recordUpdateRequest((RequestOrBuilder) message);
+      }
+      return current;
+    }
   }
 
   /** Chooses the codec for each message of a task as the decode walk enters it. */
@@ -282,6 +299,7 @@ public final class WorkflowRunStorage {
                       .getWorkflowId()));
         case COMPLETE_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         case FAIL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
+        case CANCEL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
           return codec(contexts.resultContext());
         case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
           ScheduleNexusOperationCommandAttributes nexus =
@@ -299,7 +317,6 @@ public final class WorkflowRunStorage {
           return codec(contexts.workflowContext());
         case CONTINUE_AS_NEW_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         case MODIFY_WORKFLOW_PROPERTIES_COMMAND_ATTRIBUTES:
-        case CANCEL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
         case UPSERT_WORKFLOW_SEARCH_ATTRIBUTES_COMMAND_ATTRIBUTES:
         case START_TIMER_COMMAND_ATTRIBUTES:
         case CANCEL_TIMER_COMMAND_ATTRIBUTES:

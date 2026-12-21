@@ -2,6 +2,7 @@ package io.temporal.client;
 
 import static org.junit.Assert.assertEquals;
 
+import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Memo;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.Payloads;
@@ -12,6 +13,7 @@ import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.internal.payload.storage.ExternalStorageDataConverter;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverClaim;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
@@ -34,7 +36,8 @@ public class WorkflowExecutionMetadataTest {
             .setPayloadSizeThreshold(0)
             .build();
     DataConverter converter = DefaultDataConverter.newDefaultInstance();
-    ExternalStorageRunner storage = ExternalStorageRunner.create(config, "default");
+    ExternalStorageRunner storage =
+        ExternalStorageRunner.create(config, "default", PayloadCache.disabled(), new NoopScope());
 
     Payloads.Builder value = converter.toPayloads("big-memo").get().toBuilder();
     storage.store(value, null, null, CancellationToken.none());

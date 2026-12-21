@@ -37,7 +37,9 @@ import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageNotConfiguredException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.NexusStorageTargets;
 import io.temporal.internal.payload.storage.ReferenceCodecException;
+import io.temporal.internal.payload.visitor.SystemPayloadException;
 import io.temporal.internal.retryer.GrpcRetryer;
 import io.temporal.payload.codec.PayloadCodec;
 import io.temporal.payload.context.NexusSerializationContext;
@@ -64,7 +66,6 @@ final class NexusWorker implements SuspendableWorker {
   private static final Logger log = LoggerFactory.getLogger(NexusWorker.class);
   private static final String ENABLE_WORKER_COMMAND_METRICS =
       "TEMPORAL_ENABLE_WORKER_COMMAND_METRICS";
-  private static final String WORKER_COMMAND_METRICS_TASK_QUEUE = "temporal-sys-worker-commands";
 
   private SuspendableWorker poller = new NoopWorker();
   private PollTaskExecutor<NexusTask> pollTaskExecutor;
@@ -135,8 +136,7 @@ final class NexusWorker implements SuspendableWorker {
     } else if (Boolean.parseBoolean(
         EnvironmentVariableUtils.readString(ENABLE_WORKER_COMMAND_METRICS))) {
       this.workerMetricsScope =
-          MetricsTag.tagged(
-              rpcMetricsScope, MetricsTag.TASK_QUEUE, WORKER_COMMAND_METRICS_TASK_QUEUE);
+          MetricsTag.tagged(rpcMetricsScope, MetricsTag.TASK_QUEUE, taskQueue);
     } else {
       this.workerMetricsScope = new NoopScope();
     }
@@ -361,6 +361,22 @@ final class NexusWorker implements SuspendableWorker {
         options.getIdentity(), namespace, taskQueue);
   }
 
+  /**
+   * Converts an invalid system Nexus envelope to a handler error. Only an unknown message type is
+   * retryable, because a worker with a newer SDK can know it.
+   */
+  private static HandlerException systemPayloadToHandlerException(SystemPayloadException e) {
+    if (e.getReason() == SystemPayloadException.Reason.UNKNOWN_MESSAGE_TYPE) {
+      return new HandlerException(
+          HandlerException.ErrorType.INTERNAL,
+          "unrecognized system Nexus envelope message type \"" + e.getMessageType() + "\"",
+          e,
+          HandlerException.RetryBehavior.RETRYABLE);
+    }
+    return new HandlerException(
+        HandlerException.ErrorType.BAD_REQUEST, "invalid system Nexus operation input", e);
+  }
+
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<NexusTask> {
 
     final NexusTaskHandler handler;
@@ -424,6 +440,15 @@ final class NexusWorker implements SuspendableWorker {
             return;
           }
           taskFailed = true;
+          if (e instanceof SystemPayloadException) {
+            sendInvalidSystemPayloadFailure(
+                pollResponse.getTaskToken(),
+                supportsTemporalFailure(pollResponse),
+                metricsScope,
+                (SystemPayloadException) e,
+                NexusSerializationContexts.forRequest(pollResponse.getRequest()));
+            return;
+          }
           recordInternalHandlerError(metricsScope);
           if (e instanceof ReferenceCodecException) {
             sendReferenceCodecFailure(
@@ -552,8 +577,7 @@ final class NexusWorker implements SuspendableWorker {
         if (!failed) {
           recordInternalHandlerError(metricsScope);
         }
-        sendStorageFailure(
-            taskToken, supportsTemporalFailure(pollResponse), metricsScope, e.getCause());
+        sendStorageFailure(taskToken, supportsTemporalFailure(pollResponse), metricsScope, e);
         return true;
       } catch (CancellationException e) {
         // Absorbed by handle() when this worker is shutting down.
@@ -731,11 +755,42 @@ final class NexusWorker implements SuspendableWorker {
                   + " configured"
               : "External storage failed for a nexus task";
       log.warn(message, e);
+      // The handler error message already shows that external storage failed. The error from the
+      // driver or the selector gives more information. Some storage failures do not have that
+      // error, for example a wrong number of claims. Their message is the only information.
+      Throwable cause =
+          e instanceof ExternalStorageException && e.getCause() != null ? e.getCause() : e;
       sendReply(
           taskToken,
           supportTemporalFailure,
           new NexusTaskHandler.Result(
-              new HandlerException(HandlerException.ErrorType.INTERNAL, message, e)),
+              new HandlerException(HandlerException.ErrorType.INTERNAL, message, cause)),
+          metricsScope,
+          false);
+    }
+
+    /**
+     * Reports an input that has the system Nexus marker but is not a valid system Nexus envelope.
+     * The handler does not run. The reply bypasses external storage.
+     */
+    private void sendInvalidSystemPayloadFailure(
+        ByteString taskToken,
+        boolean supportTemporalFailure,
+        Scope metricsScope,
+        SystemPayloadException e,
+        @Nullable NexusSerializationContext serializationContext) {
+      log.warn("Invalid system Nexus operation input", e);
+      HandlerException handlerException = systemPayloadToHandlerException(e);
+      metricsScope
+          .tagged(
+              Collections.singletonMap(
+                  TASK_FAILURE_TYPE, "handler_error_" + handlerException.getErrorType()))
+          .counter(MetricsType.NEXUS_EXEC_FAILED_COUNTER)
+          .inc(1);
+      sendReply(
+          taskToken,
+          supportTemporalFailure,
+          new NexusTaskHandler.Result(handlerException, serializationContext),
           metricsScope,
           false);
     }
@@ -833,11 +888,11 @@ final class NexusWorker implements SuspendableWorker {
         ExternalStorageOperations.store(
             externalStorageRunner,
             builder,
-            null,
+            serializationContext != null ? NexusStorageTargets.of(serializationContext) : null,
             null,
             codec(serializationContext),
             storageCancellation.token());
-      } catch (ReferenceCodecException e) {
+      } catch (ReferenceCodecException | ExternalStorageException e) {
         throw e;
       } catch (CancellationException e) {
         // A shutdown cancellation is not a task failure. Let it reach handle(), which abandons the

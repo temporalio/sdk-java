@@ -9,6 +9,8 @@ import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.enums.v1.RetryState;
 import io.temporal.api.enums.v1.StartChildWorkflowExecutionFailedCause;
 import io.temporal.api.enums.v1.TimeoutType;
+import io.temporal.api.failure.v1.CanceledFailureInfo;
+import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.ChildWorkflowExecutionCanceledEventAttributes;
 import io.temporal.api.history.v1.ChildWorkflowExecutionCompletedEventAttributes;
 import io.temporal.api.history.v1.ChildWorkflowExecutionFailedEventAttributes;
@@ -18,7 +20,6 @@ import io.temporal.api.history.v1.StartChildWorkflowExecutionFailedEventAttribut
 import io.temporal.api.sdk.v1.EventGroupMarker;
 import io.temporal.api.sdk.v1.UserMetadata;
 import io.temporal.client.WorkflowExecutionAlreadyStarted;
-import io.temporal.common.converter.EncodedValues;
 import io.temporal.failure.*;
 import io.temporal.internal.replay.ChildWorkflowTaskFailedException;
 import io.temporal.workflow.Functions;
@@ -210,7 +211,7 @@ final class ChildWorkflowStateMachine
 
   private void cancelStartChildCommand() {
     cancelCommand();
-    RuntimeException failure =
+    ChildWorkflowFailure exception =
         new ChildWorkflowFailure(
             0,
             0,
@@ -218,7 +219,13 @@ final class ChildWorkflowStateMachine
             WorkflowExecution.newBuilder().setWorkflowId(workflowId).build(),
             namespace,
             RetryState.RETRY_STATE_NON_RETRYABLE_FAILURE,
-            new CanceledFailure("Child immediately canceled"));
+            null);
+    Failure canceledFailure =
+        Failure.newBuilder()
+            .setMessage("Child immediately canceled")
+            .setCanceledFailureInfo(CanceledFailureInfo.getDefaultInstance())
+            .build();
+    RuntimeException failure = new ChildWorkflowTaskFailedException(exception, canceledFailure);
     startedCallback.apply(null, failure);
     completionCallback.apply(Optional.empty(), failure);
   }
@@ -295,7 +302,7 @@ final class ChildWorkflowStateMachine
   private void notifyCanceled() {
     ChildWorkflowExecutionCanceledEventAttributes attributes =
         currentEvent.getChildWorkflowExecutionCanceledEventAttributes();
-    RuntimeException failure =
+    ChildWorkflowFailure exception =
         new ChildWorkflowFailure(
             attributes.getInitiatedEventId(),
             attributes.getStartedEventId(),
@@ -303,8 +310,17 @@ final class ChildWorkflowStateMachine
             attributes.getWorkflowExecution(),
             attributes.getNamespace(),
             RetryState.RETRY_STATE_NON_RETRYABLE_FAILURE,
-            new CanceledFailure(
-                "Child canceled", new EncodedValues(attributes.getDetails()), null));
+            null);
+    CanceledFailureInfo.Builder canceledInfo = CanceledFailureInfo.newBuilder();
+    if (attributes.hasDetails()) {
+      canceledInfo.setDetails(attributes.getDetails());
+    }
+    Failure canceledFailure =
+        Failure.newBuilder()
+            .setMessage("Child canceled")
+            .setCanceledFailureInfo(canceledInfo)
+            .build();
+    RuntimeException failure = new ChildWorkflowTaskFailedException(exception, canceledFailure);
     completionCallback.apply(Optional.empty(), failure);
   }
 

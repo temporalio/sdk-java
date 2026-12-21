@@ -19,6 +19,7 @@ import io.temporal.api.enums.v1.TaskQueueKind;
 import io.temporal.api.enums.v1.WorkflowTaskFailedCause;
 import io.temporal.api.errordetails.v1.WorkflowTaskCompletionBufferLostFailure;
 import io.temporal.api.failure.v1.Failure;
+import io.temporal.api.sdk.v1.EventGroupMarkerOrBuilder;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.common.FailureUtils;
@@ -26,18 +27,22 @@ import io.temporal.internal.common.HeaderUtils;
 import io.temporal.internal.common.env.EnvironmentVariableUtils;
 import io.temporal.internal.logging.LoggerTag;
 import io.temporal.internal.logging.PrefixedMdc;
+import io.temporal.internal.nexus.system.SystemNexusDataConverter;
 import io.temporal.internal.payload.limits.PayloadErrorLimits;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ExternalStorageException;
 import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
+import io.temporal.internal.payload.storage.NexusStorageTargets;
 import io.temporal.internal.payload.storage.ReferenceCodecException;
 import io.temporal.internal.payload.storage.StorageOperationMetrics;
 import io.temporal.internal.payload.visitor.MessageVisitor;
+import io.temporal.internal.payload.visitor.SystemNexusPayloads;
 import io.temporal.internal.replay.WorkflowRunStorage;
 import io.temporal.internal.retryer.GrpcMessageTooLargeException;
 import io.temporal.internal.retryer.GrpcRetryer;
+import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.context.WorkflowSerializationContext;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
@@ -47,12 +52,14 @@ import io.temporal.serviceclient.StatusUtils;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.*;
 import io.temporal.worker.tuning.*;
+import io.temporal.workflow.internal.SystemNexusOperations;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.slf4j.Logger;
@@ -520,6 +527,8 @@ final class WorkflowWorker implements SuspendableWorker {
       // if the worker is shutting down, extstore will throw a CancellationException and we need to
       // rethrow it here so the handle() method can decide what to do.
       throw e;
+    } catch (ExternalStorageException e) {
+      throw e;
     } catch (Exception e) {
       throw new ExternalStorageException("External storage store failed", e);
     }
@@ -577,30 +586,73 @@ final class WorkflowWorker implements SuspendableWorker {
       String namespace,
       StorageDriverTargetInfo current,
       MessageOrBuilder message,
-      @Nullable StorageDriverTargetInfo completionTarget) {
-    if (message
-        instanceof io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder) {
-      io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder nexus =
-          (io.temporal.api.command.v1.ScheduleNexusOperationCommandAttributesOrBuilder) message;
-      // Scope the destination to the attributes, leaving command metadata on the caller.
-      if (io.temporal.internal.nexus.system.SystemNexusDataConverter.ENDPOINT.equals(
-              nexus.getEndpoint())
-          && io.temporal.internal.payload.visitor.SystemNexusPayloads.isSystemPayload(
-              nexus.getInput())) {
-        StorageDriverTargetInfo target =
-            io.temporal.workflow.internal.SystemNexusOperations.storageTarget(
-                nexus.getService(),
-                nexus.getOperation(),
-                io.temporal.internal.payload.visitor.SystemNexusPayloads.unpack(nexus.getInput())
-                    .build());
-        if (target != null) return target;
+      @Nullable StorageDriverTargetInfo parentTarget) {
+    // Only for a message whose target in scope is still the workflow's own.
+    return deriveStorageTarget(namespace, current, current, message, parentTarget, m -> null);
+  }
+
+  /**
+   * @param workflow the target of the workflow whose task completion holds the message
+   * @param parentTarget the target of the workflow's result, when it goes to a parent workflow
+   * @param returnedNexusContexts the Nexus context of the payloads in a message that go back to the
+   *     Nexus caller that started the workflow or sent an update, or null when they don't
+   */
+  static StorageDriverTargetInfo deriveStorageTarget(
+      String namespace,
+      StorageDriverTargetInfo workflow,
+      StorageDriverTargetInfo current,
+      MessageOrBuilder message,
+      @Nullable StorageDriverTargetInfo parentTarget,
+      Function<MessageOrBuilder, NexusSerializationContext> returnedNexusContexts) {
+    if (message instanceof CommandOrBuilder) {
+      return commandStorageTarget(namespace, current, (CommandOrBuilder) message);
+    }
+    if (message instanceof EventGroupMarkerOrBuilder) {
+      // The server keeps a command's event group markers only on this workflow's event.
+      return workflow;
+    }
+    NexusSerializationContext returnedNexusContext = returnedNexusContexts.apply(message);
+    if (returnedNexusContext != null) {
+      return NexusStorageTargets.of(returnedNexusContext);
+    }
+    if (message instanceof SignalExternalWorkflowExecutionCommandAttributesOrBuilder) {
+      WorkflowExecution execution =
+          ((SignalExternalWorkflowExecutionCommandAttributesOrBuilder) message).getExecution();
+      return new StorageDriverWorkflowInfo(
+          namespace, execution.getWorkflowId(), execution.getRunId(), null);
+    }
+    if (message instanceof ContinueAsNewWorkflowExecutionCommandAttributesOrBuilder) {
+      if (!(current instanceof StorageDriverWorkflowInfo)) {
+        return current;
       }
-      return current;
+      StorageDriverWorkflowInfo currentWorkflow = (StorageDriverWorkflowInfo) current;
+      String workflowType =
+          ((ContinueAsNewWorkflowExecutionCommandAttributesOrBuilder) message)
+              .getWorkflowType()
+              .getName();
+      return new StorageDriverWorkflowInfo(
+          namespace,
+          currentWorkflow.getId(),
+          null,
+          Strings.isNullOrEmpty(workflowType) ? currentWorkflow.getType() : workflowType);
     }
-    if (!(message instanceof CommandOrBuilder)) {
-      return current;
+    if (message instanceof CompleteWorkflowExecutionCommandAttributesOrBuilder) {
+      return parentTarget != null ? parentTarget : current;
     }
-    CommandOrBuilder command = (CommandOrBuilder) message;
+    if (message instanceof ScheduleNexusOperationCommandAttributesOrBuilder) {
+      return nexusOperationStorageTarget(
+          current, (ScheduleNexusOperationCommandAttributesOrBuilder) message);
+    }
+    return current;
+  }
+
+  /**
+   * The target of a command's user metadata, which its attributes start from. The server gives a
+   * child's user metadata to the child. Every other command's user metadata stays only in this
+   * workflow's history, so only its attributes get a target of their own.
+   */
+  private static StorageDriverTargetInfo commandStorageTarget(
+      String namespace, StorageDriverTargetInfo current, CommandOrBuilder command) {
     // Keep this exhaustive so new command attributes require an explicit target decision.
     switch (command.getAttributesCase()) {
       case START_CHILD_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
@@ -609,30 +661,13 @@ final class WorkflowWorker implements SuspendableWorker {
         return new StorageDriverWorkflowInfo(
             namespace, child.getWorkflowId(), null, child.getWorkflowType().getName());
       case SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
-        WorkflowExecution execution =
-            command.getSignalExternalWorkflowExecutionCommandAttributes().getExecution();
-        return new StorageDriverWorkflowInfo(
-            namespace, execution.getWorkflowId(), execution.getRunId(), null);
       case CONTINUE_AS_NEW_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
-        if (current instanceof StorageDriverWorkflowInfo) {
-          ContinueAsNewWorkflowExecutionCommandAttributesOrBuilder continueAsNew =
-              command.getContinueAsNewWorkflowExecutionCommandAttributesOrBuilder();
-          StorageDriverWorkflowInfo currentWorkflow = (StorageDriverWorkflowInfo) current;
-          String workflowType = continueAsNew.getWorkflowType().getName();
-          return new StorageDriverWorkflowInfo(
-              namespace,
-              currentWorkflow.getId(),
-              null,
-              Strings.isNullOrEmpty(workflowType) ? currentWorkflow.getType() : workflowType);
-        }
-        return current;
       case COMPLETE_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
-        return completionTarget != null ? completionTarget : current;
-      case SCHEDULE_ACTIVITY_TASK_COMMAND_ATTRIBUTES:
+      case FAIL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
       case SCHEDULE_NEXUS_OPERATION_COMMAND_ATTRIBUTES:
+      case SCHEDULE_ACTIVITY_TASK_COMMAND_ATTRIBUTES:
       case ATTRIBUTES_NOT_SET:
       case START_TIMER_COMMAND_ATTRIBUTES:
-      case FAIL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
       case REQUEST_CANCEL_ACTIVITY_TASK_COMMAND_ATTRIBUTES:
       case CANCEL_TIMER_COMMAND_ATTRIBUTES:
       case CANCEL_WORKFLOW_EXECUTION_COMMAND_ATTRIBUTES:
@@ -645,6 +680,26 @@ final class WorkflowWorker implements SuspendableWorker {
         return current;
     }
     throw new IllegalStateException("Unhandled command attributes: " + command.getAttributesCase());
+  }
+
+  private static StorageDriverTargetInfo nexusOperationStorageTarget(
+      StorageDriverTargetInfo current, ScheduleNexusOperationCommandAttributesOrBuilder nexus) {
+    if (!SystemNexusDataConverter.ENDPOINT.equals(nexus.getEndpoint())) {
+      return NexusStorageTargets.of(nexus.getEndpoint(), nexus.getService(), nexus.getOperation());
+    }
+    if (SystemNexusPayloads.isSystemPayload(nexus.getInput())) {
+      StorageDriverTargetInfo target =
+          SystemNexusOperations.storageTarget(
+              nexus.getService(),
+              nexus.getOperation(),
+              SystemNexusPayloads.unpack(nexus.getInput()).build());
+      if (target != null) {
+        return target;
+      }
+    }
+    // No registered endpoint stands behind a system operation, and one that declares no target
+    // acts on no execution that could hold its payloads.
+    return current;
   }
 
   private class TaskHandlerImpl implements PollTaskExecutor.TaskHandler<WorkflowTask> {
@@ -1128,7 +1183,7 @@ final class WorkflowWorker implements SuspendableWorker {
         RespondWorkflowTaskCompletedRequest.Builder taskCompleted,
         WorkflowExecution workflowExecution,
         String workflowType,
-        @Nullable StorageDriverTargetInfo completionTarget,
+        @Nullable StorageDriverTargetInfo parentTarget,
         @Nullable WorkflowRunStorage storage) {
       taskCompleted
           .setIdentity(options.getIdentity())
@@ -1148,13 +1203,15 @@ final class WorkflowWorker implements SuspendableWorker {
         taskCompleted.setBinaryChecksum(options.getBuildId());
       }
 
+      Function<MessageOrBuilder, NexusSerializationContext> returnedNexusContexts =
+          storage != null ? storage::returnedNexusContext : message -> null;
+      StorageDriverTargetInfo workflowTarget =
+          workflowStorageTarget(workflowExecution, workflowType);
       MessageVisitor<StorageDriverTargetInfo> storageTargetVisitor =
-          (current, message) -> deriveStorageTarget(namespace, current, message, completionTarget);
-      storeOutboundPayloads(
-          taskCompleted,
-          workflowStorageTarget(workflowExecution, workflowType),
-          storageTargetVisitor,
-          uploadMetrics);
+          (current, message) ->
+              deriveStorageTarget(
+                  namespace, workflowTarget, current, message, parentTarget, returnedNexusContexts);
+      storeOutboundPayloads(taskCompleted, workflowTarget, storageTargetVisitor, uploadMetrics);
       if (storage != null) {
         storage.encodeReferences(taskCompleted);
       } else {

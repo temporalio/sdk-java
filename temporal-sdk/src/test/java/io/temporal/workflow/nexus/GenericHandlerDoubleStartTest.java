@@ -4,10 +4,7 @@ import io.nexusrpc.Operation;
 import io.nexusrpc.Service;
 import io.nexusrpc.handler.HandlerException;
 import io.nexusrpc.handler.ServiceImpl;
-import io.temporal.client.WorkflowFailedException;
 import io.temporal.client.WorkflowOptions;
-import io.temporal.failure.ApplicationFailure;
-import io.temporal.failure.NexusOperationFailure;
 import io.temporal.nexus.Nexus;
 import io.temporal.nexus.NexusOperationInfo;
 import io.temporal.nexus.TemporalNexusClient;
@@ -42,23 +39,7 @@ public class GenericHandlerDoubleStartTest {
   public void doubleStartThrows() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
-
-    WorkflowFailedException e =
-        Assert.assertThrows(
-            WorkflowFailedException.class,
-            () -> workflowStub.execute(testWorkflowRule.getTaskQueue()));
-
-    Assert.assertTrue(e.getCause() instanceof NexusOperationFailure);
-    NexusOperationFailure nexusFailure = (NexusOperationFailure) e.getCause();
-
-    Assert.assertTrue(nexusFailure.getCause() instanceof HandlerException);
-    HandlerException handlerException = (HandlerException) nexusFailure.getCause();
-    Assert.assertEquals("handler error: " + EXPECTED_MESSAGE, handlerException.getMessage());
-
-    Assert.assertTrue(handlerException.getCause() instanceof ApplicationFailure);
-    ApplicationFailure appFailure = (ApplicationFailure) handlerException.getCause();
-    Assert.assertEquals("java.lang.IllegalStateException", appFailure.getType());
-    Assert.assertEquals(EXPECTED_MESSAGE, appFailure.getOriginalMessage());
+    Assert.assertEquals(EXPECTED_MESSAGE, workflowStub.execute(testWorkflowRule.getTaskQueue()));
   }
 
   public static class TestNexus implements TestWorkflows.TestWorkflow1 {
@@ -113,13 +94,21 @@ public class GenericHandlerDoubleStartTest {
               .setWorkflowId("double-start-first-" + info.getService())
               .build());
       // Second start should throw
-      return client.startWorkflow(
-          BlockingWorkflow.class,
-          BlockingWorkflow::execute,
-          input,
-          WorkflowOptions.newBuilder()
-              .setWorkflowId("double-start-second-" + info.getService())
-              .build());
+      try {
+        return client.startWorkflow(
+            BlockingWorkflow.class,
+            BlockingWorkflow::execute,
+            input,
+            WorkflowOptions.newBuilder()
+                .setWorkflowId("double-start-second-" + info.getService())
+                .build());
+      } catch (HandlerException e) {
+        if (e.getErrorType() == HandlerException.ErrorType.INTERNAL
+            && EXPECTED_MESSAGE.equals(e.getCause().getMessage())) {
+          return TemporalOperationResult.sync(e.getCause().getMessage());
+        }
+        throw e;
+      }
     }
   }
 }

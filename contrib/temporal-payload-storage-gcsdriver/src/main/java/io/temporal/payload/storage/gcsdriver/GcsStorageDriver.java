@@ -82,7 +82,8 @@ public final class GcsStorageDriver implements StorageDriver {
         }
         byte[] data = payload.toByteArray();
         String hash = PayloadHasher.sha256Hex(data);
-        String objectName = GcsStorageKey.forPayload(context.getTarget(), hash);
+        String objectName =
+            GcsStorageKey.forPayload(context.getTarget(), context.getNamespace(), hash);
         prepared.add(new PreparedPayload(bucket, data, objectName, hash));
       }
       describeSuffix = prepared.isEmpty() ? "" : describeSuffix();
@@ -217,10 +218,7 @@ public final class GcsStorageDriver implements StorageDriver {
       throw new GcsStorageException(
           "integrity check failed "
               + location
-              + ": expected hash "
-              + expectedHash
-              + ", got "
-              + actualHash);
+              + ": retrieved object does not match the hash in its claim");
     }
     try {
       return Payload.parseFrom(data);

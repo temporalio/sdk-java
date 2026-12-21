@@ -111,11 +111,10 @@ public class RootNexusClientInvoker implements NexusClientCallsInterceptor {
           WorkflowExecutionUtils.makeUserMetaData(
               options.getSummary(),
               null,
-              clientOptions
-                  .getDataConverter()
-                  .withContext(
-                      new NexusSerializationContext(
-                          input.getEndpoint(), input.getService(), input.getOperation())));
+              ClientDataConverterFactory.forNexusOperation(
+                  clientOptions.getDataConverter(),
+                  new NexusSerializationContext(
+                      input.getEndpoint(), input.getService(), input.getOperation())));
       if (metadata != null) {
         request.setUserMetadata(metadata);
       }

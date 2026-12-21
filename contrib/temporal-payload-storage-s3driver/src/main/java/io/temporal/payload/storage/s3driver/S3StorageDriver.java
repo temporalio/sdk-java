@@ -169,10 +169,7 @@ public final class S3StorageDriver implements StorageDriver {
               + bucket
               + ", key="
               + key
-              + "]: expected hash "
-              + expectedHash
-              + ", got "
-              + actualHash);
+              + "]: retrieved object does not match the hash in its claim");
     }
     try {
       return Payload.parseFrom(data);

@@ -236,7 +236,7 @@ public class WorkerCommandMetricsTest {
               assertNotNull(registry.find(TEMPORAL_LONG_REQUEST).counter());
               Set<String> expectedWorkerTaskQueues =
                   metricsEnvValue != null
-                      ? Collections.singleton("temporal-sys-worker-commands")
+                      ? Collections.singleton(poll.getTaskQueue().getName())
                       : Collections.emptySet();
               for (String metric :
                   Arrays.asList(
@@ -338,6 +338,10 @@ public class WorkerCommandMetricsTest {
                       .timer());
               assertFalse(
                   registry.getMeters().stream()
+                      .filter(
+                          meter ->
+                              metricsEnvValue == null
+                                  || meter.getId().getTag(MetricsTag.WORKER_COMMANDS) != null)
                       .flatMap(meter -> meter.getId().getTags().stream())
                       .anyMatch(tag -> queue.equals(tag.getValue())));
             });

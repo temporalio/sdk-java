@@ -10,6 +10,7 @@ import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverClaim;
 import io.temporal.payload.storage.StorageDriverRetrieveContext;
 import io.temporal.payload.storage.StorageDriverStoreContext;
+import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -220,7 +221,8 @@ public class GcsStorageDriverTest {
           error.getMessage(),
           error
               .getMessage()
-              .startsWith("existence check failed [bucket=test-bucket, object_name=v0/d/sha256/"));
+              .startsWith(
+                  "existence check failed [bucket=test-bucket, object_name=v0/ns/null/d/sha256/"));
       assertSame(cause, error.getCause());
       assertEquals(0, client.putAttempts.get());
     }
@@ -243,17 +245,17 @@ public class GcsStorageDriverTest {
   }
 
   @Test
-  public void rejectsUnusableNamespaceBeforeUpload() {
+  public void uploadsUnderANameOverTheLimit() {
     InMemoryClient client = new InMemoryClient();
     String namespace = String.join("", Collections.nCopies(400, "日"));
     StorageDriverStoreContext context =
         () -> new StorageDriverWorkflowInfo(namespace, "id", "run", "type");
-    assertTrue(
-        failure(driver(client).store(context, Collections.singletonList(payload("x"))))
-            .getMessage()
-            .contains("1024 UTF-8 bytes"));
-    assertEquals(0, client.existsAttempts.get());
-    assertEquals(0, client.putAttempts.get());
+    StorageDriverClaim claim =
+        driver(client).store(context, Collections.singletonList(payload("x"))).join().get(0);
+    assertEquals(
+        "v0/ns/" + namespace + "/d/sha256/" + claim.getClaimData().get("hash_value"),
+        objectName(claim));
+    assertEquals(1, client.putAttempts.get());
   }
 
   @Test
@@ -279,6 +281,30 @@ public class GcsStorageDriverTest {
     assertTrue(workflowName.startsWith("v0/ns/ns/wt/wf/wi/id/ri/run/"));
     assertTrue(activityName.startsWith("v0/ns/ns/at/act/ai/id/ri/run/"));
     assertNotEquals(workflowName, activityName);
+  }
+
+  @Test
+  public void storeWithoutTargetUsesContextNamespace() {
+    StorageDriverClaim claim =
+        driver(new InMemoryClient())
+            .store(storeContext(null, "my/ns"), Collections.singletonList(payload("p")))
+            .join()
+            .get(0);
+    assertEquals(
+        "v0/ns/my%2Fns/d/sha256/" + claim.getClaimData().get("hash_value"), objectName(claim));
+  }
+
+  @Test
+  public void storeTargetNamespaceOverridesContextNamespace() {
+    StorageDriverClaim claim =
+        driver(new InMemoryClient())
+            .store(
+                storeContext(
+                    new StorageDriverWorkflowInfo("target-ns", "id", "run", "wf"), "other"),
+                Collections.singletonList(payload("p")))
+            .join()
+            .get(0);
+    assertTrue(objectName(claim), objectName(claim).startsWith("v0/ns/target-ns/wt/"));
   }
 
   @Test
@@ -315,7 +341,7 @@ public class GcsStorageDriverTest {
   public void canonicalClaimsReadOriginalBucketAndIgnoreUnknownFields() {
     InMemoryClient client = new InMemoryClient();
     Payload hello = Payload.newBuilder().setData(ByteString.copyFromUtf8("hello")).build();
-    client.objects.put("test-bucket/v0/d/sha256/" + HELLO_HASH, hello.toByteArray());
+    client.objects.put("test-bucket/" + objectName(canonicalClaim()), hello.toByteArray());
     GcsStorageDriver driver = builder(client).setBucket("new-upload-bucket").build();
     Map<String, String> data = new HashMap<>(canonicalClaim().getClaimData());
     data.put("future_field", "ignored");
@@ -394,7 +420,11 @@ public class GcsStorageDriverTest {
         error.getMessage(),
         error
             .getMessage()
-            .startsWith("integrity check failed [bucket=test-bucket, object_name=v0/d/sha256/"));
+            .startsWith(
+                "integrity check failed [bucket=test-bucket, object_name=v0/ns/null/d/sha256/"));
+    assertFalse(
+        error.getMessage(),
+        error.getMessage().contains(PayloadHasher.sha256Hex(new byte[] {(byte) 0xff})));
     assertNull(error.getCause());
   }
 
@@ -771,7 +801,7 @@ public class GcsStorageDriverTest {
   private static StorageDriverClaim canonicalClaim() {
     Map<String, String> claim = new HashMap<>();
     claim.put("bucket", "test-bucket");
-    claim.put("object_name", "v0/d/sha256/" + HELLO_HASH);
+    claim.put("object_name", "v0/ns/null/d/sha256/" + HELLO_HASH);
     claim.put("hash_algorithm", "sha256");
     claim.put("hash_value", HELLO_HASH);
     return new StorageDriverClaim(claim);
@@ -781,6 +811,21 @@ public class GcsStorageDriverTest {
     CompletionException error = assertThrows(CompletionException.class, future::join);
     assertTrue(String.valueOf(error.getCause()), error.getCause() instanceof GcsStorageException);
     return (GcsStorageException) error.getCause();
+  }
+
+  private static StorageDriverStoreContext storeContext(
+      StorageDriverTargetInfo target, String namespace) {
+    return new StorageDriverStoreContext() {
+      @Override
+      public StorageDriverTargetInfo getTarget() {
+        return target;
+      }
+
+      @Override
+      public String getNamespace() {
+        return namespace;
+      }
+    };
   }
 
   private static StorageDriverStoreContext storeContext(TestToken token) {
