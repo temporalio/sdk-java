@@ -34,7 +34,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import javax.annotation.Nullable;
-import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -50,13 +49,6 @@ public class NexusTaskHandlerImplTest {
   public void setUp() {
     reporter = new TestStatsReporter();
     metricsScope = new RootScopeBuilder().reporter(reporter).reportEvery(Duration.ofMillis(10));
-  }
-
-  @After
-  public void tearDown() {
-    // Timed-out tasks currently skip context cleanup. Keep the timeout tests isolated until that
-    // separate production issue is fixed.
-    CurrentNexusOperationContext.unset();
   }
 
   @Test
@@ -246,6 +238,7 @@ public class NexusTaskHandlerImplTest {
     Assert.assertThrows(
         TimeoutException.class,
         () -> handler.handle(new NexusTask(task, null, null), metricsScope));
+    Assert.assertFalse(CurrentNexusOperationContext.isNexusContext());
     Assert.assertNotNull("handler should observe the request timeout", service.cancellation);
     Assert.assertEquals("timeout", service.cancellation.getMessage());
   }
