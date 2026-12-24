@@ -244,6 +244,36 @@ public class NexusTaskHandlerImplTest {
   }
 
   @Test
+  public void followUpTaskOnSameThreadAfterTimeout() throws TimeoutException {
+    NexusTaskHandlerImpl handler =
+        new NexusTaskHandlerImpl(
+            mock(WorkflowClient.class),
+            NAMESPACE,
+            TASK_QUEUE,
+            dataConverter,
+            new WorkerInterceptor[] {});
+    handler.registerNexusServiceImplementations(
+        new Object[] {new TestNexusServiceImpl2(), new RequestIdService()});
+    handler.start();
+    PollNexusTaskQueueResponse.Builder task =
+        PollNexusTaskQueueResponse.newBuilder()
+            .setRequest(
+                Request.newBuilder()
+                    .putHeader(Header.REQUEST_TIMEOUT, "100ms")
+                    .setStartOperation(
+                        StartOperationRequest.newBuilder()
+                            .setService("TestNexusService2")
+                            .setOperation("operation")
+                            .setPayload(dataConverter.toPayload(1).get())));
+
+    Assert.assertThrows(
+        TimeoutException.class,
+        () -> handler.handle(new NexusTask(task, null, null), metricsScope));
+    Assert.assertEquals("follow-up-id", requestIdSeenByHandler(handler, "follow-up-id"));
+    Assert.assertFalse(CurrentNexusOperationContext.isNexusContext());
+  }
+
+  @Test
   public void startTaskWithUndeserializableInput() throws TimeoutException {
     WorkflowClient client = mock(WorkflowClient.class);
     NexusTaskHandlerImpl nexusTaskHandlerImpl =
