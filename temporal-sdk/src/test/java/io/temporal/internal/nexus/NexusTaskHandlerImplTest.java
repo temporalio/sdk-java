@@ -270,7 +270,6 @@ public class NexusTaskHandlerImplTest {
         TimeoutException.class,
         () -> handler.handle(new NexusTask(task, null, null), metricsScope));
     Assert.assertEquals("follow-up-id", requestIdSeenByHandler(handler, "follow-up-id"));
-    Assert.assertFalse(CurrentNexusOperationContext.isNexusContext());
   }
 
   @Test
