@@ -1,0 +1,34 @@
+{
+  "io.temporal.workflow.updateTest.UpdateTest#testUpdateResets": {
+    "status": "approved_diagnostic_exclusion",
+    "reason": "Stock replayer rejects the original terminated run at event16; passing successor and failed original remain diagnostic artifacts with exact per-case results.",
+    "evidence": [
+      "docs/history-corpus-coverage.md",
+      "build/history-corpus/breadth/current-case-results.json",
+      "build/history-corpus/breadth/coverage.json"
+    ]
+  },
+  "io.temporal.testing.junit5.TestWorkflowExtensionTest#extensionShouldLaunchTestEnvironmentAndResolveParameters": {
+    "status": "excluded_intrinsic_embedded_clock_semantics",
+    "reason": "The test asserts a fixed2020environment clock and HelloWorkflowImpl sleeps one hour. A real-server run cannot preserve that clock assertion; no workflow/assertion substitution is authorized.",
+    "evidence": [
+      "temporal-testing/src/test/java/io/temporal/testing/junit5/TestWorkflowExtensionTest.java:104",
+      "temporal-testing/src/test/java/io/temporal/testing/junit5/TestWorkflowExtensionTest.java:127"
+    ]
+  },
+  "io.temporal.testing.TestWorkflowEnvironmentTest#testGetExecutionHistoryWhenWorkflowNotFound": {
+    "status": "not_a_workflow_history_producer",
+    "reason": "Setup starts an environment but the only tested RPC requests history for the literal nonexistent workflow ID and asserts NOT_FOUND. No workflow is started or registered.",
+    "evidence": [
+      "temporal-testing/src/test/java/io/temporal/testing/TestWorkflowEnvironmentTest.java:43"
+    ]
+  },
+  "io.temporal.workflow.failure.WorkflowFailureNonStandardThrowableTest#nonStandardThrowableSuccessOnSecondAttempt": {
+    "status": "pending_per_run_static_state_reconstruction",
+    "reason": "Original workflow branches on the shared static retryCount map. First and successor runs need different pre-invocation state; resetting/inferencing a counter from history is not an authorized replay factory.",
+    "evidence": [
+      "temporal-sdk/src/test/java/io/temporal/workflow/failure/WorkflowFailureNonStandardThrowableTest.java",
+      "scripts/history_inventory/README.md"
+    ]
+  }
+}
