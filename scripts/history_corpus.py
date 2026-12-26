@@ -245,6 +245,11 @@ def replay(args):
                 compiler["arguments"] = compiler_arguments
                 java_sources.append(
                     sourcepath[1] / "io/temporal/testing/internal/history/ReplaySessions.java")
+                kotlin_root = next(root for root in sourcepath
+                                   if root.name == "kotlin" and source.is_relative_to(root))
+                java_helpers = sorted((kotlin_root.parent / "java").rglob("*.java"))
+                java_sources.extend(java_helpers)
+                compiler["committed_java_helpers"] = list(map(str, java_helpers))
                 kotlin_command = [
                     *prefix, "-no-stdlib", "-no-reflect", "-jvm-target", "1.8",
                     *compiler_arguments,
