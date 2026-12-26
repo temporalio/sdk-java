@@ -92,11 +92,17 @@ endpoint configurations fail clearly. Non-Nexus factories require no endpoint.
 See [coverage and validation](history-corpus-coverage.md) for the audited suite
 selection, current/release matrix, and the explicitly scoped reset diagnostic.
 
+The maintained strict selection contains 37 supported method definitions.
 Opt-ins cover the seed activity/timer/child/signal cases plus update validation,
-update failures, asynchronous and typed/untyped updates, reset, update-with-start,
+update failures, asynchronous and typed/untyped updates, update-with-start,
 activity retry/failure, cancellation, query/local-activity interactions, generic
 and Optional payloads, polymorphic dispatch, workflow initialization, memo upsert,
 client conflict policies, and focused synchronous Nexus operations.
+
+`UpdateTest.testUpdateResets` remains an ordinary integration test but is excluded
+from strict history export because its original terminated run fails stock replay.
+Its original captures, passing successors and exact failures remain diagnostic
+artifacts; they are not whitelisted or rewritten.
 
 Count these separately:
 

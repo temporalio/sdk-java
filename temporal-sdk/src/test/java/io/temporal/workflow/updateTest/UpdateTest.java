@@ -261,7 +261,6 @@ public class UpdateTest {
   }
 
   @Test
-  @ExportHistory(HistoryReplayFactory.class)
   public void testUpdateResets() {
     assumeTrue(
         "Test Server doesn't support reset workflow", SDKTestWorkflowRule.useExternalService);

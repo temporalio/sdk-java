@@ -1,8 +1,8 @@
 # Java corpus coverage and validation
 
-The opt-in set is a selection of Java core SDK integration tests, not the full
-Java, Kotlin, Spring, or contrib test suites. Adding a marker is not evidence
-that its histories replay successfully.
+The maintained strict opt-in set contains 37 supported Java core SDK integration
+test methods, not the full Java, Kotlin, Spring, or contrib test suites. Adding a
+marker is not evidence that its histories replay successfully.
 
 ## Behavior groups
 
@@ -26,8 +26,10 @@ re-execute those client assertions, queries, activities or handlers.
 
 ## Accounting
 
-The breadth experiment captured 38 distinct current-checkout method definitions
-and 61 histories. All methods eventually passed on the real dev server:
+The recorded breadth experiment included the now-excluded reset diagnostic:
+38 distinct current-checkout method definitions and 61 histories. These historical
+counts are preserved as experiment evidence, not the maintained selection count.
+All methods eventually passed on the real dev server:
 the initial run had eight setup failures after a SQLite `interrupted (9)` store
 fault, and the unchanged eight methods passed after restarting the owned server
 with the CI SQLite pragmas. Both attempts remain recorded.
@@ -56,7 +58,9 @@ counts nor history counts.
 
 ## Reset diagnostic
 
-`UpdateTest.testUpdateResets` is not fully replay-eligible:
+`UpdateTest.testUpdateResets` is excluded from the maintained strict export
+selection. Its `@Test`, original test/workflow bodies and SDK replay behavior are
+unchanged. The diagnostic captures are not fully replay-eligible:
 
 - On `1.26.2`, the original integration test fails its reset update-order
   assertion. That failed test exports no histories.
@@ -78,6 +82,8 @@ Exact case paths, concrete run IDs, exceptions, original release/source commits,
 dependency hashes and logs are in
 `build/history-corpus/breadth/coverage.json` and its referenced reports.
 The original captures and their actual failure statuses remain unchanged.
+Both the failed original terminated runs and the passing successors are retained;
+removing the export marker does not remove either run or its per-case result.
 
 ## Explicit exclusions and configuration limits
 
