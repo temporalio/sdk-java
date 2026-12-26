@@ -7,6 +7,7 @@ import io.temporal.client.WorkflowQueryException;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.testing.internal.TracingWorkerInterceptor;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
@@ -19,6 +20,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SignalAndQueryListenerTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalAndQueryListenerWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -27,6 +34,7 @@ public class SignalAndQueryListenerTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSignalAndQueryListener() {
     WorkflowOptions options =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue());

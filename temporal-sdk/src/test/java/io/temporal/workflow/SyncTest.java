@@ -12,6 +12,7 @@ import io.temporal.failure.TerminatedFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.testing.internal.TracingWorkerInterceptor;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
 import io.temporal.workflow.shared.TestActivities.VariousTestActivities;
@@ -23,6 +24,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SyncTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSyncWorkflowImpl.class);
+    }
+  }
 
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
@@ -42,6 +49,7 @@ public class SyncTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSync() {
     completionClientActivitiesImpl.setCompletionClient(
         testWorkflowRule.getWorkflowClient().newActivityCompletionClient());
@@ -63,6 +71,7 @@ public class SyncTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSyncUntypedAndStackTrace() {
     completionClientActivitiesImpl.setCompletionClient(
         testWorkflowRule.getWorkflowClient().newActivityCompletionClient());
@@ -90,6 +99,7 @@ public class SyncTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowCancellation() {
     WorkflowStub client = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow1");
     client.start(testWorkflowRule.getTaskQueue());
@@ -103,6 +113,7 @@ public class SyncTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowTermination() throws InterruptedException {
     WorkflowStub client = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow1");
     client.start(testWorkflowRule.getTaskQueue());

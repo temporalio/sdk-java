@@ -10,6 +10,7 @@ import io.temporal.internal.common.SdkFlag;
 import io.temporal.internal.statemachines.WorkflowStateMachines;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
@@ -31,6 +32,15 @@ import org.junit.Test;
  * explicitly add it to initialFlags to enable the new behavior.
  */
 public class WorkflowAwaitCancelTimerOnConditionTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestAwaitCancelTimerWorkflowImpl.class,
+          TestImmediateConditionWorkflowImpl.class,
+          TestReturnValueWorkflowImpl.class);
+    }
+  }
 
   private List<SdkFlag> savedInitialFlags;
 
@@ -58,6 +68,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * CANCEL_AWAIT_TIMER_ON_CONDITION in initialFlags, we expect TIMER_CANCELED in history.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testTimerCancelledWhenFlagEnabled() {
     WorkflowStateMachines.initialFlags =
         Collections.unmodifiableList(
@@ -85,6 +96,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * initialFlags, the old behavior is used: timer runs even after condition is satisfied.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testTimerNotCancelledWhenFlagDisabled() {
     // Default initialFlags do NOT include CANCEL_AWAIT_TIMER_ON_CONDITION
     TestAwaitWorkflow workflow = testWorkflowRule.newWorkflowStub(TestAwaitWorkflow.class);
@@ -107,6 +119,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * Tests that no timer is created when the condition is immediately true and the flag is enabled.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testNoTimerWhenConditionImmediatelySatisfiedWithFlag() {
     WorkflowStateMachines.initialFlags =
         Collections.unmodifiableList(
@@ -130,6 +143,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * verifies the return value semantics are preserved with the new flag.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAwaitReturnValue() {
     WorkflowStateMachines.initialFlags =
         Collections.unmodifiableList(
@@ -158,6 +172,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * CANCEL_AWAIT_TIMER_ON_CONDITION flag.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testReplayOldHistoryWithoutFlag() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "awaitTimerConditionOldBehavior.json", TestAwaitCancelTimerWorkflowImpl.class);

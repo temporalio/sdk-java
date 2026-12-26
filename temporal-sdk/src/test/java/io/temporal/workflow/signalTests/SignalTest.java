@@ -154,6 +154,7 @@ public class SignalTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSignalUntyped() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = QueryableWorkflow.class.getSimpleName();

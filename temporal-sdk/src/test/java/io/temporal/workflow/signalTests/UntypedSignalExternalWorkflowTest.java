@@ -2,6 +2,7 @@ package io.temporal.workflow.signalTests;
 
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.ChildWorkflowStub;
 import io.temporal.workflow.CompletablePromise;
 import io.temporal.workflow.ExternalWorkflowStub;
@@ -15,6 +16,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class UntypedSignalExternalWorkflowTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestUntypedSignalExternalWorkflow.class, UntypedSignalingChildImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -24,6 +32,7 @@ public class UntypedSignalExternalWorkflowTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testUntypedSignalExternalWorkflow() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()

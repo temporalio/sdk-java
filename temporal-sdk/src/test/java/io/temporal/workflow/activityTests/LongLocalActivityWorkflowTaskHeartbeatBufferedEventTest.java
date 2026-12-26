@@ -4,6 +4,7 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.CompletablePromise;
 import io.temporal.workflow.QueryMethod;
@@ -19,6 +20,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LongLocalActivityWorkflowTaskHeartbeatBufferedEventTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLongLocalActivityWorkflowTaskHeartbeatWorkflowImpl.class);
+    }
+  }
 
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
@@ -31,6 +38,7 @@ public class LongLocalActivityWorkflowTaskHeartbeatBufferedEventTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowCompletionWhileLocalActivityRunning() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()

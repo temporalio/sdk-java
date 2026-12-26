@@ -3,6 +3,7 @@ package io.temporal.workflow;
 import io.temporal.api.enums.v1.WorkflowIdReusePolicy;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestWorkflows.ITestChild;
 import io.temporal.workflow.shared.TestWorkflows.TestChild;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
@@ -12,6 +13,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ParentContinueAsNewTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestParentWorkflowContinueAsNew.class,
+          io.temporal.workflow.shared.TestWorkflows.TestChild.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -21,6 +30,7 @@ public class ParentContinueAsNewTest {
 
   /** Reproduction of a bug when a child of continued as new workflow has the same UUID ID. */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testParentContinueAsNew() {
 
     WorkflowOptions options =

@@ -11,6 +11,7 @@ import io.temporal.client.*;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.internal.Signal;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import java.time.Duration;
@@ -25,6 +26,13 @@ import org.junit.runners.Parameterized;
  */
 @RunWith(value = Parameterized.class)
 public class WorkflowClosedRunningActivityTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestCancellationWorkflow.class);
+    }
+  }
+
   private final Signal activityStarted = new Signal();
   private final Signal activityCancelled = new Signal();
 
@@ -54,6 +62,7 @@ public class WorkflowClosedRunningActivityTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void activitySeesActivityNotExistException() throws InterruptedException {
     TestWorkflow1 workflow =
         eventType == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT

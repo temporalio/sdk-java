@@ -13,6 +13,7 @@ import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
 import java.util.List;
@@ -21,12 +22,19 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SignalTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(QuickWorkflowWithSignalImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(QuickWorkflowWithSignalImpl.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void signalNonExistentWorkflow() {
     TestWorkflows.TestSignaledWorkflow workflow =
         testWorkflowRule
@@ -36,6 +44,7 @@ public class SignalTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void signalCompletedWorkflow() {
     TestWorkflows.TestSignaledWorkflow workflow =
         testWorkflowRule
@@ -48,6 +57,7 @@ public class SignalTest {
   }
 
   @Test(timeout = 50000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void signalWithStartWithDelay() {
     WorkflowOptions workflowOptions =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue()).toBuilder()

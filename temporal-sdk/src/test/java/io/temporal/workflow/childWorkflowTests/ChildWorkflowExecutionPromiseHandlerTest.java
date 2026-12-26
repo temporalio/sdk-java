@@ -6,6 +6,7 @@ import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.CompletablePromise;
 import io.temporal.workflow.Promise;
@@ -17,6 +18,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ChildWorkflowExecutionPromiseHandlerTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestNamedChild.class, TestChildWorkflowExecutionPromiseHandler.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -26,6 +34,7 @@ public class ChildWorkflowExecutionPromiseHandlerTest {
 
   /** Tests that handler of the WorkflowExecution promise is executed in a workflow thread. */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowExecutionPromiseHandler() {
     WorkflowClient workflowStub = testWorkflowRule.getWorkflowClient();
     WorkflowOptions options =

@@ -5,6 +5,7 @@ import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.activity.LocalActivityOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -14,6 +15,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ActivityClientTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -23,12 +30,14 @@ public class ActivityClientTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testActivityGetWorkflowClient() {
     TestWorkflow stub = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow.class);
     Assert.assertEquals("from activity of TestWorkflow", stub.execute(false));
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivityGetWorkflowClient() {
     TestWorkflow stub = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow.class);
     Assert.assertEquals("from local activity of TestWorkflow", stub.execute(true));

@@ -5,6 +5,7 @@ import static org.junit.Assert.fail;
 
 import io.temporal.client.WorkflowClient;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows.TestSignaledWorkflow;
@@ -17,6 +18,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ExceptionInSignalTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalExceptionWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -26,6 +33,7 @@ public class ExceptionInSignalTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testExceptionInSignal() throws InterruptedException {
     TestSignaledWorkflow signalWorkflow =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestSignaledWorkflow.class);

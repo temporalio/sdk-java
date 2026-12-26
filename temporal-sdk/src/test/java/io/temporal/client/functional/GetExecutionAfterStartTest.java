@@ -6,12 +6,22 @@ import static org.junit.Assert.assertNotNull;
 import io.temporal.client.WorkflowStub;
 import io.temporal.internal.Issue;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
 
 @Issue("https://github.com/temporalio/sdk-java/issues/1667")
 public class GetExecutionAfterStartTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl1.class, TestWorkflowImpl2.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -19,6 +29,7 @@ public class GetExecutionAfterStartTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowExecutionIsAvailableOnTheStubAfterStart() {
     TestWorkflows.NoArgsWorkflow workflow1 =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);

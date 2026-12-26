@@ -6,10 +6,17 @@ import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import org.junit.Rule;
 import org.junit.Test;
 
 public class ExternalWorkflowGetExecutionTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ParentWorkflowImpl.class, ChildWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -18,6 +25,7 @@ public class ExternalWorkflowGetExecutionTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGetExecutionFromExternalWorkflowStub() {
     ParentWorkflow client =
         testWorkflowRule.newWorkflowStub200sTimeoutOptions(ParentWorkflow.class);

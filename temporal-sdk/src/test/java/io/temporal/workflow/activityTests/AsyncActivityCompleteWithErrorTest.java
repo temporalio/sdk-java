@@ -5,6 +5,7 @@ import io.temporal.activity.ManualActivityCompletionClient;
 import io.temporal.common.RetryOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Promise;
 import io.temporal.workflow.Workflow;
@@ -19,6 +20,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class AsyncActivityCompleteWithErrorTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   private final AsyncActivityWithManualCompletion activities =
       new AsyncActivityWithManualCompletion();
 
@@ -100,6 +108,7 @@ public class AsyncActivityCompleteWithErrorTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void verifyActivityCompletionClientCompleteExceptionally() {
     String taskQueue = testWorkflowRule.getTaskQueue();
     TestWorkflow workflow = testWorkflowRule.newWorkflowStub(TestWorkflow.class);

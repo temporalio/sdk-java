@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.LocalActivityOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import java.time.Duration;
@@ -13,6 +14,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LocalActivityManyWorkflowsTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ActivityWorkflow.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -22,6 +29,7 @@ public class LocalActivityManyWorkflowsTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void manyWorkflowsTest() {
     Assume.assumeFalse("skipping for docker tests", testWorkflowRule.isUseExternalService());
 

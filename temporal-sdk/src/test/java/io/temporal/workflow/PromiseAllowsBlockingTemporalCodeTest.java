@@ -6,6 +6,7 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
@@ -18,6 +19,13 @@ import org.junit.Test;
  * "Temporal SDK" blocking operations, it's allowed.
  */
 public class PromiseAllowsBlockingTemporalCodeTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflow.class);
+    }
+  }
+
   private static final TestActivities.VariousTestActivities activities =
       new TestActivities.TestActivitiesImpl();
 
@@ -29,6 +37,7 @@ public class PromiseAllowsBlockingTemporalCodeTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowExecutionPromiseHandler() {
     WorkflowClient workflowStub = testWorkflowRule.getWorkflowClient();
     WorkflowOptions options =

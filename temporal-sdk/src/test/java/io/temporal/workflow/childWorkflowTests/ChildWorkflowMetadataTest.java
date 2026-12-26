@@ -10,6 +10,7 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.testUtils.HistoryUtils;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.ChildWorkflowOptions;
 import io.temporal.workflow.TimerOptions;
 import io.temporal.workflow.Workflow;
@@ -21,6 +22,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ChildWorkflowMetadataTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestParentWorkflow.class, TestChild.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -35,6 +42,7 @@ public class ChildWorkflowMetadataTest {
   static final String childTimerSummary = "child-timer-summary";
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowWithMetaData() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()

@@ -7,6 +7,7 @@ import io.temporal.activity.ActivityOptions;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.common.converter.RawValue;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -18,6 +19,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class TestRawValueActivity {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(RawValueTestWorkflowImpl.class);
+    }
+  }
 
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
@@ -29,6 +36,7 @@ public class TestRawValueActivity {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testRawValueEndToEnd() {
     RawValueTestWorkflow workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(RawValueTestWorkflow.class);

@@ -7,6 +7,7 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.testUtils.HistoryUtils;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
@@ -17,6 +18,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LocalActivityMetadataTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -28,6 +35,7 @@ public class LocalActivityMetadataTest {
   static final String localActivitySummary = "local-activity-summary";
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivityWithMetaData() {
     TestWorkflow1 stub = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
     stub.execute(testWorkflowRule.getTaskQueue());

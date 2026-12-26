@@ -6,6 +6,7 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.CancellationScope;
 import io.temporal.workflow.Workflow;
@@ -20,6 +21,12 @@ import org.junit.Test;
  * doesn't cause a problem with workflow state machines.
  */
 public class AbandonActivityFinishesAfterCancellingTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAbandonOnCancelActivity.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -29,6 +36,7 @@ public class AbandonActivityFinishesAfterCancellingTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAbandonOnCancelActivitySuccessfullyFinishesAfterCancelling() {
     TestWorkflows.NoArgsWorkflow client =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.NoArgsWorkflow.class);

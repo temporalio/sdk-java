@@ -10,6 +10,7 @@ import com.google.common.base.Stopwatch;
 import io.temporal.client.*;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -18,6 +19,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class UpdateTestTimeoutTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(BlockingWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -27,6 +34,7 @@ public class UpdateTestTimeoutTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void closeWorkflowWhileUpdateIsRunning() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = BlockingWorkflow.class.getSimpleName();
@@ -48,6 +56,7 @@ public class UpdateTestTimeoutTest {
   }
 
   @Test(timeout = 70_000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void LongRunningWorkflowUpdateId() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = BlockingWorkflow.class.getSimpleName();
@@ -68,6 +77,7 @@ public class UpdateTestTimeoutTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void WorkflowUpdateGetResultAsyncTimeout() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = BlockingWorkflow.class.getSimpleName();
@@ -104,6 +114,7 @@ public class UpdateTestTimeoutTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void WorkflowUpdateGetResultTimeout() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = BlockingWorkflow.class.getSimpleName();

@@ -5,6 +5,7 @@ import io.temporal.common.RetryOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.sync.DeterministicRunnerTest;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows.TestTraceWorkflow;
@@ -17,6 +18,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class AsyncRetryTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncRetryWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -26,6 +33,7 @@ public class AsyncRetryTest {
    * @see DeterministicRunnerTest#testRetry()
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAsyncRetry() {
     TestTraceWorkflow client =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestTraceWorkflow.class);

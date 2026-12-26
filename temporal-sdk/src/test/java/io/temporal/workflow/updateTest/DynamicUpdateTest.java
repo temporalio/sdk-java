@@ -7,6 +7,7 @@ import io.temporal.client.*;
 import io.temporal.common.converter.EncodedValues;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.CompletablePromise;
 import io.temporal.workflow.DynamicUpdateHandler;
 import io.temporal.workflow.Workflow;
@@ -20,6 +21,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class DynamicUpdateTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestDynamicUpdateWorkflowImpl.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -27,6 +35,7 @@ public class DynamicUpdateTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void dynamicUpdate() throws ExecutionException, InterruptedException {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();

@@ -3,6 +3,7 @@ package io.temporal.client.functional;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
@@ -17,6 +18,13 @@ import org.junit.Test;
  * reduce the total execution time
  */
 public class GetResultsSyncOverMaximumLongPollWaitTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   private static final int HISTORY_LONG_POLL_TIMEOUT_SECONDS = 20;
 
   @Rule
@@ -27,6 +35,7 @@ public class GetResultsSyncOverMaximumLongPollWaitTest {
           .build();
 
   @Test(timeout = 2 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGetResults() {
     TestWorkflows.NoArgsWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);

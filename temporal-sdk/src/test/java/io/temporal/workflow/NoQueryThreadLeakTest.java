@@ -3,6 +3,7 @@ package io.temporal.workflow;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestWorkflows.QueryableWorkflow;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
@@ -11,12 +12,19 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class NoQueryThreadLeakTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestNoQueryWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestNoQueryWorkflowImpl.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testNoQueryThreadLeak() throws InterruptedException {
     QueryableWorkflow client =
         testWorkflowRule.newWorkflowStubTimeoutOptions(QueryableWorkflow.class);

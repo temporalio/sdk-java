@@ -5,6 +5,7 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
 import io.temporal.workflow.shared.TestActivities.VariousTestActivities;
@@ -18,6 +19,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LocalActivitiesWorkflowTaskHeartbeatTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivitiesWorkflowTaskHeartbeatWorkflowImpl.class);
+    }
+  }
 
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
@@ -45,6 +52,7 @@ public class LocalActivitiesWorkflowTaskHeartbeatTest {
    * @see LongLocalActivityWorkflowTaskHeartbeatTest
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivitiesWorkflowTaskHeartbeat()
       throws ExecutionException, InterruptedException {
     Preconditions.checkState(

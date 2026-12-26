@@ -4,6 +4,7 @@ import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -13,12 +14,19 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SignalAndQueryInterfaceTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(SignalQueryWorkflowAImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(SignalQueryWorkflowAImpl.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSignalAndQueryInterface() {
     SignalQueryWorkflowA stub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(SignalQueryWorkflowA.class);

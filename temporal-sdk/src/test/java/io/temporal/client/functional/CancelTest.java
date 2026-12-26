@@ -11,6 +11,9 @@ import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowStub;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.util.UUID;
@@ -18,11 +21,19 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class CancelTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void cancellationOfNonExistentWorkflow() {
     TestWorkflows.TestWorkflow1 workflow =
         testWorkflowRule
@@ -33,6 +44,7 @@ public class CancelTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void secondCancellationImmediately() {
     TestWorkflows.TestWorkflow1 workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflow1.class);
@@ -43,6 +55,7 @@ public class CancelTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void secondCancellationAfterWorkflowIsCancelled() {
     TestWorkflows.TestWorkflow1 workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflow1.class);

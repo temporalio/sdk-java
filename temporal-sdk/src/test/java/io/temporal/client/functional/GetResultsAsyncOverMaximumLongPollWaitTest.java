@@ -3,6 +3,9 @@ package io.temporal.client.functional;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
@@ -18,6 +21,13 @@ import org.junit.Test;
  * reduce the total execution time
  */
 public class GetResultsAsyncOverMaximumLongPollWaitTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   private static final int HISTORY_LONG_POLL_TIMEOUT_SECONDS = 20;
 
   @Rule
@@ -28,6 +38,7 @@ public class GetResultsAsyncOverMaximumLongPollWaitTest {
           .build();
 
   @Test(timeout = 2 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGetResultAsync() throws ExecutionException, InterruptedException {
     TestWorkflows.NoArgsWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);

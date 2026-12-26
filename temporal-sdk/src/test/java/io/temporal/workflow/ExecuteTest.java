@@ -2,6 +2,7 @@ package io.temporal.workflow;
 
 import io.temporal.client.WorkflowClient;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.*;
 import java.util.concurrent.ExecutionException;
 import org.junit.Assert;
@@ -9,12 +10,20 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ExecuteTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestMultiArgWorkflowImpl.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testExecute() throws ExecutionException, InterruptedException {
     TestNoArgsWorkflowFunc stubF =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestNoArgsWorkflowFunc.class);

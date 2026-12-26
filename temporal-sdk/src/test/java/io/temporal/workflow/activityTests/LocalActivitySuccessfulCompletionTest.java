@@ -47,6 +47,7 @@ public class LocalActivitySuccessfulCompletionTest {
 
   /** History from 1.17 before we changed LA marker structure in 1.18 */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSuccessfulCompletion_replay117() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "laSuccessfulCompletion_1_17.json",

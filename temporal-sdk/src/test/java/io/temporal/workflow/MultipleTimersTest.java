@@ -1,18 +1,26 @@
 package io.temporal.workflow;
 
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
 
 public class MultipleTimersTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestMultipleTimersImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestMultipleTimersImpl.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testMultipleTimers() {
     TestMultipleTimers workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestMultipleTimers.class);

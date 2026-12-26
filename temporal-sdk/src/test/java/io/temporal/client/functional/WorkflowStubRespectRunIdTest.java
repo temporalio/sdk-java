@@ -4,6 +4,7 @@ import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.client.*;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.QueryMethod;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
@@ -13,11 +14,19 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class WorkflowStubRespectRunIdTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void terminateFollowFirstRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
     WorkflowClient.start(workflow::execute, "input1");
@@ -49,6 +58,7 @@ public class WorkflowStubRespectRunIdTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void cancelFollowFirstRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
     WorkflowClient.start(workflow::execute, "input1");
@@ -82,6 +92,7 @@ public class WorkflowStubRespectRunIdTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void signalRespectRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
     WorkflowClient.start(workflow::execute, "input1");
@@ -137,6 +148,7 @@ public class WorkflowStubRespectRunIdTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void queryRespectRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
     WorkflowClient.start(workflow::execute, "input1");

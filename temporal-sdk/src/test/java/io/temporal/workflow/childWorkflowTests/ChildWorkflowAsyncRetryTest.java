@@ -9,6 +9,7 @@ import io.temporal.failure.ApplicationFailure;
 import io.temporal.failure.ChildWorkflowFailure;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.ChildWorkflowOptions;
 import io.temporal.workflow.Workflow;
@@ -21,6 +22,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ChildWorkflowAsyncRetryTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestChildWorkflowAsyncRetryWorkflow.class,
+          io.temporal.workflow.shared.TestWorkflows.AngryChild.class);
+    }
+  }
 
   private final AngryChildActivityImpl angryChildActivity = new AngryChildActivityImpl();
 
@@ -32,6 +41,7 @@ public class ChildWorkflowAsyncRetryTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowAsyncRetry() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()
@@ -57,6 +67,7 @@ public class ChildWorkflowAsyncRetryTest {
 
   /** Tests that WorkflowReplayer fails if replay does not match workflow run. */
   @Test(expected = RuntimeException.class)
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAlteredWorkflowReplayFailure() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "testChildWorkflowRetryHistory.json", AlteredTestChildWorkflowRetryWorkflow.class);

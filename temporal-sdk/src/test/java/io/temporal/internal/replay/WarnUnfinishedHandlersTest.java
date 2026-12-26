@@ -13,6 +13,7 @@ import io.temporal.client.*;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import java.util.List;
 import java.util.UUID;
@@ -22,6 +23,12 @@ import org.junit.Test;
 import org.slf4j.LoggerFactory;
 
 public class WarnUnfinishedHandlersTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -96,6 +103,7 @@ public class WarnUnfinishedHandlersTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void warnOnWorkflowComplete() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
     // Try to complete the workflow
@@ -105,6 +113,7 @@ public class WarnUnfinishedHandlersTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void doesNotWarnOnWorkflowFail() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
     // Try to complete the workflow
@@ -114,6 +123,7 @@ public class WarnUnfinishedHandlersTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void warnOnWorkflowCancelled() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
     // Cancel the workflow
@@ -123,6 +133,7 @@ public class WarnUnfinishedHandlersTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void warnOnWorkflowContinueAsNew() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
     // Request the workflow CAN

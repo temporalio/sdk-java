@@ -8,6 +8,7 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities.CompletionClientActivities;
 import io.temporal.workflow.shared.TestActivities.CompletionClientActivitiesImpl;
@@ -19,6 +20,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class TryCancelActivityTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestTryCancelActivity.class);
+    }
+  }
 
   private static final CompletionClientActivitiesImpl activitiesImpl =
       new CompletionClientActivitiesImpl();
@@ -36,6 +43,7 @@ public class TryCancelActivityTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testTryCancelActivity() throws InterruptedException {
     activitiesImpl.setCompletionClient(
         testWorkflowRule.getWorkflowClient().newActivityCompletionClient());

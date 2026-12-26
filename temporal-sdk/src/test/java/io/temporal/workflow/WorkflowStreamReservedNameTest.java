@@ -6,6 +6,7 @@ import io.temporal.client.WorkflowQueryException;
 import io.temporal.client.WorkflowStub;
 import io.temporal.internal.common.InternalUtils;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Assert;
@@ -18,6 +19,12 @@ import org.junit.Test;
  * __temporal_} names remain reserved.
  */
 public class WorkflowStreamReservedNameTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestStreamReservedNameWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -26,6 +33,7 @@ public class WorkflowStreamReservedNameTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testIsWorkflowStreamReservedName() {
     Assert.assertTrue(
         InternalUtils.isWorkflowStreamReservedName("__temporal_workflow_stream_publish"));
@@ -40,6 +48,7 @@ public class WorkflowStreamReservedNameTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowStreamReservedNamesAreHandled() {
     TestStreamReservedNameWorkflow workflow =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestStreamReservedNameWorkflow.class);

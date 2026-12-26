@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Promise;
 import io.temporal.workflow.Workflow;
@@ -16,6 +17,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class AsyncActivityWithCompletionClientTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncActivityWorkflowImpl.class);
+    }
+  }
+
   private static final CompletionClientActivitiesImpl completionClientActivitiesImpl =
       new CompletionClientActivitiesImpl();
 
@@ -32,6 +40,7 @@ public class AsyncActivityWithCompletionClientTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAsyncActivity() {
     completionClientActivitiesImpl.activity1AsyncCompletionTokenCanceled.set(false);
     completionClientActivitiesImpl.activity1PostReturnHeartbeatRejected.set(false);
