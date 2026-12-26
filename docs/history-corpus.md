@@ -89,6 +89,9 @@ endpoint configurations fail clearly. Non-Nexus factories require no endpoint.
 
 ### Coverage accounting
 
+See [coverage and validation](history-corpus-coverage.md) for the audited suite
+selection, current/release matrix, and the explicitly scoped reset diagnostic.
+
 Opt-ins cover the seed activity/timer/child/signal cases plus update validation,
 update failures, asynchronous and typed/untyped updates, reset, update-with-start,
 activity retry/failure, cancellation, query/local-activity interactions, generic
