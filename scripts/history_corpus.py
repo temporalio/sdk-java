@@ -122,6 +122,27 @@ def extract(repository, revision, destination):
         (package / "history" / name).unlink(missing_ok=True)
     return [destination / TESTS / "java", support]
 
+def replay_results(paths, log, phase, group_error):
+    """Keep successful cases even when another history makes the worker exit nonzero."""
+    lines = log.read_text().splitlines() if log.exists() else []
+    factory_error = next((line for line in lines if line.startswith("FAIL factory ")), None)
+    results = []
+    for path in paths:
+        case = str(path)
+        status = "not_reported"
+        error = group_error
+        for line in lines:
+            if line == "PASS " + case:
+                status, error = "pass", None
+            elif line == "SKIP no completed workflow task: " + case:
+                status, error = "skip_no_completed_task", None
+            elif line.startswith("FAIL replay " + case + ": "):
+                status, error = "fail", line.removeprefix("FAIL replay " + case + ": ")
+        if status == "not_reported" and (phase != "replay" or factory_error):
+            status, error = "load_failure", factory_error or group_error
+        results.append({"case": case, "status": status, "error": error, "log": str(log)})
+    return results
+
 
 def replay(args):
     classpath = Path(args.classpath).read_text().strip()
@@ -149,10 +170,13 @@ def replay(args):
                 tuple(sorted(environment.items())), manifest.get("nexus_endpoint"))].append(path)
     failures = []
     validated = []
+    compiled = []
+    case_results = []
     # Distinct factory groups never share class loaders or mutable workflow statics.
     for index, ((revision, factory, environment, nexus_endpoint), paths) in enumerate(groups.items()):
         work = args.work / f"{index:04d}-{revision}"
         phase = "source"
+        group_error = None
         try:
             sourcepath = extract(args.repository, revision, work / "sources")
             classes = work / "classes"
@@ -184,6 +208,11 @@ def replay(args):
             if args.compile_classpath and producing_versions != {compile_version}:
                 raise ValueError(
                     f"Expected producing compile SDKs {producing_versions}, loaded {compile_version}")
+            bytecode = directory_digest(classes)
+            compiled.append({
+                "source_revision": revision, "factory": factory, "cases": list(map(str, paths)),
+                "compile_sdk_version": compile_version, "application_bytecode": bytecode,
+            })
             environment = dict(environment)
             env = {**os.environ, **environment, "TEMPORAL_SERVICE_ADDRESS": args.target}
             origins = runtime_provenance["sdk_origins"]
@@ -208,7 +237,7 @@ def replay(args):
                 "nexus_endpoint": nexus_endpoint,
                 "namespaces": sorted({manifests[path]["namespace"] for path in paths}),
                 "namespace_check": "Session client namespace checked against every manifest",
-                "application_bytecode": directory_digest(classes),
+                "application_bytecode": bytecode,
                 "sdk_shadow_check": "No SDK implementation classes in application output",
             })
             print(f"PASS {revision} {factory}: {len(paths)} histories")
@@ -216,13 +245,17 @@ def replay(args):
             message = (
                 f"{Path(error.cmd[0]).name} exited {error.returncode}"
                 if isinstance(error, subprocess.CalledProcessError) else str(error))
+            group_error = message
             failures.append({"source_revision": revision, "factory": factory,
                              "cases": list(map(str, paths)), "phase": phase, "error": message,
                              "artifacts": str(work)})
             print(f"FAIL {phase} {revision} {factory}: {message}; logs: {work}")
+        finally:
+            case_results.extend(replay_results(paths, work / "replay.log", phase, group_error))
     (args.work / "report.json").write_text(json.dumps({
         "groups": len(groups), "histories": sum(map(len, groups.values())),
         "failed_groups": failures, "validated_groups": validated,
+        "compiled_groups": compiled, "case_results": case_results,
         "compile_classpath": compile_provenance, "runtime_classpath": runtime_provenance,
         "runtime_sdk_version_required": args.require_sdk_version,
         "java": subprocess.check_output([args.java, "-version"], stderr=subprocess.STDOUT, text=True),

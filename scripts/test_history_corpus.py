@@ -12,6 +12,20 @@ import history_corpus as corpus
 
 
 class CorpusTest(unittest.TestCase):
+    def test_failed_history_does_not_drop_a_passing_successor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original, successor = root / "original", root / "successor"
+            log = root / "replay.log"
+            log.write_text(
+                f"FAIL replay {original}: IllegalArgumentException: Unexpected terminated event\n"
+                f"PASS {successor}\n")
+            results = corpus.replay_results(
+                [original, successor], log, "replay", "java exited 1")
+            self.assertEqual([r["status"] for r in results], ["fail", "pass"])
+            self.assertIn("Unexpected terminated event", results[0]["error"])
+            self.assertIsNone(results[1]["error"])
+
     def test_dependency_superset_ignores_engine_but_keeps_external_helpers(self):
         def tree(engine, helper):
             return (
