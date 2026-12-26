@@ -10,6 +10,9 @@ import io.temporal.testUtils.HistoryUtils;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.testing.internal.TracingWorkerInterceptor;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
 import io.temporal.workflow.shared.TestActivities.VariousTestActivities;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
@@ -21,6 +24,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SideEffectTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSideEffectWorkflowImpl.class);
+    }
+  }
+
   static final String sideEffectSummary = "side-effect-summary";
 
   @Rule
@@ -31,6 +41,7 @@ public class SideEffectTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSideEffect() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);

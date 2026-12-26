@@ -1,0 +1,207 @@
+# SDK test history corpus
+
+This opt-in SDK test infrastructure captures original histories from passing tests
+against a separately configured, real local Temporal dev server. Normal tests are
+unchanged. The embedded Java test server and time-skipping environments are not
+capture backends. Cloud endpoints, TLS, custom channels and credential providers
+are rejected.
+
+## Opt in a test
+
+Add a public, zero-argument factory to committed test sources and annotate each
+compatible test method:
+
+```java
+public static class HistoryReplayFactory implements ReplayFactory {
+  @Override
+  public Session create() {
+    return ReplaySessions.defaults(ParentWorkflow.class, ChildWorkflow.class);
+  }
+}
+
+@Test
+@ExportHistory(HistoryReplayFactory.class)
+public void testParent() {
+  // Existing test code, using SDKTestWorkflowRule.
+}
+```
+
+The types above are in `io.temporal.testing.internal.history`; this is internal
+SDK test infrastructure, not a supported public SDK feature.
+
+One factory must support every collected execution from that test, including
+children and continue-as-new, retry and cron successors. For nondefault converters,
+interceptors, workflow implementation factories or worker options, implement a
+`ReplayFactory.Session` explicitly. Construct a `WorkflowClient`, `WorkerFactory`
+and unstarted `Worker`, register the original implementations, and call
+`worker.replayWorkflowExecution(history)`. Close the factory and service stubs
+in the session's `close`. Do not start a worker, fetch live histories, execute
+new workflows, or construct `TestWorkflowEnvironment` during replay. The official
+worker cleanup API can contact the configured real dev server.
+
+Factories must not depend on live test instances, fixtures, credentials, process
+global workflow state, or capture-time closures. Tests that switch incompatible
+implementations/configurations for the same workflow type must not opt in.
+Deliberately nondeterministic/deadlocking workflows and tests that delete their
+executions before collection are excluded.
+
+## Collect
+
+Supply an existing dev-server endpoint. The collector does not download or start
+a server and does not require a particular dev-server implementation. For example,
+start a Temporal CLI dev server in another terminal:
+
+```sh
+temporal server start-dev --port 7333 --http-port 7343 \
+  --namespace UnitTest --search-attribute CustomKeywordField=Keyword
+```
+
+Commit the tests, replay factories, support sources, scripts and Gradle
+configuration before collecting. Capture checks these paths against `HEAD`,
+including staged and nonignored new files. The SDK implementation itself may
+have changes.
+
+```sh
+USE_EXTERNAL_SERVICE=true \
+TEMPORAL_SERVICE_ADDRESS=127.0.0.1:7333 \
+TEMPORAL_TEST_HISTORY_DIR="$PWD/build/history-corpus/fresh" \
+./gradlew --offline --max-workers=2 :temporal-sdk:test \
+  --tests 'io.temporal.workflow.ContinueAsNewNoArgsTest'
+```
+
+`TEMPORAL_TEST_HISTORY_DIR` enables capture. A JVM property
+`temporal.test.historyDir`, when supplied to the **test JVM**, takes precedence.
+Only annotated methods using `SDKTestWorkflowRule` are collected. Use Gradle's
+`--rerun-tasks` or a fresh output location when repeating an otherwise up-to-date
+test task.
+
+Capture observes successful start, signal-with-start, reset and update-with-start
+RPCs made through that rule's service stubs. Other independently constructed
+clients, subprocesses, schedules, and broader-scoped fixtures are outside the
+capture scope. All history pages are fetched using the concrete run ID, then
+recorded child starts and successor IDs are followed recursively.
+
+Histories are staged after the test body and JUnit `@After` methods, before
+rule-owned stubs close. Publication happens only after that rule's lifecycle and
+its teardown checks succeed. Failed or skipped tests discard staged cases.
+Capture requires exactly one `SDKTestWorkflowRule` field and rejects all additional
+per-test `@Rule` fields/methods, including inherited rules and `RuleChain`.
+An inner rule cannot observe an outer rule's later cleanup failure; ambiguous
+rule configurations therefore fail closed, with the affected declarations in the
+error. Class/suite-scoped fixtures are outside the per-test capture scope.
+Collection failures fail the test rather than silently dropping cases.
+
+Open executions contribute their current history prefix, without waiting,
+terminating workflows, or advancing time. Executions with no completed workflow
+task contribute no replay case.
+
+## Case format
+
+```text
+<destination>/<producing-sdk-version>/<recipe-sha256>/<history-protobuf-sha256>/
+  manifest.json
+  history.json
+  history.pb
+```
+
+The manifest records the producing SDK version, immutable test-source commit,
+test method identity, factory class, replay environment, namespace, workflow type,
+workflow ID, concrete run ID, closed status and both history checksums.
+`history.json` is the SDK's original full history JSON serialization.
+`history.pb` preserves the original fetched protobuf messages, including payload
+bytes and unknown fields; replay uses this lossless representation.
+
+Every fresh history variant is retained until replay. Only byte-identical repeats
+of the same recipe share a directory. Complete case directories are moved into
+place atomically. Ignore `.staging-*` directories left by interrupted processes.
+The corpus does not contain Git history or copies of workflow implementations.
+External payload-store capture/restoration is not implemented: do not opt in
+tests using external payload stores, including in-memory stores, until they have
+an explicit capture/restore implementation. Never use S3/GCS/private credentials.
+
+## Replay against a candidate SDK
+
+Build the candidate SDK and resolve its test dependencies, without running its
+test suite:
+
+```sh
+./gradlew --offline --max-workers=2 :temporal-sdk:historyReplayClasspath
+python3 scripts/history_corpus.py replay build/history-corpus/fresh \
+  --target 127.0.0.1:7333 \
+  --work build/history-corpus/replay-candidate
+```
+
+The orchestration script requires Python 3.12 or later. Use a new `--work`
+directory per invocation. `--repository` selects the local SDK
+Git object database; every recorded source commit must be available there.
+`--java` and `--javac` select the toolchain. Use a JDK supporting `--release 8`.
+The candidate checkout currently requires JDK 21 to build its multi-release JAR,
+while the replay source itself is Java 8-compatible.
+
+The runner extracts only committed test/support sources, compiles the recorded
+factory and its referenced historical workflow/helper sources against the
+candidate SDK classpath, then runs each factory group in a separate JVM.
+Current test classes are excluded from that classpath. Recorded helper classes
+take precedence over candidate helper classes. SDK implementation classes always
+come from the candidate. Source incompatibilities fail compilation explicitly;
+the runner never falls back to current workflow code.
+
+Replay consumes only saved histories and constructs no Java test server, but it
+is not guaranteed to be fully offline: official `WorkerFactory` cleanup can call
+`GetSystemInfo` and `ShutdownWorker`. Supply a real local dev-server endpoint
+with `--target` or `TEMPORAL_SERVICE_ADDRESS`; there is no implicit target.
+These cleanup RPCs do not fetch histories or create workflow executions.
+Every case in a
+factory group is attempted even if another case fails. Load/compilation failures
+are reported separately from case-scoped replay failures. Logs and a group-level
+`report.json` remain under `--work`; any failed group gives a nonzero exit status.
+No failure is automatically whitelisted.
+
+Validate fresh cases twice: once against the producing release's actual SDK,
+then against the current candidate. `--require-sdk-version VERSION` additionally
+checks the loaded SDK version. A historical run must use that release's original
+tests/workflows; only collection plumbing and compatible replay factories may be
+backported. Never produce an older-version case with newer workflow logic.
+
+Only replay trusted corpora: committed factories and workflows execute local
+code. Old test sources may need dependencies documented by their original release.
+
+## Publication planning
+
+After all fresh cases replay successfully, create a read-only deduplication plan:
+
+```sh
+python3 scripts/history_corpus.py dedup build/history-corpus/fresh \
+  --against /path/to/approved/java \
+  --output build/history-corpus/deduplication.json
+```
+
+This does not publish, delete, rewrite or import any case. SDK version, source
+commit and test identity do not themselves distinguish equivalent cases.
+Equivalence requires matching committed whole-test/support dependency trees,
+factory, replay environment and conservative history structure. Whole trees are
+a dependency superset: unrelated test edits can prevent deduplication, but cannot
+make incompatible sources look equivalent. This intentionally avoids interpreting
+arbitrary Java factories.
+
+Only event timestamps and server task IDs are normalized. IDs/relationships,
+identities, payloads, command durations, failures, SDK flags, marker control data
+and unknown JSON attributes remain significant. Protobuf unknown fields or missing
+source commits make comparisons unresolved. Unproved comparisons are retained
+and reported with reasons. These rules deliberately miss duplicates rather than
+discard uncertain coverage.
+
+The parent corpus workflow owns central imports. Fresh cases, reports, toolchains
+and experiment artifacts belong under the SDK's ignored `build/history-corpus`.
+
+### Historical source archives
+
+When running a capture-only backport from a plain source archive inside the
+workspace, set `TEMPORAL_TEST_HISTORY_SOURCE_REVISION` to its full local committed
+backport SHA and `TEMPORAL_TEST_HISTORY_SOURCE_ROOT` to the extracted archive.
+Every scoped source file is checked against that Git commit, including unexpected
+extra files. The SDK repository's object database must contain the commit.
+`TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION` optionally checks the producing SDK
+loaded by the test JVM. Old Java releases use `USE_DOCKER_SERVICE=true` for their
+existing external-server mode; provide that flag as well as the modern
+`USE_EXTERNAL_SERVICE=true`. Both flags are recorded for source reconstruction.

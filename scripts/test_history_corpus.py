@@ -1,0 +1,109 @@
+import argparse
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import tarfile
+import unittest
+from unittest.mock import patch
+
+import history_corpus as corpus
+
+
+class CorpusTest(unittest.TestCase):
+    def test_extract_preserves_committed_replay_configuration(self):
+        archive_bytes = io.BytesIO()
+        with tarfile.open(fileobj=archive_bytes, mode="w") as archive:
+            for name, data in {
+                corpus.SUPPORT + "/history/ReplaySessions.java": b"historical replay configuration",
+                corpus.SUPPORT + "/history/HistoryCollector.java": b"old collection plumbing",
+                corpus.TESTS + "/java/example/Test.java": b"original workflow source",
+            }.items():
+                entry = tarfile.TarInfo(name)
+                entry.size = len(data)
+                archive.addfile(entry, io.BytesIO(data))
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(corpus, "git", return_value=archive_bytes.getvalue()):
+                sourcepath = corpus.extract(root, "a" * 40, root / "extracted")
+            history = sourcepath[1] / "io/temporal/testing/internal/history"
+            self.assertEqual((history / "ReplaySessions.java").read_bytes(),
+                             b"historical replay configuration")
+            self.assertFalse((history / "HistoryCollector.java").exists())
+            self.assertEqual((sourcepath[0] / "example/Test.java").read_bytes(),
+                             b"original workflow source")
+
+    def case(self, directory, version="1.0.0", revision="a" * 40, test="original"):
+        directory.mkdir(parents=True)
+        history = b'{"events":[{"eventTime":"now","taskId":12,"eventId":1}]}'
+        protobuf = b"original protobuf payload bytes"
+        manifest = {
+            "schema_version": 1, "sdk": "java", "sdk_version": version,
+            "source_revision": revision, "replay_factory": "example.Test$Factory",
+            "test_id": test, "workflow_environment": "local",
+            "replay_environment": {"USE_EXTERNAL_SERVICE": "true", "USE_DOCKER_SERVICE": "true",
+                                   "USE_VIRTUAL_THREADS": "false"},
+            "history_sha256": hashlib.sha256(history).hexdigest(),
+            "history_protobuf_sha256": hashlib.sha256(protobuf).hexdigest(),
+            "contains_unknown_fields": False,
+        }
+        (directory / "history.json").write_bytes(history)
+        (directory / "history.pb").write_bytes(protobuf)
+        (directory / "manifest.json").write_text(json.dumps(manifest))
+
+    def test_checksums_and_immutable_revisions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.case(root / "case")
+            self.assertEqual(len(corpus.cases(root)), 1)
+            (root / "case/history.pb").write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "Protobuf history checksum"):
+                corpus.cases(root)
+
+    def test_publication_ignores_release_revision_and_test_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.case(root / "baseline/one")
+            self.case(root / "fresh/two", version="2.0.0", revision="b" * 40, test="renamed")
+            args = argparse.Namespace(
+                directory=root / "fresh", against=root / "baseline", repository=root,
+                output=root / "plan.json")
+            with patch.object(corpus, "source_fingerprint", return_value="same-source-dependencies"):
+                corpus.dedup(args)
+            plan = json.loads(args.output.read_text())
+            self.assertEqual(plan["decisions"][0]["decision"], "duplicate")
+            self.assertTrue((root / "fresh/two/history.json").is_file())
+
+    def test_uncertain_comparisons_retain_and_report(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.case(root / "fresh/one")
+            args = argparse.Namespace(
+                directory=root / "fresh", against=None, repository=root, output=root / "plan.json")
+            with patch.object(corpus, "source_fingerprint", side_effect=ValueError("missing source")):
+                corpus.dedup(args)
+            decision = json.loads(args.output.read_text())["decisions"][0]
+            self.assertEqual(decision["decision"], "keep")
+            self.assertEqual(decision["unresolved"], "missing source")
+
+    def test_history_normalization_preserves_application_and_control_data(self):
+        history = {"events": [{
+            "eventTime": "time", "taskId": 42, "eventId": 1, "identity": "worker",
+            "payloads": [{"identity": "application", "eventTime": "application"}],
+            "unknown": {"events": [{"eventTime": "application", "taskId": "application"}]},
+            "markerRecordedEventAttributes": {"details": {"patch": {"data": "a"}}},
+            "workflowTaskCompletedEventAttributes": {"sdkMetadata": {"langUsedFlags": [3, 2]}},
+        }]}
+        normalized = corpus.structure(history)["events"][0]
+        self.assertNotIn("eventTime", normalized)
+        self.assertNotIn("taskId", normalized)
+        self.assertEqual(normalized["payloads"], history["events"][0]["payloads"])
+        self.assertEqual(normalized["markerRecordedEventAttributes"],
+                         history["events"][0]["markerRecordedEventAttributes"])
+        self.assertEqual(normalized["identity"], "worker")
+        self.assertEqual(normalized["unknown"], history["events"][0]["unknown"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,14 @@
 description = '''Temporal Workflow Java SDK'''
 
+tasks.register('historyReplayClasspath') {
+    dependsOn configurations.testRuntimeClasspath
+    doLast {
+        def output = rootProject.file('build/history-corpus/replay-classpath.txt')
+        output.parentFile.mkdirs()
+        output.text = (sourceSets.test.runtimeClasspath - sourceSets.test.output).asPath
+    }
+}
+
 dependencies {
     api(platform("io.grpc:grpc-bom:$grpcVersion"))
     api(platform("com.fasterxml.jackson:jackson-bom:$jacksonVersion"))
