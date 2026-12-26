@@ -6,6 +6,15 @@ import io.temporal.common.WorkflowExecutionHistory;
 public interface ReplayFactory {
   Session create() throws Exception;
 
+  interface WithNexusEndpoint extends ReplayFactory {
+    Session create(String endpoint) throws Exception;
+
+    @Override
+    default Session create() {
+      throw new IllegalArgumentException("Nexus replay requires an explicit recorded endpoint.");
+    }
+  }
+
   interface Session extends AutoCloseable {
     default String namespace() {
       throw new UnsupportedOperationException(

@@ -8,6 +8,8 @@ import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.worker.Worker;
 import io.temporal.worker.WorkerFactory;
+import io.temporal.worker.WorkerFactoryOptions;
+import io.temporal.worker.WorkflowImplementationOptions;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -19,12 +21,25 @@ public final class ReplaySessions {
   private ReplaySessions() {}
 
   public static ReplayFactory.Session defaults(Class<?>... implementations) {
+    return withFactoryOptions(WorkerFactoryOptions.getDefaultInstance(), implementations);
+  }
+
+  public static ReplayFactory.Session withFactoryOptions(
+      WorkerFactoryOptions factoryOptions, Class<?>... implementations) {
+    return withOptions(
+        factoryOptions, WorkflowImplementationOptions.getDefaultInstance(), implementations);
+  }
+
+  public static ReplayFactory.Session withOptions(
+      WorkerFactoryOptions factoryOptions,
+      WorkflowImplementationOptions implementationOptions,
+      Class<?>... implementations) {
     WorkflowServiceStubs service =
         WorkflowServiceStubs.newServiceStubs(options(System.getenv("TEMPORAL_SERVICE_ADDRESS")));
     WorkflowClient client = WorkflowClient.newInstance(service, clientOptions());
-    WorkerFactory factory = WorkerFactory.newInstance(client);
+    WorkerFactory factory = WorkerFactory.newInstance(client, factoryOptions);
     Worker worker = factory.newWorker("history-corpus-replay");
-    worker.registerWorkflowImplementationTypes(implementations);
+    worker.registerWorkflowImplementationTypes(implementationOptions, implementations);
     return new ReplayFactory.Session() {
       @Override
       public String namespace() {

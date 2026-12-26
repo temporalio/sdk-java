@@ -49,6 +49,7 @@ public final class HistoryCollector implements ClientInterceptor {
   private String revision;
   private String factory;
   private String test;
+  private boolean requiresNexusEndpoint;
   private int observedExecutions;
   private int omittedWithoutCompletedTask;
 
@@ -114,6 +115,8 @@ public final class HistoryCollector implements ClientInterceptor {
           "Expected producing SDK " + expectedVersion + ", loaded " + Version.LIBRARY_VERSION);
     }
     factory = annotation.value().getConstructor().getDeclaringClass().getName();
+    requiresNexusEndpoint =
+        ReplayFactory.WithNexusEndpoint.class.isAssignableFrom(annotation.value());
     test = description.getClassName() + "#" + description.getMethodName();
     repository = Paths.get(git(Paths.get("."), "rev-parse", "--show-toplevel").trim());
     String archivedRevision = System.getenv("TEMPORAL_TEST_HISTORY_SOURCE_REVISION");
@@ -301,8 +304,20 @@ public final class HistoryCollector implements ClientInterceptor {
    * Snapshot before the rule shuts down its service stubs, but publish only after teardown passes.
    */
   public void stage(WorkflowClient client) throws Exception {
+    stage(client, null);
+  }
+
+  public void stage(WorkflowClient client, String nexusEndpoint) throws Exception {
     if (!active) {
       return;
+    }
+    if (requiresNexusEndpoint && (nexusEndpoint == null || nexusEndpoint.isEmpty())) {
+      throw new IllegalArgumentException(
+          "Nexus history export requires the effective endpoint from SDKTestWorkflowRule.");
+    }
+    if (!requiresNexusEndpoint && nexusEndpoint != null) {
+      throw new IllegalArgumentException(
+          "A configured Nexus endpoint requires an endpoint-aware replay factory.");
     }
     LinkedHashSet<Execution> pending;
     synchronized (roots) {
@@ -354,6 +369,9 @@ public final class HistoryCollector implements ClientInterceptor {
       manifest.put("source_revision", revision);
       manifest.put("test_id", test);
       manifest.put("replay_factory", factory);
+      if (nexusEndpoint != null) {
+        manifest.put("nexus_endpoint", nexusEndpoint);
+      }
       Map<String, String> environment = new LinkedHashMap<>();
       for (String name :
           Arrays.asList("USE_EXTERNAL_SERVICE", "USE_DOCKER_SERVICE", "USE_VIRTUAL_THREADS")) {

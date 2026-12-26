@@ -6,6 +6,9 @@ import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.client.*;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.worker.WorkerOptions;
 import io.temporal.workflow.shared.TestMultiArgWorkflowUpdateFunctions;
 import java.util.*;
@@ -15,6 +18,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class TypedUpdateTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestMultiArgWorkflowUpdateFunctions.TestMultiArgUpdateWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -25,6 +35,7 @@ public class TypedUpdateTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testTypedStubSync() {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -58,6 +69,7 @@ public class TypedUpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testTypedAsync() throws ExecutionException, InterruptedException {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();

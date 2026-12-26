@@ -258,7 +258,9 @@ public class SDKTestWorkflowRule implements TestRule {
           public void evaluate() throws Throwable {
             base.evaluate();
             if (historyCollector != null) {
-              historyCollector.stage(getWorkflowClient());
+              Endpoint endpoint = getNexusEndpoint();
+              historyCollector.stage(
+                  getWorkflowClient(), endpoint == null ? null : endpoint.getSpec().getName());
             }
             shutdown();
           }

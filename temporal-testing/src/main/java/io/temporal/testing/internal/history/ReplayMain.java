@@ -8,6 +8,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Map;
+import java.util.Objects;
 
 /** Runs one historical committed factory per JVM, using the SDK on the supplied classpath. */
 public final class ReplayMain {
@@ -41,40 +42,43 @@ public final class ReplayMain {
         "temporal.history.expectedServiceCodeSource");
     printIdentity();
     int failures = 0;
-    try (ReplayFactory.Session session =
-        ((ReplayFactory) Class.forName(arguments[0]).getConstructor().newInstance()).create()) {
-      for (int i = 1; i < arguments.length; i++) {
-        Path directory = Paths.get(arguments[i]);
-        try {
-          Map<?, ?> manifest =
-              new Gson()
-                  .fromJson(
-                      new String(
-                          Files.readAllBytes(directory.resolve("manifest.json")),
-                          StandardCharsets.UTF_8),
-                      Map.class);
-          checkNamespace(session, (String) manifest.get("namespace"));
-          byte[] bytes = Files.readAllBytes(directory.resolve("history.json"));
-          if (!HistoryCollector.digest(bytes).equals(manifest.get("history_sha256"))) {
-            throw new IllegalArgumentException("History checksum mismatch");
+    try {
+      ReplayFactory factory =
+          (ReplayFactory) Class.forName(arguments[0]).getConstructor().newInstance();
+      String endpoint = nexusEndpoint(factory, readManifest(Paths.get(arguments[1])));
+      try (ReplayFactory.Session session = createSession(factory, endpoint)) {
+        for (int i = 1; i < arguments.length; i++) {
+          Path directory = Paths.get(arguments[i]);
+          try {
+            Map<?, ?> manifest = readManifest(directory);
+            if (!Objects.equals(endpoint, nexusEndpoint(factory, manifest))) {
+              throw new IllegalArgumentException(
+                  "Nexus cases with different endpoints require separate sessions.");
+            }
+            checkNamespace(session, (String) manifest.get("namespace"));
+            byte[] bytes = Files.readAllBytes(directory.resolve("history.json"));
+            if (!HistoryCollector.digest(bytes).equals(manifest.get("history_sha256"))) {
+              throw new IllegalArgumentException("History checksum mismatch");
+            }
+            byte[] protobuf = Files.readAllBytes(directory.resolve("history.pb"));
+            if (!HistoryCollector.digest(protobuf)
+                .equals(manifest.get("history_protobuf_sha256"))) {
+              throw new IllegalArgumentException("Protobuf history checksum mismatch");
+            }
+            WorkflowExecutionHistory history =
+                new WorkflowExecutionHistory(
+                    History.parseFrom(protobuf), (String) manifest.get("workflow_id"));
+            if (!HistoryCollector.hasCompletedTask(history)) {
+              System.out.println("SKIP no completed workflow task: " + directory);
+              continue;
+            }
+            session.replay(history);
+            System.out.println("PASS " + directory);
+          } catch (Throwable error) {
+            failures++;
+            System.err.println("FAIL replay " + directory + ": " + error);
+            error.printStackTrace();
           }
-          byte[] protobuf = Files.readAllBytes(directory.resolve("history.pb"));
-          if (!HistoryCollector.digest(protobuf).equals(manifest.get("history_protobuf_sha256"))) {
-            throw new IllegalArgumentException("Protobuf history checksum mismatch");
-          }
-          WorkflowExecutionHistory history =
-              new WorkflowExecutionHistory(
-                  History.parseFrom(protobuf), (String) manifest.get("workflow_id"));
-          if (!HistoryCollector.hasCompletedTask(history)) {
-            System.out.println("SKIP no completed workflow task: " + directory);
-            continue;
-          }
-          session.replay(history);
-          System.out.println("PASS " + directory);
-        } catch (Throwable error) {
-          failures++;
-          System.err.println("FAIL replay " + directory + ": " + error);
-          error.printStackTrace();
         }
       }
     } catch (Throwable error) {
@@ -105,6 +109,45 @@ public final class ReplayMain {
       throw new IllegalArgumentException(
           "Replay client namespace " + actual + " does not match recorded namespace " + expected);
     }
+  }
+
+  static String nexusEndpoint(ReplayFactory factory, Map<?, ?> manifest) {
+    Object value = manifest.get("nexus_endpoint");
+    if (factory instanceof ReplayFactory.WithNexusEndpoint) {
+      if (!(value instanceof String) || ((String) value).trim().isEmpty()) {
+        throw new IllegalArgumentException(
+            "Nexus case is missing its required recorded nexus_endpoint.");
+      }
+      return (String) value;
+    }
+    if (value != null) {
+      throw new IllegalArgumentException(
+          "Recorded Nexus configuration requires an endpoint-aware factory.");
+    }
+    return null;
+  }
+
+  static ReplayFactory.Session createSession(ReplayFactory factory, String endpoint)
+      throws Exception {
+    if (factory instanceof ReplayFactory.WithNexusEndpoint) {
+      if (endpoint == null || endpoint.trim().isEmpty()) {
+        throw new IllegalArgumentException("Nexus replay requires an explicit recorded endpoint.");
+      }
+      return ((ReplayFactory.WithNexusEndpoint) factory).create(endpoint);
+    }
+    if (endpoint != null) {
+      throw new IllegalArgumentException(
+          "Recorded Nexus configuration requires an endpoint-aware factory.");
+    }
+    return factory.create();
+  }
+
+  private static Map<?, ?> readManifest(Path directory) throws Exception {
+    return new Gson()
+        .fromJson(
+            new String(
+                Files.readAllBytes(directory.resolve("manifest.json")), StandardCharsets.UTF_8),
+            Map.class);
   }
 
   private static void printIdentity() {

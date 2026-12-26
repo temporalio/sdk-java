@@ -6,6 +6,9 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -15,6 +18,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class GenericParametersWorkflowTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          GenericParametersWorkflowImpl.class, MissingGenericParametersWorkflowImpl.class);
+    }
+  }
 
   private final GenericParametersActivityImpl activitiesImpl = new GenericParametersActivityImpl();
 
@@ -27,6 +37,7 @@ public class GenericParametersWorkflowTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGenericParametersWorkflow() throws ExecutionException, InterruptedException {
     GenericParametersWorkflow workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(GenericParametersWorkflow.class);
@@ -124,6 +135,7 @@ public class GenericParametersWorkflowTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testMissingGenericParameter() {
     WorkflowStub untypedStub =
         testWorkflowRule.newUntypedWorkflowStub("MissingGenericParametersWorkflow");

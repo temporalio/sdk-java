@@ -94,6 +94,9 @@ def cases(directory):
             raise ValueError("Protobuf history checksum mismatch: " + str(path))
         if manifest["workflow_environment"] != "local":
             raise ValueError("Only local-server cases are supported: " + str(path))
+        if "nexus_endpoint" in manifest and (
+                not isinstance(manifest["nexus_endpoint"], str) or not manifest["nexus_endpoint"].strip()):
+            raise ValueError("Invalid recorded Nexus endpoint: " + str(path))
         found.append((path.parent.resolve(), manifest))
     if not found:
         raise ValueError("No cases in " + str(directory))
@@ -143,11 +146,11 @@ def replay(args):
         if any(value not in {"true", "false"} for value in environment.values()):
             raise ValueError("Invalid recorded replay environment: " + str(path))
         groups[(manifest["source_revision"], manifest["replay_factory"],
-                tuple(sorted(environment.items())))].append(path)
+                tuple(sorted(environment.items())), manifest.get("nexus_endpoint"))].append(path)
     failures = []
     validated = []
     # Distinct factory groups never share class loaders or mutable workflow statics.
-    for index, ((revision, factory, environment), paths) in enumerate(groups.items()):
+    for index, ((revision, factory, environment, nexus_endpoint), paths) in enumerate(groups.items()):
         work = args.work / f"{index:04d}-{revision}"
         phase = "source"
         try:
@@ -202,6 +205,7 @@ def replay(args):
             validated.append({
                 "source_revision": revision, "factory": factory, "cases": list(map(str, paths)),
                 "compile_sdk_version": compile_version,
+                "nexus_endpoint": nexus_endpoint,
                 "namespaces": sorted({manifests[path]["namespace"] for path in paths}),
                 "namespace_check": "Session client namespace checked against every manifest",
                 "application_bytecode": directory_digest(classes),
@@ -278,6 +282,7 @@ def dedup(args):
                 "factory": manifest["replay_factory"],
                 "environment": manifest["workflow_environment"],
                 "namespace": manifest["namespace"],
+                "nexus_endpoint": manifest.get("nexus_endpoint"),
                 "replay_environment": manifest["replay_environment"],
                 "history": history,
             }, sort_keys=True).encode()).hexdigest()

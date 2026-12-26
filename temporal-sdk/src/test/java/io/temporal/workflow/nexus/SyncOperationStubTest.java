@@ -4,6 +4,9 @@ import io.nexusrpc.handler.OperationHandler;
 import io.nexusrpc.handler.OperationImpl;
 import io.nexusrpc.handler.ServiceImpl;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.NexusReplaySessions;
+import io.temporal.testing.internal.history.ReplayFactory;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestNexusServices;
 import io.temporal.workflow.shared.TestWorkflows;
@@ -13,6 +16,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SyncOperationStubTest {
+  public static class HistoryReplayFactory implements ReplayFactory.WithNexusEndpoint {
+    @Override
+    public Session create(String endpoint) {
+      return NexusReplaySessions.create(endpoint, "TestNexusService1", TestNexus.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -21,6 +31,7 @@ public class SyncOperationStubTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void typedNexusServiceStub() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);

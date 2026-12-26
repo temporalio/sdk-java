@@ -23,6 +23,9 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.worker.WorkerOptions;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestWorkflows;
@@ -38,6 +41,15 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class UpdateWithStartTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          WorkflowWithUpdateImpl.class,
+          TestUpdatedWorkflowImpl.class,
+          TestMultiArgWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -318,6 +330,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void nullUpdateResult() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -340,6 +353,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void onlySendUpdateWhenWorkflowIsAlreadyRunning()
       throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();

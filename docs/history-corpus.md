@@ -62,7 +62,61 @@ implementations/configurations for the same workflow type must not opt in.
 Deliberately nondeterministic/deadlocking workflows and tests that delete their
 executions before collection are excluded.
 
+### Nexus endpoint input
+
+Nexus factories must explicitly accept the effective endpoint captured from the
+test rule:
+
+```java
+public static class HistoryReplayFactory implements ReplayFactory.WithNexusEndpoint {
+  @Override
+  public Session create(String endpoint) {
+    return NexusReplaySessions.create(endpoint, "TestNexusService1", TestNexus.class);
+  }
+}
+```
+
+Capture persists `nexus_endpoint` from `SDKTestWorkflowRule.getNexusEndpoint()`,
+not from workflow history. The runner passes this recorded value directly to
+the factory and isolates histories with different endpoint configurations.
+`NexusReplaySessions` configures the normal workflow implementation's default
+and per-service `NexusServiceOptions`, matching the test rule's registration.
+It neither creates a live endpoint/service nor infers configuration from events.
+Missing endpoint input, an endpoint passed to a non-Nexus factory, or mixed
+endpoint configurations fail clearly. Non-Nexus factories require no endpoint.
+
 ## Collect
+
+### Coverage accounting
+
+Opt-ins cover the seed activity/timer/child/signal cases plus update validation,
+update failures, asynchronous and typed/untyped updates, reset, update-with-start,
+activity retry/failure, cancellation, query/local-activity interactions, generic
+and Optional payloads, polymorphic dispatch, workflow initialization, memo upsert,
+client conflict policies, and focused synchronous Nexus operations.
+
+Count these separately:
+
+- **Opted-in definitions:** methods carrying the annotation; this alone is not
+  replay validation.
+- **Current validated:** the original test passes on the configured real server,
+  contributes a history with a completed workflow task, and all retained histories
+  pass the requested runtime targets.
+- **Release validated:** the original method/workflow exists at that release,
+  passes using its actual release SDK, and its histories pass producing/candidate
+  replay. A current opt-in never implies released coverage.
+
+Parameterized instances and concrete histories are separate counts. One method
+can create several runs; some runs may be omitted because no workflow task
+completed. Histories capture durable workflow behavior, not re-execution of
+client assertions, queries, activities, or Nexus handlers during replay.
+
+Do not opt in fixtures whose workflow decisions depend on mutable process-global
+state, tests that deliberately swap implementations or cause nondeterminism,
+embedded-only tests, server-side schedule starts outside the observer scope,
+or extra-rule/`@ClassRule` fixtures. Parameterized versioning flags, custom
+converters/codecs and semantic interceptors need factories reproducing their
+actual configuration. External payload stores remain unsupported.
 
 Supply an existing dev-server endpoint. The collector does not download or start
 a server and does not require a particular dev-server implementation. For example,
@@ -124,6 +178,7 @@ task contribute no replay case.
 The manifest records the producing SDK version, immutable test-source commit,
 test method identity, factory class, replay environment, namespace, workflow type,
 workflow ID, concrete run ID, closed status and both history checksums.
+Endpoint-aware factories additionally record the effective `nexus_endpoint`.
 `history.json` is the SDK's original full history JSON serialization.
 `history.pb` preserves the original fetched protobuf messages, including payload
 bytes and unknown fields; replay uses this lossless representation.
@@ -233,7 +288,8 @@ python3 scripts/history_corpus.py dedup build/history-corpus/fresh \
 This does not publish, delete, rewrite or import any case. SDK version, source
 commit and test identity do not themselves distinguish equivalent cases.
 Equivalence requires matching the committed non-engine source dependency
-superset, factory, namespace, replay environment and conservative history structure.
+superset, factory, namespace, recorded Nexus endpoint, replay environment and
+conservative history structure.
 The superset includes tests, support code, dependency/build configuration and
 other repository files, excluding only the core SDK and service-client
 implementation under test. Unrelated edits can prevent deduplication, but

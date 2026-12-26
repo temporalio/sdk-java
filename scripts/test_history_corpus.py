@@ -35,6 +35,12 @@ class CorpusTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             self.case(root / "cases/one")
+            self.case(root / "cases/two")
+            for name, endpoint in [("one", "endpoint-one"), ("two", "endpoint-two")]:
+                path = root / "cases" / name / "manifest.json"
+                manifest = json.loads(path.read_text())
+                manifest["nexus_endpoint"] = endpoint
+                path.write_text(json.dumps(manifest))
             runtime = root / "runtime.txt"
             compiler = root / "compiler.txt"
             runtime.write_text("candidate.jar")
@@ -68,6 +74,7 @@ class CorpusTest(unittest.TestCase):
             self.assertTrue(replay_command[replay_command.index("-cp") + 1].endswith("candidate.jar"))
             self.assertNotIn("producing.jar", replay_command[replay_command.index("-cp") + 1])
             report = json.loads((args.work / "report.json").read_text())
+            self.assertEqual(report["groups"], 2)
             self.assertEqual(report["validated_groups"][0]["compile_sdk_version"], "1.0.0")
             self.assertEqual(report["runtime_sdk_version_required"], "9.9.0")
 
@@ -155,6 +162,26 @@ class CorpusTest(unittest.TestCase):
             path = root / "fresh/two/manifest.json"
             manifest = json.loads(path.read_text())
             manifest["namespace"] = "different"
+            path.write_text(json.dumps(manifest))
+            args = argparse.Namespace(
+                directory=root / "fresh", against=root / "baseline", repository=root,
+                output=root / "plan.json")
+            with patch.object(corpus, "source_fingerprint", return_value="same-dependencies"):
+                corpus.dedup(args)
+            self.assertEqual(json.loads(args.output.read_text())["decisions"][0]["decision"], "keep")
+
+    def test_nexus_endpoint_is_validated_and_not_deduplicated_away(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.case(root / "baseline/one")
+            self.case(root / "fresh/two")
+            path = root / "fresh/two/manifest.json"
+            manifest = json.loads(path.read_text())
+            manifest["nexus_endpoint"] = ""
+            path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "Invalid recorded Nexus endpoint"):
+                corpus.cases(root / "fresh")
+            manifest["nexus_endpoint"] = "recorded-endpoint"
             path.write_text(json.dumps(manifest))
             args = argparse.Namespace(
                 directory=root / "fresh", against=root / "baseline", repository=root,

@@ -7,6 +7,9 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.common.interceptors.*;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.worker.WorkerFactoryOptions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
@@ -18,6 +21,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class UpsertMemoTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.withFactoryOptions(
+          WorkerFactoryOptions.newBuilder().setWorkerInterceptors(new WorkerInterceptor()).build(),
+          TestWorkflow1Impl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -30,6 +41,7 @@ public class UpsertMemoTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void upsertMemo() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);

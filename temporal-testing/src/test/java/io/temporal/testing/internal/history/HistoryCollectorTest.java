@@ -10,12 +10,57 @@ import io.temporal.api.history.v1.WorkflowExecutionStartedEventAttributes;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Rule;
 import org.junit.jupiter.api.Test;
 import org.junit.rules.RuleChain;
 import org.junit.rules.TestRule;
 
 class HistoryCollectorTest {
+  @Test
+  void nexusEndpointIsAnExplicitRequiredInput() throws Exception {
+    AtomicReference<String> received = new AtomicReference<>();
+    ReplayFactory.WithNexusEndpoint nexusFactory =
+        endpoint -> {
+          received.set(endpoint);
+          return null;
+        };
+    ReplayFactory plainFactory = () -> null;
+    assertNull(ReplayMain.nexusEndpoint(plainFactory, Collections.emptyMap()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> ReplayMain.nexusEndpoint(nexusFactory, Collections.emptyMap()));
+    assertThrows(IllegalArgumentException.class, nexusFactory::create);
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            ReplayMain.nexusEndpoint(
+                plainFactory, Collections.singletonMap("nexus_endpoint", "captured-endpoint")));
+    String endpoint =
+        ReplayMain.nexusEndpoint(
+            nexusFactory, Collections.singletonMap("nexus_endpoint", "captured-endpoint"));
+    assertNull(ReplayMain.createSession(nexusFactory, endpoint));
+    assertEquals("captured-endpoint", received.get());
+  }
+
+  @Test
+  void nexusOptionsMatchTheRuleEndpointConfiguration() {
+    assertThrows(
+        IllegalArgumentException.class, () -> NexusReplaySessions.options(null, "Service"));
+    assertEquals(
+        "captured-endpoint",
+        NexusReplaySessions.options("captured-endpoint", "Service")
+            .getDefaultNexusServiceOptions()
+            .getEndpoint());
+    assertEquals(
+        "captured-endpoint",
+        NexusReplaySessions.options("captured-endpoint", "Service")
+            .getNexusServiceOptions()
+            .get("Service")
+            .getEndpoint());
+  }
+
   @Test
   void replayNamespaceMustMatchManifest() {
     ReplayFactory.Session session =
