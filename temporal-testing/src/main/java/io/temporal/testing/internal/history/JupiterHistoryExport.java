@@ -89,8 +89,11 @@ public final class JupiterHistoryExport implements TestWatcher, AfterAllCallback
       throw new IllegalArgumentException(
           "Automatic JUnit5 extensions are unsupported during export");
     }
+    WorkflowServiceStubsOptions base = original.getWorkflowServiceStubsOptions();
     WorkflowServiceStubsOptions service =
-        WorkflowServiceStubsOptions.newBuilder(original.getWorkflowServiceStubsOptions())
+        (base == null
+                ? WorkflowServiceStubsOptions.newBuilder()
+                : WorkflowServiceStubsOptions.newBuilder(base))
             .setTarget(original.getTarget())
             .build();
     HistoryCollector collector = new HistoryCollector();

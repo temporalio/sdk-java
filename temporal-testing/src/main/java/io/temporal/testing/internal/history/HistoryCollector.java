@@ -90,7 +90,10 @@ public final class HistoryCollector implements ClientInterceptor {
   }
 
   public WorkflowServiceStubsOptions install(WorkflowServiceStubsOptions options) {
-    WorkflowServiceStubsOptions.Builder builder = WorkflowServiceStubsOptions.newBuilder(options);
+    WorkflowServiceStubsOptions.Builder builder =
+        options == null
+            ? WorkflowServiceStubsOptions.newBuilder()
+            : WorkflowServiceStubsOptions.newBuilder(options);
     List<ClientInterceptor> interceptors = new ArrayList<>();
     if (options != null && options.getGrpcClientInterceptors() != null) {
       interceptors.addAll(options.getGrpcClientInterceptors());

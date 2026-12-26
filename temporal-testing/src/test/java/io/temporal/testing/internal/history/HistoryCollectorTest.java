@@ -25,6 +25,12 @@ import org.junit.runners.model.Statement;
 
 class HistoryCollectorTest {
   @Test
+  void collectorInstallsOnDefaultServiceOptions() {
+    HistoryCollector collector = new HistoryCollector();
+    assertTrue(collector.install(null).getGrpcClientInterceptors().contains(collector));
+  }
+
+  @Test
   void nexusEndpointIsAnExplicitRequiredInput() throws Exception {
     AtomicReference<String> received = new AtomicReference<>();
     ReplayFactory.WithNexusEndpoint nexusFactory =

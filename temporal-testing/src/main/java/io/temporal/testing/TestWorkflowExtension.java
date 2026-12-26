@@ -256,6 +256,9 @@ public class TestWorkflowExtension
   public void afterEach(ExtensionContext context) {
     Endpoint endpoint = getNexusEndpoint(context);
     TestWorkflowEnvironment testEnvironment = getTestEnvironment(context);
+    if (testEnvironment == null && HistoryCaptureOptions.enabled()) {
+      return;
+    }
     if (HistoryCaptureOptions.enabled()) {
       try {
         JupiterHistoryExport.stage(
@@ -279,6 +282,9 @@ public class TestWorkflowExtension
   @Override
   public void testFailed(ExtensionContext context, Throwable cause) {
     TestWorkflowEnvironment testEnvironment = getTestEnvironment(context);
+    if (testEnvironment == null && HistoryCaptureOptions.enabled()) {
+      return;
+    }
     System.err.println("Workflow execution histories:\n" + testEnvironment.getDiagnostics());
   }
 
