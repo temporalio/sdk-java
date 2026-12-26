@@ -1,4 +1,11 @@
 {
+  "__approved_scope_exceptions__": [
+    {
+      "modules": ["temporal-spring-boot-autoconfigure", "contrib/temporal-spring-ai"],
+      "status": "exempt_user_approved_java_spring_integration",
+      "reason": "User explicitly exempted Java Spring integration tests from history export. Discovery and producer evidence remain; this is a scope decision, not an embedded-only or replay-ineligibility claim."
+    }
+  ],
   "io.temporal.workflow.updateTest.UpdateTest#testUpdateResets": {
     "status": "approved_diagnostic_exclusion",
     "reason": "Stock replayer rejects the original terminated run at event16; passing successor and failed original remain diagnostic artifacts with exact per-case results.",

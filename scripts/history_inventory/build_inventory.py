@@ -206,6 +206,13 @@ for row in rows:
         row["status"] = decision["status"]
         row["reasons"] = [decision["reason"]]
         row["reviewed_evidence"] = decision["evidence"]
+    for exception in decisions.get("__approved_scope_exceptions__", []):
+        if row["module"] in exception["modules"]:
+            row["producer_assessment_before_scope_exception"] = row["status"]
+            row["approved_scope_exception"] = exception["reason"]
+            if row["status"] != "not_a_workflow_history_producer":
+                row["status"] = exception["status"]
+            row["reasons"].append(exception["reason"])
 
 summary = {
     "source_revision": REVISION,

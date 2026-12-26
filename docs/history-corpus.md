@@ -134,6 +134,14 @@ For independent all-module source discovery, see
 [`scripts/history_inventory/README.md`](../scripts/history_inventory/README.md).
 Its pending-review rows are not exclusions or claims of maximal validated coverage.
 
+Java Spring integration tests in `temporal-spring-boot-autoconfigure` and
+`contrib/temporal-spring-ai` are explicitly exempt from history export by scope
+decision. Their test IDs and source/producer
+evidence remain in discovery with an approved scope-exception label; do not treat
+that label as evidence of embedded-only behavior or replay incompatibility.
+Original Spring tests and backend defaults are unchanged. No Spring capture
+adapter or substitute replay context is part of this approach.
+
 Count these separately:
 
 - **Opted-in definitions:** methods carrying the annotation; this alone is not

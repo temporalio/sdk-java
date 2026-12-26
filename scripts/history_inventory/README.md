@@ -38,3 +38,8 @@ In particular, no fixture/start proof in the local syntactic call graph does not
 rule out unresolved cross-class drivers. Review those rows before claiming
 complete producer accounting. The structural candidate scan does not replace
 source/configuration review or actual capture and producing/candidate replay.
+
+`decisions.json` keeps explicit test-level findings and approved scope exceptions
+separate from syntactic candidates. Spring integration scope exceptions retain
+the original producer assessment and evidence rather than calling every exempt
+test a history producer or a non-producer.
