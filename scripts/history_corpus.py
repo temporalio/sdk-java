@@ -13,11 +13,23 @@ import re
 import shutil
 import subprocess
 import tarfile
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = "temporal-sdk/src/test"
 SUPPORT = "temporal-testing/src/main/java/io/temporal/testing/internal"
+LAUNCHER = ROOT / SUPPORT / "history/ReplayMain.java"
+SESSION_ABI = ROOT / SUPPORT / "history/ReplayFactory.java"
+MAIN_CLASS = "io.temporal.testing.internal.history.ReplayMain"
+SDK_CLASSES = (
+    "io/temporal/client/WorkflowClient.class",
+    "io/temporal/worker/Worker.class",
+    "io/temporal/worker/WorkerFactory.class",
+    "io/temporal/workflow/Workflow.class",
+    "io/temporal/serviceclient/Version.class",
+    "io/temporal/serviceclient/WorkflowServiceStubs.class",
+)
 
 
 def run(*args, **kwargs):
@@ -26,6 +38,39 @@ def run(*args, **kwargs):
 
 def git(repository, *args):
     return subprocess.check_output(["git", "-C", str(repository), *args])
+
+def directory_digest(directory):
+    digest = hashlib.sha256()
+    files = sorted(path for path in directory.rglob("*") if path.is_file())
+    for path in files:
+        digest.update(str(path.relative_to(directory)).encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return {"files": len(files), "sha256": digest.hexdigest()}
+
+
+@lru_cache(maxsize=None)
+def classpath_manifest(classpath):
+    entries = []
+    origins = {}
+    for entry in classpath.split(os.pathsep):
+        path = Path(entry).resolve()
+        if path.is_dir():
+            entry_digest = directory_digest(path)
+            contains = [name for name in SDK_CLASSES if (path / name).is_file()]
+            uri = path.as_uri() + "/"
+        elif path.is_file():
+            entry_digest = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            with zipfile.ZipFile(path) as archive:
+                contains = [name for name in SDK_CLASSES if name in archive.namelist()]
+            uri = path.as_uri()
+        else:
+            raise ValueError("Missing classpath entry: " + str(path))
+        entries.append({"path": str(path), **entry_digest, "sdk_classes": contains})
+        for name in contains:
+            origins.setdefault(name, uri)
+    if set(origins) != set(SDK_CLASSES):
+        raise ValueError("Classpath lacks required SDK implementation classes")
+    return {"entries": entries, "sdk_origins": origins}
 
 
 def cases(directory):
@@ -77,10 +122,19 @@ def extract(repository, revision, destination):
 
 def replay(args):
     classpath = Path(args.classpath).read_text().strip()
+    compile_classpath = (
+        args.compile_classpath.read_text().strip() if args.compile_classpath else classpath)
     if not classpath:
         raise ValueError("Empty candidate SDK classpath")
+    runtime_provenance = classpath_manifest(classpath)
+    compile_provenance = classpath_manifest(compile_classpath)
+    if args.work.exists():
+        raise ValueError("Use a fresh replay work directory: " + str(args.work))
+    args.work.mkdir(parents=True)
+    selected = cases(args.directory)
+    manifests = {path: manifest for path, manifest in selected}
     groups = collections.defaultdict(list)
-    for path, manifest in cases(args.directory):
+    for path, manifest in selected:
         environment = manifest.get("replay_environment", {})
         if set(environment) != {
             "USE_EXTERNAL_SERVICE", "USE_DOCKER_SERVICE", "USE_VIRTUAL_THREADS"
@@ -91,12 +145,12 @@ def replay(args):
         groups[(manifest["source_revision"], manifest["replay_factory"],
                 tuple(sorted(environment.items())))].append(path)
     failures = []
+    validated = []
     # Distinct factory groups never share class loaders or mutable workflow statics.
     for index, ((revision, factory, environment), paths) in enumerate(groups.items()):
         work = args.work / f"{index:04d}-{revision}"
+        phase = "source"
         try:
-            if work.exists():
-                raise ValueError("Use a fresh replay work directory: " + str(work))
             sourcepath = extract(args.repository, revision, work / "sources")
             classes = work / "classes"
             classes.mkdir()
@@ -105,29 +159,72 @@ def replay(args):
             if not source.is_file():
                 raise ValueError("Factory must be committed in SDK test sources: " + str(source))
             command = [args.javac, "--release", "8", "-Xprefer:source",
-                       "-cp", classpath, "-sourcepath", os.pathsep.join(map(str, sourcepath)),
-                       "-d", str(classes), str(source)]
+                       "-cp", compile_classpath,
+                       "-sourcepath", os.pathsep.join(map(str, sourcepath)),
+                       "-d", str(classes), str(source), str(LAUNCHER), str(SESSION_ABI)]
+            phase = "compile"
+            (work / "compile-command.json").write_text(json.dumps(command, indent=2) + "\n")
             with (work / "compile.log").open("w") as log:
                 run(*command, stdout=log, stderr=subprocess.STDOUT)
+            for name in SDK_CLASSES:
+                if (classes / name).exists():
+                    raise ValueError("Historical application classes shadow SDK code: " + name)
+            identity_command = [args.java, "-cp", str(classes) + os.pathsep + compile_classpath,
+                                MAIN_CLASS, "--identity"]
+            identity = subprocess.check_output(
+                identity_command, text=True, stderr=subprocess.STDOUT)
+            (work / "compile-sdk-identity.log").write_text(identity)
+            compile_version = next(
+                line.removeprefix("Replay SDK: ") for line in identity.splitlines()
+                if line.startswith("Replay SDK: "))
+            producing_versions = {manifests[path]["sdk_version"] for path in paths}
+            if args.compile_classpath and producing_versions != {compile_version}:
+                raise ValueError(
+                    f"Expected producing compile SDKs {producing_versions}, loaded {compile_version}")
             environment = dict(environment)
             env = {**os.environ, **environment, "TEMPORAL_SERVICE_ADDRESS": args.target}
-            command = [args.java]
+            origins = runtime_provenance["sdk_origins"]
+            command = [
+                args.java,
+                "-Dtemporal.history.expectedSdkCodeSource="
+                + origins["io/temporal/client/WorkflowClient.class"],
+                "-Dtemporal.history.expectedServiceCodeSource="
+                + origins["io/temporal/serviceclient/Version.class"],
+            ]
             if args.require_sdk_version:
                 command += ["-Dtemporal.history.expectedSdkVersion=" + args.require_sdk_version]
             command += ["-cp", str(classes) + os.pathsep + classpath,
-                        "io.temporal.testing.internal.history.ReplayMain", factory, *map(str, paths)]
+                        MAIN_CLASS, factory, *map(str, paths)]
+            phase = "replay"
+            (work / "replay-command.json").write_text(json.dumps(command, indent=2) + "\n")
             with (work / "replay.log").open("w") as log:
                 run(*command, env=env, stdout=log, stderr=subprocess.STDOUT)
+            validated.append({
+                "source_revision": revision, "factory": factory, "cases": list(map(str, paths)),
+                "compile_sdk_version": compile_version,
+                "namespaces": sorted({manifests[path]["namespace"] for path in paths}),
+                "namespace_check": "Session client namespace checked against every manifest",
+                "application_bytecode": directory_digest(classes),
+                "sdk_shadow_check": "No SDK implementation classes in application output",
+            })
             print(f"PASS {revision} {factory}: {len(paths)} histories")
         except Exception as error:
+            message = (
+                f"{Path(error.cmd[0]).name} exited {error.returncode}"
+                if isinstance(error, subprocess.CalledProcessError) else str(error))
             failures.append({"source_revision": revision, "factory": factory,
-                             "cases": list(map(str, paths)), "error": str(error),
+                             "cases": list(map(str, paths)), "phase": phase, "error": message,
                              "artifacts": str(work)})
-            print(f"FAIL {revision} {factory}: {error}; logs: {work}")
-    args.work.mkdir(parents=True, exist_ok=True)
+            print(f"FAIL {phase} {revision} {factory}: {message}; logs: {work}")
     (args.work / "report.json").write_text(json.dumps({
         "groups": len(groups), "histories": sum(map(len, groups.values())),
-        "failed_groups": failures,
+        "failed_groups": failures, "validated_groups": validated,
+        "compile_classpath": compile_provenance, "runtime_classpath": runtime_provenance,
+        "runtime_sdk_version_required": args.require_sdk_version,
+        "java": subprocess.check_output([args.java, "-version"], stderr=subprocess.STDOUT, text=True),
+        "javac": subprocess.check_output([args.javac, "-version"], stderr=subprocess.STDOUT, text=True),
+        "launcher_sha256": hashlib.sha256(LAUNCHER.read_bytes()).hexdigest(),
+        "session_abi_sha256": hashlib.sha256(SESSION_ABI.read_bytes()).hexdigest(),
     }, indent=2) + "\n")
     return bool(failures)
 
@@ -209,6 +306,8 @@ def main():
     replay_parser.add_argument("--repository", type=Path, default=ROOT)
     replay_parser.add_argument("--classpath", type=Path,
                                default=ROOT / "build/history-corpus/replay-classpath.txt")
+    replay_parser.add_argument("--compile-classpath", type=Path,
+                               help="Producing release classpath file; runtime remains --classpath")
     replay_parser.add_argument("--work", type=Path, required=True)
     replay_parser.add_argument("--java", default="java")
     replay_parser.add_argument("--javac", default="javac")

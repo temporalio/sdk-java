@@ -7,6 +7,11 @@ public interface ReplayFactory {
   Session create() throws Exception;
 
   interface Session extends AutoCloseable {
+    default String namespace() {
+      throw new UnsupportedOperationException(
+          "Replay sessions must expose their configured client namespace.");
+    }
+
     void replay(WorkflowExecutionHistory history) throws Exception;
 
     @Override

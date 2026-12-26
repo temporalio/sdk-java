@@ -2,6 +2,7 @@ package io.temporal.testing.internal.history;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.grpc.Metadata;
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.history.v1.History;
 import io.temporal.api.history.v1.HistoryEvent;
@@ -15,6 +16,26 @@ import org.junit.rules.RuleChain;
 import org.junit.rules.TestRule;
 
 class HistoryCollectorTest {
+  @Test
+  void replayNamespaceMustMatchManifest() {
+    ReplayFactory.Session session =
+        new ReplayFactory.Session() {
+          @Override
+          public String namespace() {
+            return ReplaySessions.clientOptions().getNamespace();
+          }
+
+          @Override
+          public void replay(WorkflowExecutionHistory history) {}
+
+          @Override
+          public void close() {}
+        };
+    assertDoesNotThrow(() -> ReplayMain.checkNamespace(session, "UnitTest"));
+    assertThrows(
+        IllegalArgumentException.class, () -> ReplayMain.checkNamespace(session, "default"));
+  }
+
   public static class SingleRule {
     @Rule public SDKTestWorkflowRule sdk;
   }
@@ -76,6 +97,13 @@ class HistoryCollectorTest {
                     .setTarget("localhost:7333")
                     .setEnableHttps(true)
                     .build()));
+    Metadata headers = new Metadata();
+    headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "test-only");
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            HistoryCollector.checkServer(
+                true, WorkflowServiceStubsOptions.newBuilder(local).setHeaders(headers).build()));
   }
 
   @Test
@@ -105,5 +133,6 @@ class HistoryCollectorTest {
     assertThrows(
         IllegalArgumentException.class, () -> ReplaySessions.options("example.tmprl.cloud:7233"));
     assertEquals("127.0.0.1:7333", ReplaySessions.options("127.0.0.1:7333").getTarget());
+    assertEquals(SDKTestWorkflowRule.NAMESPACE, ReplaySessions.clientOptions().getNamespace());
   }
 }

@@ -1,24 +1,36 @@
 package io.temporal.testing.internal.history;
 
 import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowClientOptions;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
+import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.worker.Worker;
 import io.temporal.worker.WorkerFactory;
 import java.util.concurrent.TimeUnit;
 
-/** Convenience for factories using default converter and worker options. */
+/**
+ * Default converters and worker options in the SDK test namespace. The SDK test tracer is omitted
+ * only because its audited wrapper forwards inputs/results unchanged and filters replay
+ * diagnostics.
+ */
 public final class ReplaySessions {
   private ReplaySessions() {}
 
   public static ReplayFactory.Session defaults(Class<?>... implementations) {
     WorkflowServiceStubs service =
         WorkflowServiceStubs.newServiceStubs(options(System.getenv("TEMPORAL_SERVICE_ADDRESS")));
-    WorkerFactory factory = WorkerFactory.newInstance(WorkflowClient.newInstance(service));
+    WorkflowClient client = WorkflowClient.newInstance(service, clientOptions());
+    WorkerFactory factory = WorkerFactory.newInstance(client);
     Worker worker = factory.newWorker("history-corpus-replay");
     worker.registerWorkflowImplementationTypes(implementations);
     return new ReplayFactory.Session() {
+      @Override
+      public String namespace() {
+        return client.getOptions().getNamespace();
+      }
+
       @Override
       public void replay(WorkflowExecutionHistory history) throws Exception {
         worker.replayWorkflowExecution(history);
@@ -32,6 +44,10 @@ public final class ReplaySessions {
         service.awaitTermination(10, TimeUnit.SECONDS);
       }
     };
+  }
+
+  static WorkflowClientOptions clientOptions() {
+    return WorkflowClientOptions.newBuilder().setNamespace(SDKTestWorkflowRule.NAMESPACE).build();
   }
 
   static WorkflowServiceStubsOptions options(String target) {

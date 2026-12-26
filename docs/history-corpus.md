@@ -3,7 +3,7 @@
 This opt-in SDK test infrastructure captures original histories from passing tests
 against a separately configured, real local Temporal dev server. Normal tests are
 unchanged. The embedded Java test server and time-skipping environments are not
-capture backends. Cloud endpoints, TLS, custom channels and credential providers
+capture backends. Cloud endpoints, TLS, custom channels, custom headers and credential providers
 are rejected.
 
 ## Opt in a test
@@ -38,6 +38,23 @@ and unstarted `Worker`, register the original implementations, and call
 in the session's `close`. Do not start a worker, fetch live histories, execute
 new workflows, or construct `TestWorkflowEnvironment` during replay. The official
 worker cleanup API can contact the configured real dev server.
+
+Expose the actual configured client namespace through `Session.namespace()`.
+The runner checks it against every case's manifest before replay, because
+workflows can observe their namespace. `ReplaySessions.defaults` uses the SDK
+test namespace `UnitTest`, not the client library's generic `default` namespace.
+
+For the selected standard SDK tests, default data converters and workflow/worker
+implementation options are unchanged. The only intentionally omitted worker
+interceptor is the source-audited `TracingWorkerInterceptor`: its diagnostic trace
+is filtered during replay and it forwards workflow command/callback inputs and
+results unchanged. Its original-test teardown assertions still run during
+capture. This is not a general rule to drop interceptors; any semantic converter,
+codec, plugin or interceptor requires an explicit compatible factory.
+Selected tests do not override worker/cache options. Activity implementations,
+live polling settings and JUnit timeouts are not needed because replay polls no
+live workflow or activity tasks. Original workflow start/retry/search
+attribute/memo settings remain in the saved history.
 
 Factories must not depend on live test instances, fixtures, credentials, process
 global workflow state, or capture-time closures. Tests that switch incompatible
@@ -131,6 +148,23 @@ python3 scripts/history_corpus.py replay build/history-corpus/fresh \
   --work build/history-corpus/replay-candidate
 ```
 
+For historical releases, compile the committed original application/test classes
+with the producing release's artifact classpath, then run that unchanged bytecode
+against the candidate:
+
+```sh
+python3 scripts/history_corpus.py replay build/history-corpus/release-cases \
+  --compile-classpath build/history-corpus/producing-release-classpath.txt \
+  --classpath build/history-corpus/replay-classpath.txt \
+  --require-sdk-version 1.38.0 \
+  --target 127.0.0.1:7333 \
+  --work build/history-corpus/replay-historical
+```
+
+Use the candidate's actual version for `--require-sdk-version`, not the newest
+available release tag. The SDK checkout's normal Git-based versioning determines
+its development version.
+
 The orchestration script requires Python 3.12 or later. Use a new `--work`
 directory per invocation. `--repository` selects the local SDK
 Git object database; every recorded source commit must be available there.
@@ -138,13 +172,33 @@ Git object database; every recorded source commit must be available there.
 The candidate checkout currently requires JDK 21 to build its multi-release JAR,
 while the replay source itself is Java 8-compatible.
 
-The runner extracts only committed test/support sources, compiles the recorded
-factory and its referenced historical workflow/helper sources against the
-candidate SDK classpath, then runs each factory group in a separate JVM.
-Current test classes are excluded from that classpath. Recorded helper classes
-take precedence over candidate helper classes. SDK implementation classes always
-come from the candidate. Source incompatibilities fail compilation explicitly;
-the runner never falls back to current workflow code.
+The runner extracts only committed test/support sources and compiles the recorded
+factory and historical workflow/helper sources with Java 8 bytecode compatibility.
+`--compile-classpath` selects the producing SDK artifacts and is checked against
+each group's recorded producing version. Run separately per producing release.
+Omit it to compile against the runtime classpath, for example for current cases
+or a separate source-compatibility diagnostic.
+
+Each factory group runs in a separate JVM using **only** its newly compiled
+application/test classes and the candidate `--classpath`. Compiler-only SDK jars
+are never appended to the runtime. Current test classes are excluded. Committed
+factory configuration helpers take precedence over candidate helpers; only the
+collection/launcher ABI comes from the current infrastructure. SDK implementation
+classes must not appear in the application output, and the loaded SDK and service
+classes' code-source locations are checked against the runtime classpath.
+
+Reports record classpath file hashes, SDK origins, compiler and runtime toolchains,
+the producing compilation SDK version, application bytecode fingerprints and exact
+compiler/runtime commands. Version checks and code-source checks prevent old
+SDK classes from silently shadowing the candidate.
+
+Historical harness helpers may implement older internal interfaces that no longer
+compile against the candidate, even though their unused methods do not affect
+workflow replay. Producing-artifact compilation tests Java binary compatibility;
+success does **not** claim those helpers have current-source compatibility.
+Compilation errors and runtime linkage errors, including `AbstractMethodError`,
+are explicit failures. The runner never rewrites a workflow, inserts an SDK shim,
+falls back to current workflow code, or automatically whitelists a failure.
 
 Replay consumes only saved histories and constructs no Java test server, but it
 is not guaranteed to be fully offline: official `WorkerFactory` cleanup can call

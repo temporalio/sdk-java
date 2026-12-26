@@ -12,6 +12,46 @@ import history_corpus as corpus
 
 
 class CorpusTest(unittest.TestCase):
+    def test_producing_compile_classpath_never_enters_candidate_runtime(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.case(root / "cases/one")
+            runtime = root / "runtime.txt"
+            compiler = root / "compiler.txt"
+            runtime.write_text("candidate.jar")
+            compiler.write_text("producing.jar")
+            args = argparse.Namespace(
+                directory=root / "cases", classpath=runtime, compile_classpath=compiler,
+                work=root / "work", repository=root, java="java", javac="javac",
+                target="127.0.0.1:7333", require_sdk_version="9.9.0")
+
+            def extract(repository, revision, destination):
+                tests = destination / "tests"
+                (tests / "example").mkdir(parents=True)
+                (tests / "example/Test.java").write_text("original committed source")
+                return [tests]
+
+            def output(command, **kwargs):
+                return "Replay SDK: 1.0.0\n" if command[-1] == "--identity" else "tool version\n"
+
+            origins = {
+                "io/temporal/client/WorkflowClient.class": "file:/candidate.jar",
+                "io/temporal/serviceclient/Version.class": "file:/service.jar",
+            }
+            with patch.object(corpus, "classpath_manifest", return_value={"sdk_origins": origins}), \
+                    patch.object(corpus, "extract", side_effect=extract), \
+                    patch.object(corpus.subprocess, "check_output", side_effect=output), \
+                    patch.object(corpus, "run") as commands:
+                self.assertFalse(corpus.replay(args))
+            compile_command = commands.call_args_list[0].args
+            replay_command = commands.call_args_list[1].args
+            self.assertEqual(compile_command[compile_command.index("-cp") + 1], "producing.jar")
+            self.assertTrue(replay_command[replay_command.index("-cp") + 1].endswith("candidate.jar"))
+            self.assertNotIn("producing.jar", replay_command[replay_command.index("-cp") + 1])
+            report = json.loads((args.work / "report.json").read_text())
+            self.assertEqual(report["validated_groups"][0]["compile_sdk_version"], "1.0.0")
+            self.assertEqual(report["runtime_sdk_version_required"], "9.9.0")
+
     def test_extract_preserves_committed_replay_configuration(self):
         archive_bytes = io.BytesIO()
         with tarfile.open(fileobj=archive_bytes, mode="w") as archive:
@@ -42,6 +82,7 @@ class CorpusTest(unittest.TestCase):
             "schema_version": 1, "sdk": "java", "sdk_version": version,
             "source_revision": revision, "replay_factory": "example.Test$Factory",
             "test_id": test, "workflow_environment": "local",
+            "namespace": "UnitTest",
             "replay_environment": {"USE_EXTERNAL_SERVICE": "true", "USE_DOCKER_SERVICE": "true",
                                    "USE_VIRTUAL_THREADS": "false"},
             "history_sha256": hashlib.sha256(history).hexdigest(),

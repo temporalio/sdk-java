@@ -216,11 +216,12 @@ public final class HistoryCollector implements ClientInterceptor {
         || options.getChannelInitializer() != null
         || options.getEnableHttps()
         || options.getSslContext() != null
+        || (options.getHeaders() != null && !options.getHeaders().keys().isEmpty())
         || (options.getGrpcMetadataProviders() != null
             && !options.getGrpcMetadataProviders().isEmpty())) {
       throw new IllegalArgumentException(
           "History export requires a real external local Temporal server on a literal loopback "
-              + "target, without TLS, custom channels, channel initializers, or metadata providers.");
+              + "target, without TLS, custom channels, channel initializers, headers, or metadata providers.");
     }
   }
 
