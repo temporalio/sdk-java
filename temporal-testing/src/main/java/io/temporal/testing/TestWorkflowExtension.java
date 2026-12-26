@@ -13,6 +13,8 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.common.metadata.POJOWorkflowImplMetadata;
 import io.temporal.common.metadata.POJOWorkflowInterfaceMetadata;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
+import io.temporal.testing.internal.history.HistoryCaptureOptions;
+import io.temporal.testing.internal.history.JupiterHistoryExport;
 import io.temporal.worker.Worker;
 import io.temporal.worker.WorkerFactoryOptions;
 import io.temporal.worker.WorkerOptions;
@@ -198,8 +200,15 @@ public class TestWorkflowExtension
             .map(annotation -> Instant.parse(annotation.value()).toEpochMilli())
             .orElse(initialTimeMillis);
 
-    TestWorkflowEnvironment testEnvironment =
-        TestWorkflowEnvironment.newInstance(createTestEnvOptions(currentInitialTimeMillis));
+    TestEnvironmentOptions options = createTestEnvOptions(currentInitialTimeMillis);
+    if (HistoryCaptureOptions.enabled()) {
+      try {
+        options = JupiterHistoryExport.prepare(context, options);
+      } catch (Exception error) {
+        throw new IllegalStateException("Cannot initialize opted-in history export", error);
+      }
+    }
+    TestWorkflowEnvironment testEnvironment = TestWorkflowEnvironment.newInstance(options);
 
     String taskQueue =
         String.format("WorkflowTest-%s-%s", context.getDisplayName(), context.getUniqueId());
@@ -247,6 +256,20 @@ public class TestWorkflowExtension
   public void afterEach(ExtensionContext context) {
     Endpoint endpoint = getNexusEndpoint(context);
     TestWorkflowEnvironment testEnvironment = getTestEnvironment(context);
+    if (HistoryCaptureOptions.enabled()) {
+      try {
+        JupiterHistoryExport.stage(
+            context, testEnvironment, endpoint == null ? null : endpoint.getSpec().getName());
+      } catch (Exception error) {
+        throw new IllegalStateException("Cannot stage opted-in history export", error);
+      } finally {
+        if (endpoint != null && !testEnvironment.getOperatorServiceStubs().isShutdown()) {
+          testEnvironment.deleteNexusEndpoint(endpoint);
+        }
+        testEnvironment.close();
+      }
+      return;
+    }
     if (endpoint != null && !testEnvironment.getOperatorServiceStubs().isShutdown()) {
       testEnvironment.deleteNexusEndpoint(endpoint);
     }

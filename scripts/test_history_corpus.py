@@ -99,13 +99,20 @@ class CorpusTest(unittest.TestCase):
                 corpus.SUPPORT + "/history/ReplaySessions.java": b"historical replay configuration",
                 corpus.SUPPORT + "/history/HistoryCollector.java": b"old collection plumbing",
                 corpus.TESTS + "/java/example/Test.java": b"original workflow source",
+                "temporal-kotlin/src/test/kotlin/example/KotlinTest.kt": b"original Kotlin source",
+                "temporal-testing/src/test/java/example/JupiterTest.java": b"original Jupiter source",
             }.items():
                 entry = tarfile.TarInfo(name)
                 entry.size = len(data)
                 archive.addfile(entry, io.BytesIO(data))
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            with patch.object(corpus, "git", return_value=archive_bytes.getvalue()):
+            listing = (
+                corpus.TESTS + "/java/example/Test.java\n"
+                "temporal-kotlin/src/test/kotlin/example/KotlinTest.kt\n"
+                "temporal-testing/src/test/java/example/JupiterTest.java\n"
+            ).encode()
+            with patch.object(corpus, "git", side_effect=[listing, archive_bytes.getvalue()]):
                 sourcepath = corpus.extract(root, "a" * 40, root / "extracted")
             history = sourcepath[1] / "io/temporal/testing/internal/history"
             self.assertEqual((history / "ReplaySessions.java").read_bytes(),
@@ -113,6 +120,32 @@ class CorpusTest(unittest.TestCase):
             self.assertFalse((history / "HistoryCollector.java").exists())
             self.assertEqual((sourcepath[0] / "example/Test.java").read_bytes(),
                              b"original workflow source")
+            self.assertEqual(
+                corpus.factory_source(sourcepath, "example.KotlinTest$Factory", "kotlin").read_bytes(),
+                b"original Kotlin source")
+            self.assertEqual(
+                corpus.factory_source(sourcepath, "example.JupiterTest$Factory", "java").read_bytes(),
+                b"original Jupiter source")
+
+    def test_kotlin_reproduction_requires_exact_producing_compiler(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            args = argparse.Namespace(java="producing-java", kotlin_compiler_classpath=None)
+            with self.assertRaisesRegex(ValueError, "producing compiler"):
+                corpus.kotlin_compiler(args, "1.9.24")
+            compiler = root / "compiler.jar"
+            compiler.write_bytes(b"compiler tool fixture")
+            classpath = root / "compiler.txt"
+            classpath.write_text(str(compiler))
+            args.kotlin_compiler_classpath = classpath
+            with patch.object(corpus.subprocess, "check_output", return_value="info: kotlinc-jvm 1.8.0\n"):
+                with self.assertRaisesRegex(ValueError, "compiler mismatch"):
+                    corpus.kotlin_compiler(args, "1.9.24")
+            with patch.object(corpus.subprocess, "check_output", return_value="info: kotlinc-jvm 1.9.24\n"):
+                command, provenance = corpus.kotlin_compiler(args, "1.9.24")
+            self.assertEqual(command[0], "producing-java")
+            self.assertEqual(provenance["dependencies"][0]["sha256"],
+                             hashlib.sha256(compiler.read_bytes()).hexdigest())
 
     def case(self, directory, version="1.0.0", revision="a" * 40, test="original"):
         directory.mkdir(parents=True)

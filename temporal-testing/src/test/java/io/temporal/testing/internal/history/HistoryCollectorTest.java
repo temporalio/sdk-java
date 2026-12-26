@@ -11,11 +11,17 @@ import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import java.util.Collections;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Rule;
 import org.junit.jupiter.api.Test;
 import org.junit.rules.RuleChain;
+import org.junit.rules.TestName;
 import org.junit.rules.TestRule;
+import org.junit.runner.Description;
+import org.junit.runner.JUnitCore;
+import org.junit.runner.Result;
+import org.junit.runners.model.Statement;
 
 class HistoryCollectorTest {
   @Test
@@ -102,6 +108,86 @@ class HistoryCollectorTest {
 
   public static class ChainedRule {
     @Rule public RuleChain rules;
+  }
+
+  public static class OrderedDiagnostic {
+    @Rule(order = 0)
+    public SDKTestWorkflowRule sdk;
+
+    @Rule(order = 1)
+    public TestName name;
+  }
+
+  public static class UnorderedDiagnostic extends SingleRule {
+    @Rule public TestName name;
+  }
+
+  public static class OuterDiagnostic {
+    @Rule(order = 1)
+    public SDKTestWorkflowRule sdk;
+
+    @Rule(order = 0)
+    public TestName name;
+  }
+
+  public static class ClassLifecycle extends SingleRule {
+    @org.junit.ClassRule public static TestRule lifecycle;
+  }
+
+  @Test
+  void allowOnlyExplicitlyOrderedInnerDiagnosticRules() {
+    assertDoesNotThrow(() -> HistoryCollector.checkRules(OrderedDiagnostic.class));
+    for (Class<?> type :
+        new Class<?>[] {UnorderedDiagnostic.class, OuterDiagnostic.class, ClassLifecycle.class}) {
+      assertThrows(IllegalArgumentException.class, () -> HistoryCollector.checkRules(type));
+    }
+  }
+
+  public static class OrderedLifecycle {
+    static final AtomicBoolean published = new AtomicBoolean();
+    static boolean failBody;
+    static boolean failCleanup;
+
+    @Rule(order = 0)
+    public final TestRule outer =
+        (base, description) ->
+            new Statement() {
+              @Override
+              public void evaluate() throws Throwable {
+                base.evaluate();
+                published.set(true);
+              }
+            };
+
+    @Rule(order = 1)
+    public final TestName diagnostic =
+        new TestName() {
+          @Override
+          protected void finished(Description description) {
+            if (failCleanup) {
+              throw new IllegalStateException("diagnostic cleanup failed");
+            }
+          }
+        };
+
+    @org.junit.Test
+    public void originalBody() {
+      if (failBody) {
+        throw new IllegalStateException("body failed");
+      }
+    }
+  }
+
+  @Test
+  void publicJUnitRuleOrderingEnclosesBodyAndDiagnosticCleanup() {
+    for (int failure = 0; failure < 3; failure++) {
+      OrderedLifecycle.published.set(false);
+      OrderedLifecycle.failBody = failure == 1;
+      OrderedLifecycle.failCleanup = failure == 2;
+      Result result = JUnitCore.runClasses(OrderedLifecycle.class);
+      assertEquals(failure == 0, result.wasSuccessful(), result.getFailures().toString());
+      assertEquals(failure == 0, OrderedLifecycle.published.get());
+    }
   }
 
   @Test

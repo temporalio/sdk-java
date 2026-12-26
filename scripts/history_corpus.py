@@ -105,7 +105,10 @@ def cases(directory):
 
 def extract(repository, revision, destination):
     """Extract only immutable test/support sources, never Git history or an SDK implementation."""
-    archive = git(repository, "archive", "--format=tar", revision, TESTS, SUPPORT)
+    tracked = git(repository, "ls-tree", "-r", "--name-only", revision).decode().splitlines()
+    roots = sorted({match.group(1) for path in tracked
+                    if (match := re.match(r"(.+/src/(?:test|java\d+Test|integrationTest))/", path))})
+    archive = git(repository, "archive", "--format=tar", revision, *roots, SUPPORT)
     destination.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(archive)) as source:
         for entry in source.getmembers():
@@ -120,7 +123,40 @@ def extract(repository, revision, destination):
     # Preserve committed factory configuration helpers; only collection/launcher ABI is current.
     for name in ("ExportHistory.java", "HistoryCollector.java", "ReplayMain.java", "ReplayFactory.java"):
         (package / "history" / name).unlink(missing_ok=True)
-    return [destination / TESTS / "java", support]
+    sourcepath = [destination / TESTS / "java", support]
+    sourcepath += [destination / root / language for root in roots for language in ("java", "kotlin")
+                   if (destination / root / language).is_dir()
+                   and destination / root / language not in sourcepath]
+    return sourcepath
+
+
+def factory_source(sourcepath, factory, language):
+    suffix = ".kt" if language == "kotlin" else ".java"
+    relative = factory.split("$", 1)[0].replace(".", "/") + suffix
+    matches = [root / relative for root in sourcepath if (root / relative).is_file()]
+    if len(matches) != 1:
+        raise ValueError("Expected one committed factory source: " + relative)
+    return matches[0]
+
+
+def kotlin_compiler(args, expected_version):
+    path = getattr(args, "kotlin_compiler_classpath", None)
+    if path is None:
+        raise ValueError("Kotlin histories require --kotlin-compiler-classpath for the producing compiler")
+    classpath = path.read_text().strip()
+    dependencies = []
+    for entry in classpath.split(os.pathsep):
+        jar = Path(entry).resolve()
+        if not jar.is_file() or jar.suffix != ".jar":
+            raise ValueError("Kotlin compiler classpath must contain pinned JAR files: " + entry)
+        dependencies.append({"path": str(jar), "sha256": hashlib.sha256(jar.read_bytes()).hexdigest()})
+    command = [args.java, "-cp", classpath, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler"]
+    identity = subprocess.check_output(
+        [*command, "-version"], stderr=subprocess.STDOUT, text=True)
+    match = re.search(r"kotlinc-jvm (\S+)", identity)
+    if not match or match.group(1) != expected_version:
+        raise ValueError("Producing Kotlin compiler mismatch: " + identity)
+    return command, {"version": expected_version, "identity": identity, "dependencies": dependencies}
 
 def replay_results(paths, log, phase, group_error):
     """Keep successful cases even when another history makes the worker exit nonzero."""
@@ -181,18 +217,53 @@ def replay(args):
             sourcepath = extract(args.repository, revision, work / "sources")
             classes = work / "classes"
             classes.mkdir()
-            outer = factory.split("$", 1)[0].replace(".", "/") + ".java"
-            source = sourcepath[0] / outer
-            if not source.is_file():
-                raise ValueError("Factory must be committed in SDK test sources: " + str(source))
+            languages = {manifests[path].get("replay_language", "java") for path in paths}
+            if len(languages) != 1 or not languages <= {"java", "kotlin"}:
+                raise ValueError("Unsupported/mixed factory source languages: " + str(languages))
+            language = languages.pop()
+            source = factory_source(sourcepath, factory, language)
+            java_sources = [LAUNCHER, SESSION_ABI]
+            compiler = None
+            kotlin_command = None
+            if language == "java":
+                java_sources.insert(0, source)
+            else:
+                if not args.compile_classpath:
+                    raise ValueError("Kotlin reproduction requires a separate producing compile classpath")
+                versions = {manifests[path].get("kotlin_compiler_version") for path in paths}
+                if len(versions) != 1 or None in versions:
+                    raise ValueError("Missing/inconsistent producing Kotlin compiler version")
+                prefix, compiler = kotlin_compiler(args, versions.pop())
+                argument_variants = {
+                    tuple(manifests[path].get("kotlin_compiler_arguments", [])) for path in paths
+                }
+                if len(argument_variants) != 1:
+                    raise ValueError("Inconsistent producing Kotlin compiler arguments")
+                compiler_arguments = list(argument_variants.pop())
+                if not compiler_arguments or not all(isinstance(arg, str) for arg in compiler_arguments):
+                    raise ValueError("Missing producing Kotlin compiler arguments")
+                compiler["arguments"] = compiler_arguments
+                java_sources.append(
+                    sourcepath[1] / "io/temporal/testing/internal/history/ReplaySessions.java")
+                kotlin_command = [
+                    *prefix, "-no-stdlib", "-no-reflect", "-jvm-target", "1.8",
+                    *compiler_arguments,
+                    "-classpath", str(classes) + os.pathsep + compile_classpath,
+                    "-d", str(classes), str(source),
+                ]
+                (work / "kotlin-compiler.json").write_text(json.dumps(compiler, indent=2) + "\n")
             command = [args.javac, "--release", "8", "-Xprefer:source",
                        "-cp", compile_classpath,
                        "-sourcepath", os.pathsep.join(map(str, sourcepath)),
-                       "-d", str(classes), str(source), str(LAUNCHER), str(SESSION_ABI)]
+                       "-d", str(classes), *map(str, java_sources)]
             phase = "compile"
             (work / "compile-command.json").write_text(json.dumps(command, indent=2) + "\n")
             with (work / "compile.log").open("w") as log:
                 run(*command, stdout=log, stderr=subprocess.STDOUT)
+                if kotlin_command:
+                    (work / "kotlin-compile-command.json").write_text(
+                        json.dumps(kotlin_command, indent=2) + "\n")
+                    run(*kotlin_command, stdout=log, stderr=subprocess.STDOUT)
             for name in SDK_CLASSES:
                 if (classes / name).exists():
                     raise ValueError("Historical application classes shadow SDK code: " + name)
@@ -212,6 +283,7 @@ def replay(args):
             compiled.append({
                 "source_revision": revision, "factory": factory, "cases": list(map(str, paths)),
                 "compile_sdk_version": compile_version, "application_bytecode": bytecode,
+                "source_language": language, "kotlin_compiler": compiler,
             })
             environment = dict(environment)
             env = {**os.environ, **environment, "TEMPORAL_SERVICE_ADDRESS": args.target}
@@ -317,6 +389,9 @@ def dedup(args):
                 "namespace": manifest["namespace"],
                 "nexus_endpoint": manifest.get("nexus_endpoint"),
                 "replay_environment": manifest["replay_environment"],
+                "source_language": manifest.get("replay_language", "java"),
+                "kotlin_compiler_version": manifest.get("kotlin_compiler_version"),
+                "kotlin_compiler_arguments": manifest.get("kotlin_compiler_arguments"),
                 "history": history,
             }, sort_keys=True).encode()).hexdigest()
             representative = representatives.setdefault(key, str(path))
@@ -355,6 +430,8 @@ def main():
     replay_parser.add_argument("--java", default="java")
     replay_parser.add_argument("--javac", default="javac")
     replay_parser.add_argument("--require-sdk-version")
+    replay_parser.add_argument("--kotlin-compiler-classpath", type=Path,
+                               help="Pinned producing Kotlin compiler/tool dependencies, not candidate SDK classes")
     replay_parser.add_argument("--target", default=os.environ.get("TEMPORAL_SERVICE_ADDRESS"),
                                required=not bool(os.environ.get("TEMPORAL_SERVICE_ADDRESS")),
                                help="Local dev-server endpoint for official Worker cleanup RPCs")

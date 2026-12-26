@@ -10,4 +10,8 @@ import java.lang.annotation.Target;
 @Target(ElementType.METHOD)
 public @interface ExportHistory {
   Class<? extends ReplayFactory> value();
+
+  String kotlinCompilerVersion() default "";
+
+  String[] kotlinCompilerArguments() default {};
 }

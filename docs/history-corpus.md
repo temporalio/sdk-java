@@ -92,7 +92,9 @@ endpoint configurations fail clearly. Non-Nexus factories require no endpoint.
 See [coverage and validation](history-corpus-coverage.md) for the audited suite
 selection, current/release matrix, and the explicitly scoped reset diagnostic.
 
-The maintained strict selection contains 37 supported method definitions.
+The reset-only selection validated at `b9341794` contains 37 supported method
+definitions. Additional opt-ins require their own capture/replay receipts; source
+discovery counts are not validation counts.
 Opt-ins cover the seed activity/timer/child/signal cases plus update validation,
 update failures, asynchronous and typed/untyped updates, update-with-start,
 activity retry/failure, cancellation, query/local-activity interactions, generic
@@ -103,6 +105,34 @@ client conflict policies, and focused synchronous Nexus operations.
 from strict history export because its original terminated run fails stock replay.
 Its original captures, passing successors and exact failures remain diagnostic
 artifacts; they are not whitelisted or rewritten.
+
+### Additional fixture and language boundaries
+
+The internal `JupiterHistoryExport` adapter is explicitly registered on supported
+JUnit5 classes with `@ExtendWith`. Their `TestWorkflowExtension` fixtures must
+select a real local server explicitly in capture mode; there is no global
+embedded-to-real substitution. Histories stage before fixture transport cleanup.
+Public `TestWatcher` outcomes include setup, body and per-test cleanup failures.
+Publication runs in `AfterAll`, so a publication error fails the container instead
+of becoming an ignored watcher exception. Additional extensions, class lifecycle
+methods, automatic extension discovery and ambiguous fixtures fail closed.
+
+JUnit4 tests may retain an audited passive `TestName` diagnostic rule only with
+explicit ordering: the SDK rule has a lower `@Rule(order=...)` value and wraps
+the diagnostic's entire lifecycle. Unordered, outer, arbitrary, class and method
+rules remain unsupported.
+
+Kotlin factories declare the exact producing compiler in
+`@ExportHistory(..., kotlinCompilerVersion = "1.9.24")`. Replay requires a separate
+producing artifact classpath and `--kotlin-compiler-classpath FILE`. The compiler
+version is checked, every tool JAR is hashed, and the committed Kotlin source is
+compiled to Java 8 bytecode before candidate execution. Java is never substituted
+for a historical Kotlin workflow. Preserve custom converters and worker options
+explicitly with `ReplaySessions.withConfiguration`.
+
+For independent all-module source discovery, see
+[`scripts/history_inventory/README.md`](../scripts/history_inventory/README.md).
+Its pending-review rows are not exclusions or claims of maximal validated coverage.
 
 Count these separately:
 

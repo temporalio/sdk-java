@@ -32,12 +32,14 @@ public final class HistoryCollector implements ClientInterceptor {
       Arrays.asList(
           "temporal-sdk/src/test",
           "temporal-testing/src",
+          "temporal-kotlin/src/test",
           "scripts",
           "gradle",
           "build.gradle",
           "settings.gradle",
           "gradle.properties",
           "temporal-sdk/build.gradle",
+          "temporal-kotlin/build.gradle",
           "temporal-testing/build.gradle");
   private final Set<Execution> roots = Collections.synchronizedSet(new LinkedHashSet<Execution>());
   private final List<Map<String, Object>> staged = new ArrayList<>();
@@ -50,6 +52,8 @@ public final class HistoryCollector implements ClientInterceptor {
   private String factory;
   private String test;
   private boolean requiresNexusEndpoint;
+  private String kotlinCompilerVersion;
+  private List<String> kotlinCompilerArguments;
   private int observedExecutions;
   private int omittedWithoutCompletedTask;
 
@@ -82,13 +86,7 @@ public final class HistoryCollector implements ClientInterceptor {
   }
 
   public static boolean enabled() {
-    return directory() != null;
-  }
-
-  private static String directory() {
-    String property = System.getProperty("temporal.test.historyDir");
-    String value = property == null ? System.getenv("TEMPORAL_TEST_HISTORY_DIR") : property;
-    return value == null || value.trim().isEmpty() ? null : value;
+    return HistoryCaptureOptions.enabled();
   }
 
   public WorkflowServiceStubsOptions install(WorkflowServiceStubsOptions options) {
@@ -108,6 +106,19 @@ public final class HistoryCollector implements ClientInterceptor {
       return;
     }
     checkRules(description.getTestClass());
+    begin(
+        annotation,
+        description.getClassName() + "#" + description.getMethodName(),
+        external,
+        options);
+  }
+
+  public void begin(
+      ExportHistory annotation,
+      String identity,
+      boolean external,
+      WorkflowServiceStubsOptions options)
+      throws Exception {
     checkServer(external, options);
     String expectedVersion = System.getenv("TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION");
     if (expectedVersion != null && !expectedVersion.equals(Version.LIBRARY_VERSION)) {
@@ -115,9 +126,20 @@ public final class HistoryCollector implements ClientInterceptor {
           "Expected producing SDK " + expectedVersion + ", loaded " + Version.LIBRARY_VERSION);
     }
     factory = annotation.value().getConstructor().getDeclaringClass().getName();
+    kotlinCompilerVersion = annotation.kotlinCompilerVersion();
+    kotlinCompilerArguments = Arrays.asList(annotation.kotlinCompilerArguments());
+    boolean kotlin =
+        Arrays.stream(annotation.value().getDeclaredAnnotations())
+            .anyMatch(value -> value.annotationType().getName().equals("kotlin.Metadata"));
+    if (kotlin != !kotlinCompilerVersion.isEmpty()
+        || (!kotlinCompilerVersion.isEmpty()
+            && !kotlinCompilerVersion.matches("[0-9]+\\.[0-9]+\\.[0-9]+"))) {
+      throw new IllegalArgumentException(
+          "Kotlin factories require their exact producing Kotlin compiler version");
+    }
     requiresNexusEndpoint =
         ReplayFactory.WithNexusEndpoint.class.isAssignableFrom(annotation.value());
-    test = description.getClassName() + "#" + description.getMethodName();
+    test = identity;
     repository = Paths.get(git(Paths.get("."), "rev-parse", "--show-toplevel").trim());
     String archivedRevision = System.getenv("TEMPORAL_TEST_HISTORY_SOURCE_REVISION");
     if (archivedRevision != null) {
@@ -137,33 +159,53 @@ public final class HistoryCollector implements ClientInterceptor {
             "Commit replay/test sources before exporting histories:\n" + dirty);
       }
     }
-    destination = Paths.get(directory()).toAbsolutePath();
+    destination = Paths.get(HistoryCaptureOptions.directory()).toAbsolutePath();
     active = true;
   }
 
   static void checkRules(Class<?> testClass) {
     int sdkRules = 0;
+    int sdkOrder = -1;
+    List<Field> diagnosticRules = new ArrayList<>();
     List<String> ambiguous = new ArrayList<>();
     for (Class<?> type = testClass; type != null; type = type.getSuperclass()) {
       for (Field field : type.getDeclaredFields()) {
+        if (field.isAnnotationPresent(org.junit.ClassRule.class)) {
+          ambiguous.add(type.getName() + "#" + field.getName() + " (@ClassRule)");
+        }
         if (field.isAnnotationPresent(org.junit.Rule.class)) {
           if (SDKTestWorkflowRule.class.equals(field.getType())) {
             sdkRules++;
+            sdkOrder = field.getAnnotation(org.junit.Rule.class).order();
+          } else if (org.junit.rules.TestName.class.equals(field.getType())) {
+            diagnosticRules.add(field);
           } else {
             ambiguous.add(type.getName() + "#" + field.getName());
           }
         }
       }
       for (Method method : type.getDeclaredMethods()) {
-        if (method.isAnnotationPresent(org.junit.Rule.class)) {
+        if (method.isAnnotationPresent(org.junit.Rule.class)
+            || method.isAnnotationPresent(org.junit.ClassRule.class)) {
           ambiguous.add(type.getName() + "#" + method.getName() + "()");
         }
       }
     }
+    for (Field field : diagnosticRules) {
+      int order = field.getAnnotation(org.junit.Rule.class).order();
+      if (sdkOrder == -1 || order == -1 || order <= sdkOrder) {
+        ambiguous.add(
+            field.getDeclaringClass().getName()
+                + "#"
+                + field.getName()
+                + " (TestName must be explicitly ordered inside the SDK rule)");
+      }
+    }
     if (sdkRules != 1 || !ambiguous.isEmpty()) {
       throw new IllegalArgumentException(
-          "History export requires exactly one SDKTestWorkflowRule field and no other @Rule "
-              + "fields/methods (including inherited rules and RuleChain). Final outer-rule "
+          "History export requires exactly one SDKTestWorkflowRule field; only explicitly ordered "
+              + "inner TestName diagnostic fields are supported alongside it. Other @Rule or "
+              + "@ClassRule fields/methods (including inherited rules and RuleChain) are unsupported. Final outer-rule "
               + "cleanup cannot be observed: "
               + testClass.getName()
               + "; SDK rules="
@@ -369,6 +411,11 @@ public final class HistoryCollector implements ClientInterceptor {
       manifest.put("source_revision", revision);
       manifest.put("test_id", test);
       manifest.put("replay_factory", factory);
+      manifest.put("replay_language", kotlinCompilerVersion.isEmpty() ? "java" : "kotlin");
+      if (!kotlinCompilerVersion.isEmpty()) {
+        manifest.put("kotlin_compiler_version", kotlinCompilerVersion);
+        manifest.put("kotlin_compiler_arguments", kotlinCompilerArguments);
+      }
       if (nexusEndpoint != null) {
         manifest.put("nexus_endpoint", nexusEndpoint);
       }
