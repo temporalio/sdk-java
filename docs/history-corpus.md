@@ -233,7 +233,7 @@ python3 scripts/history_corpus.py dedup build/history-corpus/fresh \
 This does not publish, delete, rewrite or import any case. SDK version, source
 commit and test identity do not themselves distinguish equivalent cases.
 Equivalence requires matching the committed non-engine source dependency
-superset, factory, replay environment and conservative history structure.
+superset, factory, namespace, replay environment and conservative history structure.
 The superset includes tests, support code, dependency/build configuration and
 other repository files, excluding only the core SDK and service-client
 implementation under test. Unrelated edits can prevent deduplication, but

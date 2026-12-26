@@ -147,6 +147,22 @@ class CorpusTest(unittest.TestCase):
             self.assertEqual(decision["decision"], "keep")
             self.assertEqual(decision["unresolved"], "missing source")
 
+    def test_publication_keeps_distinct_namespace_configuration(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.case(root / "baseline/one")
+            self.case(root / "fresh/two")
+            path = root / "fresh/two/manifest.json"
+            manifest = json.loads(path.read_text())
+            manifest["namespace"] = "different"
+            path.write_text(json.dumps(manifest))
+            args = argparse.Namespace(
+                directory=root / "fresh", against=root / "baseline", repository=root,
+                output=root / "plan.json")
+            with patch.object(corpus, "source_fingerprint", return_value="same-dependencies"):
+                corpus.dedup(args)
+            self.assertEqual(json.loads(args.output.read_text())["decisions"][0]["decision"], "keep")
+
     def test_history_normalization_preserves_application_and_control_data(self):
         history = {"events": [{
             "eventTime": "time", "taskId": 42, "eventId": 1, "identity": "worker",

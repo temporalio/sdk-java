@@ -277,6 +277,7 @@ def dedup(args):
                 "source_dependencies": fingerprint,
                 "factory": manifest["replay_factory"],
                 "environment": manifest["workflow_environment"],
+                "namespace": manifest["namespace"],
                 "replay_environment": manifest["replay_environment"],
                 "history": history,
             }, sort_keys=True).encode()).hexdigest()
