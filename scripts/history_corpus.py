@@ -231,8 +231,12 @@ def replay(args):
 
 @lru_cache(maxsize=None)
 def source_fingerprint(repository, revision):
-    """Whole test/support trees are conservative dependency supersets, not a factory interpreter."""
-    entries = git(repository, "ls-tree", "-r", revision, TESTS, SUPPORT).splitlines()
+    """Retain non-engine dependencies conservatively, without interpreting arbitrary factories."""
+    entries = []
+    for entry in git(repository, "ls-tree", "-r", revision).splitlines():
+        path = entry.split(b"\t", 1)[1]
+        if not path.startswith((b"temporal-sdk/src/main/", b"temporal-serviceclient/src/main/")):
+            entries.append(entry)
     if not entries:
         raise ValueError("Missing committed test sources")
     # Tree entry hashes depend on source bytes/path, not Git commit or SDK version.
@@ -286,7 +290,7 @@ def dedup(args):
                 "decision": "keep" if representative == str(path) else "duplicate",
                 "representative": representative,
                 "unresolved": unresolved or (
-                    "No equivalent case proved by whole-source dependency superset and "
+                    "No equivalent case proved by non-engine source dependency superset and "
                     "conservative history structure" if representative == str(path) else None),
             })
     args.output.parent.mkdir(parents=True, exist_ok=True)

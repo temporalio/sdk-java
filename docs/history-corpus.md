@@ -232,11 +232,13 @@ python3 scripts/history_corpus.py dedup build/history-corpus/fresh \
 
 This does not publish, delete, rewrite or import any case. SDK version, source
 commit and test identity do not themselves distinguish equivalent cases.
-Equivalence requires matching committed whole-test/support dependency trees,
-factory, replay environment and conservative history structure. Whole trees are
-a dependency superset: unrelated test edits can prevent deduplication, but cannot
-make incompatible sources look equivalent. This intentionally avoids interpreting
-arbitrary Java factories.
+Equivalence requires matching the committed non-engine source dependency
+superset, factory, replay environment and conservative history structure.
+The superset includes tests, support code, dependency/build configuration and
+other repository files, excluding only the core SDK and service-client
+implementation under test. Unrelated edits can prevent deduplication, but
+unresolved dependencies outside one test module are not silently ignored.
+This intentionally avoids interpreting arbitrary Java factories.
 
 Only event timestamps and server task IDs are normalized. IDs/relationships,
 identities, payloads, command durations, failures, SDK flags, marker control data

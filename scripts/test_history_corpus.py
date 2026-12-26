@@ -12,6 +12,25 @@ import history_corpus as corpus
 
 
 class CorpusTest(unittest.TestCase):
+    def test_dependency_superset_ignores_engine_but_keeps_external_helpers(self):
+        def tree(engine, helper):
+            return (
+                f"100644 blob {engine}\ttemporal-sdk/src/main/java/Engine.java\n"
+                f"100644 blob {helper}\tcontrib/models/src/main/java/WorkflowModel.java\n"
+            ).encode()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(corpus, "git", side_effect=[
+                tree("a" * 40, "b" * 40),
+                tree("c" * 40, "b" * 40),
+                tree("c" * 40, "d" * 40),
+            ]):
+                first = corpus.source_fingerprint(root, "a" * 40)
+                new_engine = corpus.source_fingerprint(root, "b" * 40)
+                new_helper = corpus.source_fingerprint(root, "c" * 40)
+            self.assertEqual(first, new_engine)
+            self.assertNotEqual(first, new_helper)
+
     def test_producing_compile_classpath_never_enters_candidate_runtime(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
