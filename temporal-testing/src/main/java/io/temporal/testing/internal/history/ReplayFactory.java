@@ -6,6 +6,8 @@ import io.temporal.common.WorkflowExecutionHistory;
 public interface ReplayFactory {
   Session create() throws Exception;
 
+  interface WithOwnedSchedules extends ReplayFactory {}
+
   interface WithNexusEndpoint extends ReplayFactory {
     Session create(String endpoint) throws Exception;
 

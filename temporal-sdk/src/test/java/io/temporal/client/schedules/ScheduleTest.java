@@ -238,6 +238,7 @@ public class ScheduleTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void triggerSchedule() {
     ScheduleClient client = createScheduleClient();
     // Create schedule
@@ -691,6 +692,13 @@ public class ScheduleTest {
     @Override
     public String execute(String arg) {
       return null;
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithOwnedSchedules {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(QuickWorkflowImpl.class);
     }
   }
 }
