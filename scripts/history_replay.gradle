@@ -1,0 +1,91 @@
+// Resolve producing artifacts separately from the candidate SDK built by this checkout.
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.pluginManager.apply('java-base')
+    def output = root.file('build/history-replay-inputs')
+    def producingVersion = root.findProperty('historyProducingSdk') ?: '1.42.0'
+    def compilerVersion = '1.9.24'
+    if (!(producingVersion ==~ /[0-9]+\.[0-9]+\.[0-9]+/)) {
+        throw new GradleException('History producer must be an exact stable SDK release')
+    }
+    def resolveConfiguration = { name ->
+        def cfg = root.configurations.create(name)
+        cfg.attributes {
+            attribute(Usage.USAGE_ATTRIBUTE, root.objects.named(Usage, Usage.JAVA_RUNTIME))
+            attribute(Category.CATEGORY_ATTRIBUTE, root.objects.named(Category, Category.LIBRARY))
+            attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                      root.objects.named(LibraryElements, LibraryElements.JAR))
+            attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                      root.objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment,
+                                         org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM))
+        }
+        cfg
+    }
+    def extras = resolveConfiguration('historyReplayExtras')
+    [
+        'junit:junit:4.13.2',
+        'org.junit.jupiter:junit-jupiter-api:5.9.2',
+        'ch.qos.logback:logback-classic:1.2.11'
+    ].each { root.dependencies.add(extras.name, it) }
+    def producing = resolveConfiguration('historyProducingSdk')
+    ['temporal-sdk', 'temporal-testing', 'temporal-kotlin', 'temporal-envconfig'].each {
+        root.dependencies.add(producing.name, "io.temporal:${it}:${producingVersion}")
+    }
+    producing.extendsFrom(extras)
+    def compiler = resolveConfiguration('historyProducingKotlinCompiler')
+    root.dependencies.add(compiler.name,
+                          "org.jetbrains.kotlin:kotlin-compiler-embeddable:${compilerVersion}")
+    def projects = [':temporal-sdk', ':temporal-testing', ':temporal-kotlin', ':temporal-envconfig']
+        .collect { root.project(it) }
+    def candidate = root.files(
+        projects.collect { it.configurations.runtimeClasspath },
+        projects.collect { it.tasks.named('jar').flatMap { task -> task.archiveFile } },
+        extras)
+    def harnessRoot = root.file(root.findProperty('historyHarnessSdkRoot') ?: root.projectDir)
+    def sources = new File(harnessRoot, 'temporal-testing/src/main/java/io/temporal/testing/internal/history')
+    def infrastructureSource = ['ExportHistory.java', 'HistoryCollector.java',
+                               'HistoryCaptureOptions.java', 'ReplayFactory.java', 'ReplayMain.java']
+        .collect { new File(sources, it) }
+    def infrastructure = root.tasks.register('compileHistoryReplayInfrastructure', JavaCompile) {
+        source(infrastructureSource)
+        classpath = candidate
+        destinationDirectory = new File(output, 'candidate-infrastructure')
+        sourceCompatibility = '8'
+        targetCompatibility = '8'
+        options.release = 8
+    }
+    def producingInfrastructure = root.tasks.register('compileProducingHistoryInfrastructure', JavaCompile) {
+        source(infrastructureSource)
+        classpath = producing
+        destinationDirectory = new File(output, 'producing-infrastructure')
+        sourceCompatibility = '8'
+        targetCompatibility = '8'
+        options.release = 8
+    }
+    root.tasks.register('historyReplayInputs') {
+        dependsOn infrastructure, producingInfrastructure
+        doLast {
+            output.mkdirs()
+            producing.resolvedConfiguration.resolvedArtifacts.each {
+                def id = it.moduleVersion.id
+                if (id.group == 'io.temporal' && id.version != producingVersion) {
+                    throw new GradleException("Wrong producing SDK dependency: ${id}")
+                }
+            }
+            new File(output, 'candidate-classpath.txt').text = root.files(
+                new File(output, 'candidate-infrastructure'), candidate).asPath
+            new File(output, 'producing-classpath.txt').text = root.files(
+                new File(output, 'producing-infrastructure'), producing).asPath
+            new File(output, 'kotlin-compiler-classpath.txt').text = compiler.asPath
+            def graph = [producing_sdk: producingVersion, kotlin_compiler: compilerVersion,
+                         candidate_source_version: root.version.toString(),
+                         producing: producing.resolvedConfiguration.resolvedArtifacts.collect {
+                             [module: it.moduleVersion.id.toString(),
+                              sha256: java.security.MessageDigest.getInstance('SHA-256')
+                                  .digest(it.file.bytes).encodeHex().toString()]
+                         }]
+            new File(output, 'provenance.json').text =
+                groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(graph)) + '\n'
+        }
+    }
+}
