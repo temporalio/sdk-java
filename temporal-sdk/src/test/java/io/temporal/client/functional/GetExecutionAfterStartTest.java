@@ -9,6 +9,9 @@ import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 @Issue("https://github.com/temporalio/sdk-java/issues/1667")
 public class GetExecutionAfterStartTest {
@@ -18,6 +21,7 @@ public class GetExecutionAfterStartTest {
           .setWorkflowTypes(TestWorkflowImpl1.class, TestWorkflowImpl2.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowExecutionIsAvailableOnTheStubAfterStart() {
     TestWorkflows.NoArgsWorkflow workflow1 =
@@ -48,5 +52,12 @@ public class GetExecutionAfterStartTest {
 
     @Override
     public void signal(String arg) {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl1.class, TestWorkflowImpl2.class);
+    }
   }
 }

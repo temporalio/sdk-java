@@ -17,6 +17,9 @@ import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityHeartbeatThrottlingTest {
 
@@ -33,6 +36,7 @@ public class ActivityHeartbeatThrottlingTest {
    * Tests that Activity#heartbeat throws ActivityWorkerShutdownException after {@link
    * WorkerFactory#shutdown()} is closed.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void activityHeartbeatsGetThrottled() throws InterruptedException {
     TestWorkflows.NoArgsWorkflow workflow =
@@ -97,6 +101,13 @@ public class ActivityHeartbeatThrottlingTest {
           throw new RuntimeException(e);
         }
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

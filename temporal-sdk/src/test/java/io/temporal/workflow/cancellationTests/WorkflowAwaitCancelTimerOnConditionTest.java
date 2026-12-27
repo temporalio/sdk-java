@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 /**
  * Tests for the CANCEL_AWAIT_TIMER_ON_CONDITION SDK flag behavior. Because the flag is auto-enabled
@@ -40,6 +41,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * Tests that the timer IS cancelled when the flag is explicitly enabled. With
    * CANCEL_AWAIT_TIMER_ON_CONDITION in initialFlags, we expect TIMER_CANCELED in history.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTimerCancelledWhenFlagEnabled() {
     TestAwaitWorkflow workflow = testWorkflowRule.newWorkflowStub(TestAwaitWorkflow.class);
@@ -61,6 +63,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
   /**
    * Tests that no timer is created when the condition is immediately true and the flag is enabled.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testNoTimerWhenConditionImmediatelySatisfiedWithFlag() {
     TestImmediateConditionWorkflow workflow =
@@ -79,6 +82,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * Tests that the await returns true when condition is satisfied and false when it times out. This
    * verifies the return value semantics are preserved with the new flag.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAwaitReturnValue() {
     TestReturnValueWorkflow workflow =
@@ -102,6 +106,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * Tests replay compatibility with old workflow histories that were recorded WITHOUT the
    * CANCEL_AWAIT_TIMER_ON_CONDITION flag.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testReplayOldHistoryWithoutFlag() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
@@ -168,6 +173,16 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
     @Override
     public void unblock() {
       unblocked = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestAwaitCancelTimerWorkflowImpl.class,
+          TestImmediateConditionWorkflowImpl.class,
+          TestReturnValueWorkflowImpl.class);
     }
   }
 }

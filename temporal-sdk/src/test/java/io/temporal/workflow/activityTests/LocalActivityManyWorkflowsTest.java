@@ -14,6 +14,7 @@ import org.junit.Assume;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+import io.temporal.testing.internal.history.*;
 
 public class LocalActivityManyWorkflowsTest {
 
@@ -24,6 +25,7 @@ public class LocalActivityManyWorkflowsTest {
           .setWorkflowTypes(ActivityWorkflow.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @CloudTestExclusionNote("This stress test depends on local test-server execution behavior.")
   @Category(RequiresLocalServer.class)
   @Test
@@ -61,6 +63,13 @@ public class LocalActivityManyWorkflowsTest {
     @Override
     public String activity(String input) {
       return input + "1";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ActivityWorkflow.class);
     }
   }
 }

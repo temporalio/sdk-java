@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class StartChildWorkflowWithCancellationScopeAndCancelParentTest {
 
@@ -28,6 +29,7 @@ public class StartChildWorkflowWithCancellationScopeAndCancelParentTest {
           .setWorkflowTypes(ParentThatStartsChildInCancellationScope.class, SleepyChild.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testStartChildWorkflowWithCancellationScopeAndCancelParent() {
     WorkflowStub workflow =
@@ -68,6 +70,14 @@ public class StartChildWorkflowWithCancellationScopeAndCancelParentTest {
     @Override
     public void execute() {
       Workflow.await(() -> false);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          ParentThatStartsChildInCancellationScope.class, SleepyChild.class);
     }
   }
 }

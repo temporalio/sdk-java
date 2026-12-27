@@ -13,6 +13,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AsyncUsingAsyncUntypedActivityTest {
 
@@ -25,6 +26,7 @@ public class AsyncUsingAsyncUntypedActivityTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void usingAsync() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -64,6 +66,13 @@ public class AsyncUsingAsyncUntypedActivityTest {
       Async.procedure(testActivities::<Void>execute, "Proc3", Void.class, "1", 2, 3).get();
       Async.procedure(testActivities::<Void>execute, "Proc4", Void.class, "1", 2, 3, 4).get();
       return "workflow";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncUsingAsyncUntypedActivityWorkflowImpl.class);
     }
   }
 }

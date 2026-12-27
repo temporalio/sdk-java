@@ -16,6 +16,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class TestRawValueActivity {
 
@@ -28,6 +29,7 @@ public class TestRawValueActivity {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testRawValueEndToEnd() {
     RawValueTestWorkflow workflowStub =
@@ -53,6 +55,13 @@ public class TestRawValueActivity {
       VariousTestActivities activities =
           Workflow.newActivityStub(VariousTestActivities.class, options);
       return activities.rawValueActivity(value);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(RawValueTestWorkflowImpl.class);
     }
   }
 }

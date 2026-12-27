@@ -15,6 +15,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow3;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ChildWorkflowTimeoutTest {
 
@@ -24,6 +25,7 @@ public class ChildWorkflowTimeoutTest {
           .setWorkflowTypes(TestParentWorkflowWithChildTimeout.class, TestChild.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildWorkflowTimeout() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStub200sTimeoutOptions(TestWorkflow1.class);
@@ -50,6 +52,15 @@ public class ChildWorkflowTimeoutTest {
               () -> child.execute("Hello ", (int) Duration.ofDays(1).toMillis()));
       assertTrue(failure.getCause() instanceof TimeoutFailure);
       return Throwables.getStackTraceAsString(failure);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestParentWorkflowWithChildTimeout.class,
+          io.temporal.workflow.shared.TestWorkflows.TestChild.class);
     }
   }
 }

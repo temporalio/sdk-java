@@ -19,6 +19,9 @@ import java.util.stream.Collectors;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class SideEffectTest {
   static final String sideEffectSummary = "side-effect-summary";
@@ -30,6 +33,7 @@ public class SideEffectTest {
           .setActivityImplementations(new TestActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSideEffect() {
     TestWorkflow1 workflowStub =
@@ -83,6 +87,13 @@ public class SideEffectTest {
         result = testActivities.activity2("activity2", 2);
       }
       return result;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSideEffectWorkflowImpl.class);
     }
   }
 }

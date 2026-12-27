@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class GetHistoryLengthTest {
   private static final TestActivities.VariousTestActivities activitiesImpl =
@@ -25,6 +26,7 @@ public class GetHistoryLengthTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 20000)
   public void getHistoryLength() {
     TestWorkflows.TestWorkflowReturnString workflowStub =
@@ -36,6 +38,7 @@ public class GetHistoryLengthTest {
     testWorkflowRule.regenerateHistoryForReplay(execution.getWorkflowId(), "testGetHistoryLength");
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void replay() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
@@ -62,6 +65,13 @@ public class GetHistoryLengthTest {
       assertEquals(9, Workflow.getInfo().getHistoryLength());
 
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

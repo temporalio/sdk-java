@@ -15,6 +15,7 @@ import java.util.List;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ParallelLocalActivityExecutionWorkflowTest {
 
@@ -25,6 +26,7 @@ public class ParallelLocalActivityExecutionWorkflowTest {
           .setActivityImplementations(new TestActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testParallelLocalActivityExecutionWorkflow() {
     WorkflowOptions options =
@@ -67,6 +69,13 @@ public class ParallelLocalActivityExecutionWorkflowTest {
           + results.get(2).get()
           + results.get(3).get()
           + result2.get();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestParallelLocalActivityExecutionWorkflowImpl.class);
     }
   }
 }

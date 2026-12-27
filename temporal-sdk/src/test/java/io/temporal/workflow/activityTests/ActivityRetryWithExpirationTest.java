@@ -19,6 +19,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityRetryWithExpirationTest {
 
@@ -31,6 +32,7 @@ public class ActivityRetryWithExpirationTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityRetryWithExpiration() {
     TestWorkflow1 workflowStub =
@@ -86,5 +88,12 @@ public class ActivityRetryWithExpirationTest {
 
     @Override
     public void unrelatedMethod() {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestActivityRetryWithExpiration.class);
+    }
   }
 }

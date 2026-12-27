@@ -21,6 +21,7 @@ import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SyncTest {
 
@@ -41,6 +42,7 @@ public class SyncTest {
     completionClientActivitiesImpl.close();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSync() {
     completionClientActivitiesImpl.setCompletionClient(
@@ -62,6 +64,7 @@ public class SyncTest {
             "activity Activity2");
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSyncUntypedAndStackTrace() {
     completionClientActivitiesImpl.setCompletionClient(
@@ -89,6 +92,7 @@ public class SyncTest {
     assertEquals("Workflow is closed.", workflowStub.query(QUERY_TYPE_STACK_TRACE, String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowCancellation() {
     WorkflowStub client = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow1");
@@ -102,6 +106,7 @@ public class SyncTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowTermination() throws InterruptedException {
     WorkflowStub client = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow1");
@@ -138,6 +143,13 @@ public class SyncTest {
           Async.function(() -> completionClientActivities.activityWithDelay(1000, true));
       Workflow.sleep(2000);
       return activities.activity2(a1.get(), 10);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSyncWorkflowImpl.class);
     }
   }
 }

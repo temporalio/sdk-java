@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class LocalActivitiesWorkflowTaskHeartbeatTest {
 
@@ -44,6 +45,7 @@ public class LocalActivitiesWorkflowTaskHeartbeatTest {
    *
    * @see LongLocalActivityWorkflowTaskHeartbeatTest
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivitiesWorkflowTaskHeartbeat()
       throws ExecutionException, InterruptedException {
@@ -82,6 +84,13 @@ public class LocalActivitiesWorkflowTaskHeartbeatTest {
             localActivities.sleepActivity(TimeUnit.SECONDS.toMillis(ACTIVITY_SLEEP_SEC), i));
       }
       return result.toString();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivitiesWorkflowTaskHeartbeatWorkflowImpl.class);
     }
   }
 }

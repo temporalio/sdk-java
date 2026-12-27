@@ -57,6 +57,10 @@ class KotlinAsyncLambdaTest {
     }
   }
 
+  @io.temporal.testing.internal.history.ExportHistory(
+    HistoryReplayFactory::class, kotlinCompilerVersion = "1.9.24",
+    kotlinCompilerArguments = ["-language-version", "1.5", "-module-name", "temporal-kotlin_test", "-Xopt-in=kotlin.RequiresOptIn"]
+  )
   @Test
   fun asyncLambdaTest() {
     val client = testWorkflowRule.workflowClient
@@ -64,5 +68,18 @@ class KotlinAsyncLambdaTest {
     val workflowStub = client.newWorkflowStub(Workflow::class.java, options)
     workflowStub.execute()
     assertTrue(success.get())
+  }
+
+  class HistoryReplayFactory : io.temporal.testing.internal.history.ReplayFactory {
+    override fun create(): io.temporal.testing.internal.history.ReplayFactory.Session {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+        io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+          .setDataConverter(DefaultDataConverter(JacksonJsonPayloadConverter(KotlinObjectMapperFactory.new()))).build(),
+        io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+        io.temporal.worker.WorkerOptions.getDefaultInstance(),
+        io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+        LambdaWorkflowImpl::class.java
+      )
+    }
   }
 }

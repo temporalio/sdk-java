@@ -16,12 +16,14 @@ import java.util.concurrent.ExecutionException;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UpdateInfoTest {
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestUpdateWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUpdateInfo() throws ExecutionException, InterruptedException {
     String workflowId = UUID.randomUUID().toString();
@@ -104,5 +106,12 @@ public class UpdateInfoTest {
 
     @Override
     public void completeValidator() {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestUpdateWorkflowImpl.class);
+    }
   }
 }

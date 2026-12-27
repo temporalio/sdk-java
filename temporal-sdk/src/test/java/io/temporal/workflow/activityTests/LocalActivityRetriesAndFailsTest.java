@@ -19,6 +19,9 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class LocalActivityRetriesAndFailsTest {
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
@@ -30,6 +33,7 @@ public class LocalActivityRetriesAndFailsTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivityRetriesAndFails() {
     TestWorkflow1 workflowStub =
@@ -53,6 +57,7 @@ public class LocalActivityRetriesAndFailsTest {
   }
 
   /** History from 1.17 before we changed LA marker structure in 1.18 */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSuccessfulCompletion_replay117() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
@@ -81,6 +86,13 @@ public class LocalActivityRetriesAndFailsTest {
       activities.throwIO();
 
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivityRetry.class);
     }
   }
 }

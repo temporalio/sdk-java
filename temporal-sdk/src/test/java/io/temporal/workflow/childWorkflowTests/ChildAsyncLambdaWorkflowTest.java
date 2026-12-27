@@ -18,6 +18,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ChildAsyncLambdaWorkflowTest {
 
@@ -33,6 +34,7 @@ public class ChildAsyncLambdaWorkflowTest {
    * classes that implements the workflow method interface, which executes on the workflow main
    * thread.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildAsyncLambdaWorkflow() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStub200sTimeoutOptions(TestWorkflow1.class);
@@ -91,5 +93,13 @@ public class ChildAsyncLambdaWorkflowTest {
 
     @SignalMethod
     void signal(String value);
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestWaitOnSignalWorkflowImpl.class, TestChildAsyncLambdaWorkflow.class);
+    }
   }
 }

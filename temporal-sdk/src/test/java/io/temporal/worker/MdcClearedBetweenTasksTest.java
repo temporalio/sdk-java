@@ -11,6 +11,7 @@ import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
 import org.slf4j.MDC;
+import io.temporal.testing.internal.history.*;
 
 public class MdcClearedBetweenTasksTest {
   @Rule
@@ -20,6 +21,7 @@ public class MdcClearedBetweenTasksTest {
           .setActivityImplementations(new SetMdcActivityImpl(), new GetMdcActivityImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testMdcClearedBetweenActivities() {
     TestWorkflows.TestWorkflowReturnString workflow =
@@ -66,6 +68,13 @@ public class MdcClearedBetweenTasksTest {
     @Override
     public String execute() {
       return MDC.get("mdcTest");
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

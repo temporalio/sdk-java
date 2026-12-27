@@ -15,6 +15,7 @@ import java.util.Optional;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AsyncRetryTest {
 
@@ -25,6 +26,7 @@ public class AsyncRetryTest {
   /**
    * @see DeterministicRunnerTest#testRetry()
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncRetry() {
     TestTraceWorkflow client =
@@ -80,6 +82,13 @@ public class AsyncRetryTest {
     @Override
     public List<String> getTrace() {
       return trace;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncRetryWorkflowImpl.class);
     }
   }
 }

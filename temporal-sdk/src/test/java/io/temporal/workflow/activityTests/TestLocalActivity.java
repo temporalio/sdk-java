@@ -26,6 +26,7 @@ import java.util.Optional;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class TestLocalActivity {
 
@@ -38,6 +39,7 @@ public class TestLocalActivity {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivity() {
     LocalActivityTestWorkflow workflowStub =
@@ -80,6 +82,7 @@ public class TestLocalActivity {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivityNoInput() {
     LocalActivityTestWorkflow workflowStub =
@@ -156,6 +159,13 @@ public class TestLocalActivity {
               SDKTestOptions.newActivityOptionsForTaskQueue(taskQueue));
       laResult = normalActivities.activity2(laResult, 123);
       return laResult;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivityWorkflowImpl.class);
     }
   }
 }

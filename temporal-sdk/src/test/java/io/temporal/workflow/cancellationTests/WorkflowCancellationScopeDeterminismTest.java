@@ -16,6 +16,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowCancellationScopeDeterminismTest {
   @Rule
@@ -25,6 +26,7 @@ public class WorkflowCancellationScopeDeterminismTest {
           .setActivityImplementations(new TestActivityImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 60000)
   public void replayCanceledWorkflow() throws Exception {
     for (int i = 0; i < 100; i++) {
@@ -48,6 +50,7 @@ public class WorkflowCancellationScopeDeterminismTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void replayTest() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
@@ -57,6 +60,7 @@ public class WorkflowCancellationScopeDeterminismTest {
   private static final Logger log =
       LoggerFactory.getLogger(WorkflowCancellationScopeDeterminismTest.class);
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void replayBackwardCompatibilityTest() throws Exception {
     // This test validates that a workflow which started before the
@@ -78,6 +82,7 @@ public class WorkflowCancellationScopeDeterminismTest {
     Assert.fail(); // Should have succeeded at least once.
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testDeterministicCancellationScopeOrderFlagIsSetWithTimer() throws Exception {
     TestWorkflow testWorkflow = testWorkflowRule.newWorkflowStub(TestWorkflow.class);
@@ -160,6 +165,13 @@ public class WorkflowCancellationScopeDeterminismTest {
           });
 
       scope.run();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

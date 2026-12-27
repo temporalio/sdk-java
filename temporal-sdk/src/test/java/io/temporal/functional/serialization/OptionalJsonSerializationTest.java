@@ -13,6 +13,9 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class OptionalJsonSerializationTest {
 
@@ -22,6 +25,7 @@ public class OptionalJsonSerializationTest {
           .setWorkflowTypes(CustomerWorkflowWaitForSignalImpl.class, CustomerWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testOptionalArgumentsWorkflowTypedStub() {
     Optional<Customer> customer = Optional.of(new Customer("john", Optional.of("555-55-5555")));
@@ -43,6 +47,7 @@ public class OptionalJsonSerializationTest {
     assertEquals(customer.get().getFirstName(), queryResult.get().getFirstName());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testOptionalArgumentsWorkflowUntypedStub() {
     CustomerWorkflowWaitForSignal workflow =
@@ -154,6 +159,14 @@ public class OptionalJsonSerializationTest {
 
     public void setSsn(Optional<String> ssn) {
       this.ssn = ssn;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          CustomerWorkflowWaitForSignalImpl.class, CustomerWorkflowImpl.class);
     }
   }
 }

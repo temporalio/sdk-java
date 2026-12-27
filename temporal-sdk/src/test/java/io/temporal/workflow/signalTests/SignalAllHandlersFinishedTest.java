@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SignalAllHandlersFinishedTest {
 
@@ -18,6 +19,7 @@ public class SignalAllHandlersFinishedTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestSignalWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void isEveryHandlerFinished() {
     String workflowId = UUID.randomUUID().toString();
@@ -70,6 +72,13 @@ public class SignalAllHandlersFinishedTest {
     public void signal() {
       Workflow.sleep(Duration.ofSeconds(5));
       handlersFinished++;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalWorkflowImpl.class);
     }
   }
 }

@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class PriorityInfoTest {
 
@@ -29,6 +30,7 @@ public class PriorityInfoTest {
           .setActivityImplementations(new PriorityActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPriority() {
     TestWorkflow1 workflowStub =
@@ -180,6 +182,13 @@ public class PriorityInfoTest {
     @Override
     public void mySignal(String arg) {
       received = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestPriority.class, TestPriorityChildWorkflow.class, TestSignalWithStartPriorityWorkflowImpl.class);
     }
   }
 }

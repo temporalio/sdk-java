@@ -22,6 +22,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class SignalTest {
 
@@ -34,6 +37,7 @@ public class SignalTest {
           .setTestTimeoutSeconds(15)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignal() {
     String workflowId = UUID.randomUUID().toString();
@@ -76,6 +80,7 @@ public class SignalTest {
     client2.execute();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalWithStart() {
     String workflowId = UUID.randomUUID().toString();
@@ -142,6 +147,7 @@ public class SignalTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalUntyped() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -218,6 +224,13 @@ public class SignalTest {
       if (signals.size() == 2) {
         promise.complete(null);
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalWorkflowImpl.class);
     }
   }
 }

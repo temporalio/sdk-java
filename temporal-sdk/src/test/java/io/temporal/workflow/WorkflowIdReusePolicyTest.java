@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowIdReusePolicyTest {
 
@@ -17,6 +18,7 @@ public class WorkflowIdReusePolicyTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestMultiArgWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowIdResuePolicy() {
     // When WorkflowIdReusePolicy is not AllowDuplicate the semantics is to get result for the
@@ -54,5 +56,13 @@ public class WorkflowIdReusePolicyTest {
 
     // Setting WorkflowIdReusePolicy to RejectDuplicate or AllowDuplicateFailedOnly does not work as
     // expected. See https://github.com/uber/cadence-java-client/issues/295.
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
+    }
   }
 }

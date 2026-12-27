@@ -9,6 +9,7 @@ import io.temporal.workflow.*;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UpdateLongPollTest {
   private static final int HISTORY_LONG_POLL_TIMEOUT_SECONDS = 20;
@@ -20,6 +21,7 @@ public class UpdateLongPollTest {
           .setWorkflowTypes(WorkflowUpdateImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 3 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
   public void testGetUpdateResults() {
     TestUpdatedWorkflow workflow = testWorkflowRule.newWorkflowStub(TestUpdatedWorkflow.class);
@@ -29,6 +31,7 @@ public class UpdateLongPollTest {
     WorkflowStub.fromTyped(workflow).getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 3 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
   public void testGetUpdateResultsFail() {
     TestUpdatedWorkflow workflow = testWorkflowRule.newWorkflowStub(TestUpdatedWorkflow.class);
@@ -73,6 +76,13 @@ public class UpdateLongPollTest {
     @Override
     public void close() {
       promise.complete(null);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(WorkflowUpdateImpl.class);
     }
   }
 }

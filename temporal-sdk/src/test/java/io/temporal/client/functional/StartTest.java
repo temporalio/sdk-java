@@ -24,6 +24,7 @@ import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+import io.temporal.testing.internal.history.*;
 
 public class StartTest {
 
@@ -31,6 +32,7 @@ public class StartTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestMultiArgWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void startWithDelay() {
     WorkflowOptions workflowOptions =
@@ -57,6 +59,7 @@ public class StartTest {
             workflowExecutionStartedEvents.get(0).getFirstWorkflowTaskBackoff()));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void startNoArgFuncWithRejectDuplicate() {
     WorkflowOptions workflowOptions =
@@ -73,6 +76,7 @@ public class StartTest {
         "func", stubF.func()); // Check that duplicated start just returns the result.
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @CloudTestExclusionNote(
       "This test exercises behavior that is only supported by the local test server.")
   @Category(RequiresLocalServer.class)
@@ -92,6 +96,7 @@ public class StartTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void startTwoArgsFuncWithAllowDuplicate() {
     // Check that duplicated start is not allowed for AllowDuplicate IdReusePolicy
@@ -114,6 +119,7 @@ public class StartTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testStartFunc() {
     WorkflowOptions workflowOptions =
@@ -149,6 +155,7 @@ public class StartTest {
     assertResult("123456", f6Execution);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testStartProc() {
     WorkflowOptions workflowOptions =
@@ -228,5 +235,13 @@ public class StartTest {
         .newUntypedWorkflowStub(
             WorkflowTargetOptions.newBuilder().setWorkflowExecution(execution).build())
         .getResult(Void.class);
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
+    }
   }
 }

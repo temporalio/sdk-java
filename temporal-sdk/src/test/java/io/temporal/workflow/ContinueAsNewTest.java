@@ -17,6 +17,9 @@ import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 @CloudTestExclusionNote(
     "Cloud CI does not provision the custom search attribute used by this suite.")
@@ -31,6 +34,7 @@ public class ContinueAsNewTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestContinueAsNewImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testContinueAsNew() {
     WorkflowOptions options =
@@ -123,6 +127,13 @@ public class ContinueAsNewTest {
       TestContinueAsNew next = Workflow.newContinueAsNewStub(TestContinueAsNew.class, options);
       next.execute(count - 1, continueAsNewTaskQueue);
       throw new RuntimeException("unreachable");
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestContinueAsNewImpl.class);
     }
   }
 }

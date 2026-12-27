@@ -15,6 +15,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityNextRetryDelayTest {
 
@@ -28,6 +31,7 @@ public class ActivityNextRetryDelayTest {
           .setActivityImplementations(activity)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void activityNextRetryDelay() {
     TestWorkflowReturnDuration workflow =
@@ -37,6 +41,7 @@ public class ActivityNextRetryDelayTest {
     Assert.assertEquals(4, activity.getAttemptCount());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void localActivityNextRetryDelay() {
     TestWorkflowReturnDuration workflow =
@@ -102,6 +107,13 @@ public class ActivityNextRetryDelayTest {
 
     public int getAttemptCount() {
       return attemptCount.get();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

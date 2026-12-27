@@ -7,6 +7,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class TimerCallbackBlockedTest {
 
@@ -17,6 +18,7 @@ public class TimerCallbackBlockedTest {
           .build();
 
   /** Test that it is not allowed to block in the timer callback thread. */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTimerCallbackBlocked() {
     WorkflowOptions options =
@@ -45,6 +47,13 @@ public class TimerCallbackBlockedTest {
                 return "timer2Fired";
               })
           .get();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestTimerCallbackBlockedWorkflowImpl.class);
     }
   }
 }

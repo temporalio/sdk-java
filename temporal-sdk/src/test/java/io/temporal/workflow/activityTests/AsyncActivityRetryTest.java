@@ -18,6 +18,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AsyncActivityRetryTest {
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
@@ -29,6 +30,7 @@ public class AsyncActivityRetryTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncActivityRetry() {
     TestWorkflow1 workflowStub =
@@ -49,6 +51,7 @@ public class AsyncActivityRetryTest {
         execution.getWorkflowId(), "testAsyncActivityRetryHistory");
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncActivityRetryReplay() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
@@ -77,6 +80,13 @@ public class AsyncActivityRetryTest {
       this.activities = Workflow.newActivityStub(VariousTestActivities.class, options);
       Async.procedure(activities::heartbeatAndThrowIO).get();
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncActivityRetry.class);
     }
   }
 }

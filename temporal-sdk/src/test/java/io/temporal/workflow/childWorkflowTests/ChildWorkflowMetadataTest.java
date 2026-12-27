@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ChildWorkflowMetadataTest {
 
@@ -34,6 +35,7 @@ public class ChildWorkflowMetadataTest {
   static final String childDetails = "child-details";
   static final String childTimerSummary = "child-timer-summary";
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildWorkflowWithMetaData() {
     WorkflowOptions options =
@@ -109,6 +111,13 @@ public class ChildWorkflowMetadataTest {
               TimerOptions.newBuilder().setSummary(childTimerSummary).build())
           .get();
       return arg.toUpperCase();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestParentWorkflow.class, TestChild.class);
     }
   }
 }

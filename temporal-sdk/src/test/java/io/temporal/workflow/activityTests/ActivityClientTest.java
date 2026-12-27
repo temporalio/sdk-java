@@ -12,6 +12,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityClientTest {
 
@@ -22,12 +23,14 @@ public class ActivityClientTest {
           .setActivityImplementations(new ActivityClientTestActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityGetWorkflowClient() {
     TestWorkflow stub = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow.class);
     Assert.assertEquals("from activity of TestWorkflow", stub.execute(false));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivityGetWorkflowClient() {
     TestWorkflow stub = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow.class);
@@ -84,6 +87,13 @@ public class ActivityClientTest {
       } else {
         return activities.query(Workflow.getInfo().getWorkflowId());
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

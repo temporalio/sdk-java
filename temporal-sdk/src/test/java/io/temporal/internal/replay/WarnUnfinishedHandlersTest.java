@@ -20,6 +20,7 @@ import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.slf4j.LoggerFactory;
+import io.temporal.testing.internal.history.*;
 
 public class WarnUnfinishedHandlersTest {
 
@@ -95,6 +96,7 @@ public class WarnUnfinishedHandlersTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void warnOnWorkflowComplete() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
@@ -104,6 +106,7 @@ public class WarnUnfinishedHandlersTest {
     assertLogs(true);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void doesNotWarnOnWorkflowFail() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
@@ -113,6 +116,7 @@ public class WarnUnfinishedHandlersTest {
     assertLogs(false);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void warnOnWorkflowCancelled() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
@@ -122,6 +126,7 @@ public class WarnUnfinishedHandlersTest {
     assertLogs(true);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void warnOnWorkflowContinueAsNew() {
     WorkflowWithDanglingHandlers workflow = setupWorkflow();
@@ -209,5 +214,12 @@ public class WarnUnfinishedHandlersTest {
     COMPLETE,
     FAIL,
     CONTINUE_AS_NEW,
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalWorkflowImpl.class);
+    }
   }
 }

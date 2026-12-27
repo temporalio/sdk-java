@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class LocalActivityMetadataTest {
 
@@ -27,6 +28,7 @@ public class LocalActivityMetadataTest {
 
   static final String localActivitySummary = "local-activity-summary";
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivityWithMetaData() {
     TestWorkflow1 stub = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -56,6 +58,13 @@ public class LocalActivityMetadataTest {
     @Override
     public String execute(String taskQueue) {
       return activities.activity();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

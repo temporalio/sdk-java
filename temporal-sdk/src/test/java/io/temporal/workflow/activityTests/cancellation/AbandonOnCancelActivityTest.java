@@ -22,6 +22,7 @@ import java.time.Duration;
 import org.junit.AfterClass;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AbandonOnCancelActivityTest {
 
@@ -41,6 +42,7 @@ public class AbandonOnCancelActivityTest {
     activitiesImpl.close();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAbandonOnCancelActivity() throws InterruptedException {
     activitiesImpl.setCompletionClient(
@@ -80,6 +82,13 @@ public class AbandonOnCancelActivityTest {
                   .build());
       testActivities.activityWithDelay(100000, true);
       return "foo";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAbandonOnCancelActivity.class);
     }
   }
 }

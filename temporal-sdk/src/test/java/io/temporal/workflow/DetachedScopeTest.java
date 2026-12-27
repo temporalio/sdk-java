@@ -18,6 +18,7 @@ import org.junit.AfterClass;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class DetachedScopeTest {
 
@@ -38,6 +39,7 @@ public class DetachedScopeTest {
     completionClientActivitiesImpl.close();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testDetachedScope() {
     completionClientActivitiesImpl.setCompletionClient(
@@ -95,6 +97,13 @@ public class DetachedScopeTest {
             .run();
       }
       return "result";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestDetachedCancellationScope.class);
     }
   }
 }

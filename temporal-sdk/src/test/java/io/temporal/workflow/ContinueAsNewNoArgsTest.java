@@ -5,6 +5,9 @@ import io.temporal.testing.internal.TracingWorkerInterceptor;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ContinueAsNewNoArgsTest {
 
@@ -12,6 +15,7 @@ public class ContinueAsNewNoArgsTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestContinueAsNewNoArgsImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testContinueAsNewNoArgs() {
 
@@ -46,6 +50,13 @@ public class ContinueAsNewNoArgsTest {
       } else {
         return "done";
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestContinueAsNewNoArgsImpl.class);
     }
   }
 }

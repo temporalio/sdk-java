@@ -19,6 +19,7 @@ import java.util.Random;
 import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SpeculativeUpdateTest {
   @Rule
@@ -28,6 +29,7 @@ public class SpeculativeUpdateTest {
           .setActivityImplementations(new TestActivities.TestActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 60000)
   public void speculativeUpdateRejected() {
     assumeTrue(
@@ -117,5 +119,12 @@ public class SpeculativeUpdateTest {
 
     @Override
     public void completeValidator() {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestUpdateWorkflowImpl.class);
+    }
   }
 }

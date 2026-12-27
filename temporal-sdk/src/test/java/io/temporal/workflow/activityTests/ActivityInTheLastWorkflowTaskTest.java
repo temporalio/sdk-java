@@ -11,6 +11,7 @@ import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityInTheLastWorkflowTaskTest {
   @Rule
@@ -20,6 +21,7 @@ public class ActivityInTheLastWorkflowTaskTest {
           .setActivityImplementations(new TestActivities.TestActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityInTheLastWorkflowTask() {
     TestWorkflows.TestWorkflowReturnString client =
@@ -40,6 +42,13 @@ public class ActivityInTheLastWorkflowTaskTest {
     public String execute() {
       Async.procedure(activities::sleepActivity, (long) 1000, 0);
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

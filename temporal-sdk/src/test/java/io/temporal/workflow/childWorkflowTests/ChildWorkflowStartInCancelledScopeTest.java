@@ -13,6 +13,7 @@ import io.temporal.workflow.WorkflowMethod;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ChildWorkflowStartInCancelledScopeTest {
 
@@ -22,6 +23,7 @@ public class ChildWorkflowStartInCancelledScopeTest {
           .setWorkflowTypes(TestParentWorkflowImpl.class, TestChildWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testStartChildInCancelledScope() {
     TestParentWorkflow workflow = testWorkflowRule.newWorkflowStub(TestParentWorkflow.class);
@@ -55,5 +57,12 @@ public class ChildWorkflowStartInCancelledScopeTest {
   public static class TestChildWorkflowImpl implements TestWorkflows.NoArgsWorkflow {
     @Override
     public void execute() {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestParentWorkflowImpl.class, TestChildWorkflowImpl.class);
+    }
   }
 }

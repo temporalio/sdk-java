@@ -17,6 +17,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class LongLocalActivityWorkflowTaskHeartbeatBufferedEventTest {
 
@@ -30,6 +31,7 @@ public class LongLocalActivityWorkflowTaskHeartbeatBufferedEventTest {
           .setTestTimeoutSeconds(20)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowCompletionWhileLocalActivityRunning() {
     WorkflowOptions options =
@@ -86,6 +88,13 @@ public class LongLocalActivityWorkflowTaskHeartbeatBufferedEventTest {
     @Override
     public String getState() {
       return "bar";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLongLocalActivityWorkflowTaskHeartbeatWorkflowImpl.class);
     }
   }
 }

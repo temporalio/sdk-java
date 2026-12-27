@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutionException;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class DynamicUpdateTest {
   @Rule
@@ -26,6 +27,7 @@ public class DynamicUpdateTest {
           .setWorkflowTypes(TestDynamicUpdateWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void dynamicUpdate() throws ExecutionException, InterruptedException {
     String workflowId = UUID.randomUUID().toString();
@@ -94,6 +96,13 @@ public class DynamicUpdateTest {
     public String execute(String input) {
       promise.get();
       return updates.stream().reduce("", (a, b) -> a + " " + b);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestDynamicUpdateWorkflowImpl.class);
     }
   }
 }

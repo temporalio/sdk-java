@@ -36,6 +36,9 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class UpdateWithStartTest {
 
@@ -317,6 +320,7 @@ public class UpdateWithStartTest {
     assertNull(results.workflowResult);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void nullUpdateResult() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -339,6 +343,7 @@ public class UpdateWithStartTest {
     assertEquals("Hello Update", WorkflowStub.fromTyped(workflow).getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void onlySendUpdateWhenWorkflowIsAlreadyRunning()
       throws ExecutionException, InterruptedException {
@@ -993,6 +998,16 @@ public class UpdateWithStartTest {
     public Results(Object workflowResult, Object updateResult) {
       this.workflowResult = workflowResult;
       this.updateResult = updateResult;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          WorkflowWithUpdateImpl.class,
+          TestUpdatedWorkflowImpl.class,
+          TestMultiArgWorkflowImpl.class);
     }
   }
 }

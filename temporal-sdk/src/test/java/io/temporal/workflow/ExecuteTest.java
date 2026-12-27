@@ -7,6 +7,7 @@ import java.util.concurrent.ExecutionException;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ExecuteTest {
 
@@ -14,6 +15,7 @@ public class ExecuteTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestMultiArgWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testExecute() throws ExecutionException, InterruptedException {
     TestNoArgsWorkflowFunc stubF =
@@ -68,5 +70,13 @@ public class ExecuteTest {
     Assert.assertEquals("1234", stubP4.query());
     Assert.assertEquals("12345", stubP5.query());
     Assert.assertEquals("123456", stubP6.query());
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
+    }
   }
 }

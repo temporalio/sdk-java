@@ -33,6 +33,10 @@ class WorkflowStubExtTest {
     override fun execute(input: String) = "result:$input"
   }
 
+  @io.temporal.testing.internal.history.ExportHistory(
+    HistoryReplayFactory::class, kotlinCompilerVersion = "1.9.24",
+    kotlinCompilerArguments = ["-language-version", "1.5", "-module-name", "temporal-kotlin_test", "-Xopt-in=kotlin.RequiresOptIn"]
+  )
   @Test
   fun `getResult reified extension should return typed result`() {
     val client = testWorkflowRule.workflowClient
@@ -44,6 +48,10 @@ class WorkflowStubExtTest {
     assertEquals("result:hello", stub.getResult<String>())
   }
 
+  @io.temporal.testing.internal.history.ExportHistory(
+    HistoryReplayFactory::class, kotlinCompilerVersion = "1.9.24",
+    kotlinCompilerArguments = ["-language-version", "1.5", "-module-name", "temporal-kotlin_test", "-Xopt-in=kotlin.RequiresOptIn"]
+  )
   @Test
   fun `getResultAsync reified extension should return typed result via CompletableFuture`() {
     val client = testWorkflowRule.workflowClient
@@ -53,5 +61,18 @@ class WorkflowStubExtTest {
     )
     stub.start("async")
     assertEquals("result:async", stub.getResultAsync<String>().get())
+  }
+
+  class HistoryReplayFactory : io.temporal.testing.internal.history.ReplayFactory {
+    override fun create(): io.temporal.testing.internal.history.ReplayFactory.Session {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+        io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+          .setDataConverter(DefaultDataConverter(JacksonJsonPayloadConverter(KotlinObjectMapperFactory.new()))).build(),
+        io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+        io.temporal.worker.WorkerOptions.getDefaultInstance(),
+        io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+        TestWorkflowImpl::class.java
+      )
+    }
   }
 }

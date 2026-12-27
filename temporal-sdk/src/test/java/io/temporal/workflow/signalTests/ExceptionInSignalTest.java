@@ -15,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ExceptionInSignalTest {
 
@@ -25,6 +26,7 @@ public class ExceptionInSignalTest {
           .setTestTimeoutSeconds(20)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testExceptionInSignal() throws InterruptedException {
     TestSignaledWorkflow signalWorkflow =
@@ -73,6 +75,13 @@ public class ExceptionInSignalTest {
       }
 
       throw new RuntimeException("exception in signal method");
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalExceptionWorkflowImpl.class);
     }
   }
 }

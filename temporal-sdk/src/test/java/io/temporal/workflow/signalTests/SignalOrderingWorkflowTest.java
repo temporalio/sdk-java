@@ -16,6 +16,7 @@ import java.util.List;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SignalOrderingWorkflowTest {
 
@@ -23,6 +24,7 @@ public class SignalOrderingWorkflowTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(SignalOrderingWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalOrderingWorkflow() {
     WorkflowOptions options =
@@ -73,6 +75,13 @@ public class SignalOrderingWorkflowTest {
     @Override
     public void signal(String s) {
       signals.add(s);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(SignalOrderingWorkflowImpl.class);
     }
   }
 }

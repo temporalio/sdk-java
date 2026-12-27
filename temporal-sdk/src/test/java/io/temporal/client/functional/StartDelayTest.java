@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class StartDelayTest {
 
@@ -28,6 +29,7 @@ public class StartDelayTest {
           .setUseTimeskipping(false)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void startWithDelay() {
     WorkflowOptions workflowOptions =
@@ -70,6 +72,13 @@ public class StartDelayTest {
     @Override
     public String update() {
       throw new UnsupportedOperationException();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestNoArgsWorkflowsFuncImpl.class);
     }
   }
 }

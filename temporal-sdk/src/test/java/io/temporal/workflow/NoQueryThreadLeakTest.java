@@ -9,6 +9,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class NoQueryThreadLeakTest {
 
@@ -16,6 +17,7 @@ public class NoQueryThreadLeakTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestNoQueryWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 30_000)
   public void testNoQueryThreadLeak() throws InterruptedException {
     QueryableWorkflow client =
@@ -58,6 +60,13 @@ public class NoQueryThreadLeakTest {
     @Override
     public void mySignal(String value) {
       promise.complete(null);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestNoQueryWorkflowImpl.class);
     }
   }
 }

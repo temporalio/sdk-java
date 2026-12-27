@@ -13,6 +13,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UntypedSignalExternalWorkflowTest {
 
@@ -23,6 +24,7 @@ public class UntypedSignalExternalWorkflowTest {
               TestUntypedSignalExternalWorkflow.class, UntypedSignalingChildImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUntypedSignalExternalWorkflow() {
     WorkflowOptions options =
@@ -62,6 +64,14 @@ public class UntypedSignalExternalWorkflowTest {
       ExternalWorkflowStub parent = Workflow.newUntypedExternalWorkflowStub(parentWorkflowId);
       parent.signal("testSignal", "World");
       return greeting;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestUntypedSignalExternalWorkflow.class, UntypedSignalingChildImpl.class);
     }
   }
 }

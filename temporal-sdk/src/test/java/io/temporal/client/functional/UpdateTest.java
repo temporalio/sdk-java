@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.concurrent.*;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UpdateTest {
 
@@ -25,6 +26,7 @@ public class UpdateTest {
               UpdateTest.LongWorkflowWithUpdateImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateNonExistentWorkflow() {
     TestWorkflows.TestUpdatedWorkflow workflow =
@@ -34,6 +36,7 @@ public class UpdateTest {
     assertThrows(WorkflowNotFoundException.class, () -> workflow.update("some-value"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void pollUpdateNonExistentWorkflow() {
     WorkflowStub workflowStub =
@@ -49,6 +52,7 @@ public class UpdateTest {
     assertEquals(io.grpc.Status.Code.NOT_FOUND, sre.getStatus().getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateNonExistentWorkflowUntyped() {
     WorkflowStub workflowStub =
@@ -64,6 +68,7 @@ public class UpdateTest {
                 "update", WorkflowUpdateStage.ACCEPTED, Void.class, "some-value"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateCompletedWorkflow() {
     TestWorkflows.TestUpdatedWorkflow workflow =
@@ -76,6 +81,7 @@ public class UpdateTest {
     assertThrows(WorkflowNotFoundException.class, () -> workflow.update("some-value"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateCompletedWorkflowUntyped() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -99,6 +105,7 @@ public class UpdateTest {
                 "update", WorkflowUpdateStage.ACCEPTED, Void.class, "some-value"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateWorkflowDuplicateId() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -156,6 +163,7 @@ public class UpdateTest {
     assertEquals("some-value", handle.getResultAsync().get());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateWorkflowReuseOptions() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -189,6 +197,7 @@ public class UpdateTest {
     assertEquals("complete", workflowStub.getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void startUpdateWithStartWithUntypedStub() {
     String workflowId = UUID.randomUUID().toString();
@@ -241,6 +250,7 @@ public class UpdateTest {
     assertEquals("complete", workflowStub2.getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void executeUpdateWithStartWithUntypedStub() {
     String workflowId = UUID.randomUUID().toString();
@@ -333,5 +343,13 @@ public class UpdateTest {
 
     @Override
     public void completeValidator() {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          QuickWorkflowWithUpdateImpl.class, LongWorkflowWithUpdateImpl.class);
+    }
   }
 }

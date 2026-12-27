@@ -8,6 +8,7 @@ import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 /**
  * These tests are covering the situation when a getResult wait time crosses a boundary of when
@@ -26,6 +27,7 @@ public class GetResultsSyncOverMaximumLongPollWaitTest {
           .setWorkflowTypes(TestWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 2 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
   public void testGetResults() {
     TestWorkflows.NoArgsWorkflow workflow =
@@ -38,6 +40,13 @@ public class GetResultsSyncOverMaximumLongPollWaitTest {
     @Override
     public void execute() {
       Workflow.sleep(Duration.ofSeconds(3 * HISTORY_LONG_POLL_TIMEOUT_SECONDS / 2));
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

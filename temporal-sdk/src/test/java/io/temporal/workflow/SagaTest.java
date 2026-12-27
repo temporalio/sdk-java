@@ -10,6 +10,7 @@ import io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestNoArgsWorkf
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SagaTest {
 
@@ -23,6 +24,7 @@ public class SagaTest {
           .setActivityImplementations(new TestActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSaga() {
     TestSagaWorkflow sagaWorkflow =
@@ -48,6 +50,7 @@ public class SagaTest {
             "activity Activity2");
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSagaParallelCompensation() {
     TestSagaWorkflow sagaWorkflow =
@@ -126,6 +129,16 @@ public class SagaTest {
     @Override
     public String update() {
       throw new UnsupportedOperationException();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestSagaWorkflowImpl.class,
+          TestCompensationWorkflowImpl.class,
+          TestNoArgsWorkflowsFuncImpl.class);
     }
   }
 }

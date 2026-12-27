@@ -16,6 +16,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class NonSerializableArgumentsInActivityTest {
 
@@ -29,6 +30,7 @@ public class NonSerializableArgumentsInActivityTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testNonSerializableArgumentsInActivity() {
     TestWorkflow1 workflowStub =
@@ -79,5 +81,12 @@ public class NonSerializableArgumentsInActivityTest {
 
     @Override
     public void execute(int arg) {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestNonSerializableArgumentsInActivityWorkflow.class);
+    }
   }
 }

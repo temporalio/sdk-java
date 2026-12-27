@@ -19,6 +19,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class UpdateWithLocalActivityTest {
 
@@ -34,6 +37,7 @@ public class UpdateWithLocalActivityTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUpdateWithLocalActivities() {
     String workflowId = UUID.randomUUID().toString();
@@ -112,6 +116,13 @@ public class UpdateWithLocalActivityTest {
       if (updates.size() >= 2) {
         throw new RuntimeException("Received more then 2 update requests");
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestUpdateWorkflowImpl.class);
     }
   }
 }

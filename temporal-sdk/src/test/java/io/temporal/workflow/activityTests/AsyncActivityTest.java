@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AsyncActivityTest {
   private static final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
@@ -27,6 +28,7 @@ public class AsyncActivityTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncActivity() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -79,6 +81,13 @@ public class AsyncActivityTest {
       List<UUID> uuidsResult = Async.function(testActivities::activityUUIDList, uuids).get();
       assertEquals(uuids, uuidsResult);
       return "workflow";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncActivityWorkflowImpl.class);
     }
   }
 }

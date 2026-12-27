@@ -38,6 +38,7 @@ import java.util.Collections;
 import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.Mockito;
+import io.temporal.testing.internal.history.*;
 
 @Issue("https://github.com/temporalio/sdk-java/issues/1371")
 public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
@@ -53,6 +54,7 @@ public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
 
   private WorkflowStateMachines stateMachines;
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void queryIsOutdated() throws Throwable {
     TestWorkflows.TestWorkflowWithQuery noArgsWorkflow =
@@ -184,6 +186,13 @@ public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
     @Override
     public String query() {
       return QUERY_RESULT;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(WorkflowWithLocalActivityInASecondWorkflowTask.class);
     }
   }
 }

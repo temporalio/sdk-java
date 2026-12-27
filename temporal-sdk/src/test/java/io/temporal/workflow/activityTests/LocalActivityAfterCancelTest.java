@@ -18,6 +18,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class LocalActivityAfterCancelTest {
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
@@ -29,6 +30,7 @@ public class LocalActivityAfterCancelTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void localActivityAfterChildWorkflowCanceled() {
     TestWorkflow1 workflowStub =
@@ -41,6 +43,7 @@ public class LocalActivityAfterCancelTest {
         EventType.EVENT_TYPE_WORKFLOW_EXECUTION_CANCELED, exception.getWorkflowCloseEventType());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivityAfterChildWorkflowCanceledReplay() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
@@ -89,6 +92,13 @@ public class LocalActivityAfterCancelTest {
         }
       }
       return "dsadsa";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivityRetry.class, BlockingWorkflow.class);
     }
   }
 }
