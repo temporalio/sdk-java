@@ -65,6 +65,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void maximumAttemptsReached_startToCloseTimingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.SLEEP), 1, 100);
@@ -106,6 +107,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void maximumAttemptsReached_twiceStartToCloseTimingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.SLEEP), 2, 100);
@@ -154,6 +156,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void maximumAttemptsReached_threeStartToCloseTimingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.SLEEP), 3, 100);
@@ -204,6 +207,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void maximumAttemptsReached_failing_startToCloseTimingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Arrays.asList(Outcome.FAIL, Outcome.SLEEP), 2, 5);
@@ -253,6 +257,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(LimitedSlotsReplayFactory.class)
   public void scheduleToStartTimeout(boolean local) throws InterruptedException {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.SLEEP), 2, 100);
@@ -317,6 +322,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void scheduleToCloseTimeout_startToCloseTimingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.SLEEP), 1, 100);
@@ -359,6 +365,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void scheduleToCloseTimeout_twiceStartToCloseTimingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.SLEEP), 2, 100);
@@ -410,6 +417,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void scheduleToCloseTimeout_failing_twiceStartToCloseTimingOut(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Arrays.asList(Outcome.FAIL, Outcome.SLEEP, Outcome.SLEEP), 3, 5);
@@ -460,6 +468,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void scheduleToCloseTimeout_startToClose_failing_startToCloseTimingOut(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Arrays.asList(Outcome.SLEEP, Outcome.FAIL, Outcome.SLEEP), 3, 5);
@@ -504,6 +513,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void scheduleToCloseTimeout_failingActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.FAIL), 3, -1);
@@ -544,6 +554,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void scheduleToCloseTimeout_timingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Collections.singletonList(Outcome.SLEEP), 1, 100);
@@ -590,6 +601,7 @@ public class ActivityTimeoutTest {
    */
   @Test
   @Parameters({"false", "true"})
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutReplayFactory.class)
   public void scheduleToCloseTimeout_failing_timingOutActivity(boolean local) {
     ControlledActivityImpl activity =
         new ControlledActivityImpl(Arrays.asList(Outcome.FAIL, Outcome.SLEEP), 2, 100);
@@ -637,6 +649,7 @@ public class ActivityTimeoutTest {
    * <p>Heartbeats are currently not applicable to local activities.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HeartbeatScheduleReplayFactory.class)
   public void scheduleToClose_heartbeatTimeoutDetails() {
     Worker worker = testWorkflowRule.getWorker();
     worker.registerWorkflowImplementationTypes(TestHeartbeatTimeoutScheduleToClose.class);
@@ -675,6 +688,7 @@ public class ActivityTimeoutTest {
    * <p>Heartbeats are currently not applicable to local activities.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HeartbeatAttemptsReplayFactory.class)
   public void maxRetries_heartbeatTimeoutDetails() {
     Worker worker = testWorkflowRule.getWorker();
     worker.registerWorkflowImplementationTypes(TestHeartbeatTimeoutMaxAttempts.class);
@@ -814,6 +828,40 @@ public class ActivityTimeoutTest {
 
       fail();
       return "unexpected completion";
+    }
+  }
+
+  public static class TimeoutReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(
+          TestActivityTimeoutWorkflowImpl.class);
+    }
+  }
+  public static class LimitedSlotsReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder().setMaxConcurrentActivityExecutionSize(1)
+              .setMaxConcurrentLocalActivityExecutionSize(1).build(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          TestActivityTimeoutWorkflowImpl.class);
+    }
+  }
+  public static class HeartbeatScheduleReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(
+          TestHeartbeatTimeoutScheduleToClose.class);
+    }
+  }
+  public static class HeartbeatAttemptsReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(
+          TestHeartbeatTimeoutMaxAttempts.class);
     }
   }
 }
