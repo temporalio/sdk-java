@@ -225,11 +225,13 @@ public final class HistoryCollector implements ClientInterceptor {
     for (Field field : diagnosticRules) {
       int order = field.getAnnotation(org.junit.Rule.class).order();
       if (sdkOrder == -1 || order == -1 || order <= sdkOrder) {
-        ambiguous.add(
-            field.getDeclaringClass().getName()
-                + "#"
-                + field.getName()
-                + " (TestName must be explicitly ordered inside the SDK rule)");
+        if (!HistoryCaptureOptions.requiresHostFinalization()) {
+          ambiguous.add(
+              field.getDeclaringClass().getName()
+                  + "#"
+                  + field.getName()
+                  + " (TestName must be explicitly ordered inside the SDK rule)");
+        }
       }
     }
     if (sdkRules != 1 || !ambiguous.isEmpty()) {
@@ -457,6 +459,10 @@ public final class HistoryCollector implements ClientInterceptor {
       manifest.put("sdk_version", Version.LIBRARY_VERSION);
       manifest.put("workflow_environment", "local");
       manifest.put("source_revision", revision);
+      if (HistoryCaptureOptions.requiresHostFinalization()) {
+        manifest.put("publication_policy", "requires_exact_host_outcome");
+        manifest.put("capture_session", HistoryCaptureOptions.captureSession());
+      }
       manifest.put("test_id", test);
       manifest.put("replay_factory", factory);
       manifest.put("replay_language", kotlinCompilerVersion.isEmpty() ? "java" : "kotlin");
