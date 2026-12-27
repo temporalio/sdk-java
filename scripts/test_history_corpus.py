@@ -101,6 +101,9 @@ class CorpusTest(unittest.TestCase):
                 corpus.TESTS + "/java/example/Test.java": b"original workflow source",
                 "temporal-kotlin/src/test/kotlin/example/KotlinTest.kt": b"original Kotlin source",
                 "temporal-testing/src/test/java/example/JupiterTest.java": b"original Jupiter source",
+                "temporal-sdk/src/virtualThreadTests/java/example/VirtualTest.java": b"original virtual-thread source",
+                "temporal-sdk/src/jackson3Tests/java/example/ConverterTest.java": b"original Jackson3 source",
+                "contrib/models/src/test/java/example/ContributedTest.java": b"original contributed source",
             }.items():
                 entry = tarfile.TarInfo(name)
                 entry.size = len(data)
@@ -111,9 +114,14 @@ class CorpusTest(unittest.TestCase):
                 corpus.TESTS + "/java/example/Test.java\n"
                 "temporal-kotlin/src/test/kotlin/example/KotlinTest.kt\n"
                 "temporal-testing/src/test/java/example/JupiterTest.java\n"
+                "temporal-sdk/src/virtualThreadTests/java/example/VirtualTest.java\n"
+                "temporal-sdk/src/jackson3Tests/java/example/ConverterTest.java\n"
+                "contrib/models/src/test/java/example/ContributedTest.java\n"
             ).encode()
-            with patch.object(corpus, "git", side_effect=[listing, archive_bytes.getvalue()]):
+            with patch.object(corpus, "git", side_effect=[listing, archive_bytes.getvalue()]) as commands:
                 sourcepath = corpus.extract(root, "a" * 40, root / "extracted")
+            self.assertIn("temporal-sdk/src/virtualThreadTests", commands.call_args_list[1].args)
+            self.assertIn("temporal-sdk/src/jackson3Tests", commands.call_args_list[1].args)
             history = sourcepath[1] / "io/temporal/testing/internal/history"
             self.assertEqual((history / "ReplaySessions.java").read_bytes(),
                              b"historical replay configuration")
@@ -126,6 +134,12 @@ class CorpusTest(unittest.TestCase):
             self.assertEqual(
                 corpus.factory_source(sourcepath, "example.JupiterTest$Factory", "java").read_bytes(),
                 b"original Jupiter source")
+            self.assertEqual(
+                corpus.factory_source(sourcepath, "example.VirtualTest$Factory", "java").read_bytes(),
+                b"original virtual-thread source")
+            self.assertEqual(
+                corpus.factory_source(sourcepath, "example.ContributedTest$Factory", "java").read_bytes(),
+                b"original contributed source")
 
     def test_kotlin_reproduction_requires_exact_producing_compiler(self):
         with tempfile.TemporaryDirectory() as temporary:

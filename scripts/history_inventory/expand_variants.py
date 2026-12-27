@@ -2,9 +2,10 @@
 from pathlib import Path
 import collections
 import json
+import os
 import re
 
-stage = Path("build/history-corpus/maximal")
+stage = Path(os.environ.get("HISTORY_INVENTORY_STAGE", "build/history-corpus/maximal"))
 files = [json.loads(line) for language in ["java", "kotlin"]
          for line in (stage / (language + "-syntax.jsonl")).read_text().splitlines()]
 classes = {c["name"]: {**c, "file": f} for f in files for c in f["classes"]}
@@ -33,7 +34,7 @@ def parent(name):
 rows = []
 abstract = []
 for name, cls in classes.items():
-    if not re.search(r"/src/(?:test|java\d+Test|integrationTest)", cls["path"]):
+    if not re.search(r"/src/[^/]*test[^/]*/", cls["path"], re.I):
         continue
     if "anonymous@" in name or cls.get("kind") not in {"CLASS", "RECORD"}:
         continue

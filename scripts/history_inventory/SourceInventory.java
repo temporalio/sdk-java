@@ -56,6 +56,8 @@ public final class SourceInventory {
             : owners.peek().get("name") + "$" + simple;
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("name", name); row.put("path", path); row.put("line", line(tree));
+        row.put("source_start", position(tree));
+        row.put("source_end", trees.getSourcePositions().getEndPosition(unit, tree));
         row.put("kind", tree.getKind().name()); row.put("annotations", annotations(tree.getModifiers()));
         row.put("modifiers", tree.getModifiers().getFlags().toString());
         row.put("extends", text(tree.getExtendsClause()));
@@ -86,6 +88,8 @@ public final class SourceInventory {
         if (owners.isEmpty()) return null;
         Map<String, Object> method = new LinkedHashMap<>();
         method.put("name", tree.getName().toString()); method.put("line", line(tree));
+        method.put("source_start", position(tree));
+        method.put("source_end", trees.getSourcePositions().getEndPosition(unit, tree));
         method.put("annotations", annotations(tree.getModifiers()));
         method.put("parameters", tree.getParameters().toString());
         method.put("return_type", text(tree.getReturnType()));

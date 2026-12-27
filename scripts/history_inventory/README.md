@@ -16,6 +16,27 @@ Java uses the public compiler tree API; Kotlin uses its pinned compiler PSI.
 The discovery helpers use Java 8 source syntax but compile against the installed
 JDK compiler API, which is not included in `javac --release 8`'s Java SE API image.
 
+To inventory a different immutable release without carrying over another
+release's failure or eligibility decisions, first materialize its plain source
+archive and pass explicit inputs:
+
+```sh
+python3 scripts/history_inventory/discover.py \
+  --java-home "$JAVA_HOME" \
+  --kotlin-parser-classpath /path/to/pinned-kotlin-parser-classpath.txt \
+  --source-root /path/to/original-release-archive \
+  --source-revision FULL_RELEASE_COMMIT \
+  --output build/history-corpus/release-inventory \
+  --ignore-prior-decisions
+```
+
+The Git commit supplies the tracked input list; source hashes refer to the
+selected archive. Test classification includes all source sets whose names
+contain `test`, case-insensitively, including `jackson3Tests` and
+`virtualThreadTests`. Source definitions and their parameter-provider evidence
+remain separate from actual captured instances. Prior-release exclusions are
+not automatically evidence about a new release.
+
 Outputs are under `build/history-corpus/maximal`:
 
 - `inventory.json`: source method definitions, fixture/backend evidence, local

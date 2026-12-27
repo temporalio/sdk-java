@@ -44,6 +44,8 @@ public final class KotlinSourceInventory {
             row.put("name", owners.isEmpty() ? file.getPackageFqName() + "." + simple
                 : owners.peek().get("name") + "$" + simple);
             row.put("path", name); row.put("line", line(source, declaration.getTextOffset()));
+            row.put("source_start", declaration.getTextRange().getStartOffset());
+            row.put("source_end", declaration.getTextRange().getEndOffset());
             row.put("annotations", annotations(declaration));
             row.put("modifiers", declaration.getModifierList() == null ? "" : declaration.getModifierList().getText());
             row.put("kind", declaration instanceof KtClass && ((KtClass) declaration).isInterface() ? "INTERFACE" : "CLASS");
@@ -77,6 +79,8 @@ public final class KotlinSourceInventory {
             if (!owners.isEmpty()) {
               Map<String, Object> row = new LinkedHashMap<>();
               row.put("name", declaration.getName()); row.put("line", line(source, declaration.getTextOffset()));
+              row.put("source_start", declaration.getTextRange().getStartOffset());
+              row.put("source_end", declaration.getTextRange().getEndOffset());
               row.put("annotations", annotations(declaration));
               row.put("parameters", declaration.getValueParameterList() == null ? "" : declaration.getValueParameterList().getText());
               row.put("body", declaration.getBodyExpression() == null ? "" : declaration.getBodyExpression().getText());

@@ -2,9 +2,10 @@
 from pathlib import Path
 import collections
 import json
+import os
 import re
 
-stage = Path("build/history-corpus/maximal")
+stage = Path(os.environ.get("HISTORY_INVENTORY_STAGE", "build/history-corpus/maximal"))
 files = [json.loads(line) for line in (stage / "java-syntax.jsonl").read_text().splitlines()]
 classes = {c["name"]: {**c, "file": f} for f in files for c in f["classes"]}
 canonical = {name.replace("$", "."): name for name in classes}

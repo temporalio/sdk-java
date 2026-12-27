@@ -25,6 +25,24 @@ import org.junit.runners.model.Statement;
 
 class HistoryCollectorTest {
   @Test
+  void sourceValidationIncludesContributedAndNamedTestSuites() {
+    java.util.List<String> paths =
+        HistoryCollector.replaySourcePaths(
+            "contrib/example/src/test/java/example/WorkflowTest.java\n"
+                + "temporal-test-server/src/test/java/example/ServerTest.java\n"
+                + "temporal-sdk/src/virtualThreadTests/java/example/VirtualTest.java\n"
+                + "temporal-sdk/src/jackson3Tests/java/example/ConverterTest.java\n"
+                + "temporal-sdk/src/main/java/example/Engine.java\n"
+                + "contrib/example/build.gradle\n");
+    assertTrue(paths.contains("contrib/example/src/test"));
+    assertTrue(paths.contains("temporal-test-server/src/test"));
+    assertTrue(paths.contains("temporal-sdk/src/virtualThreadTests"));
+    assertTrue(paths.contains("temporal-sdk/src/jackson3Tests"));
+    assertTrue(paths.contains("contrib/example/build.gradle"));
+    assertFalse(paths.contains("temporal-sdk/src/main"));
+  }
+
+  @Test
   void collectorInstallsOnDefaultServiceOptions() {
     HistoryCollector collector = new HistoryCollector();
     assertTrue(collector.install(null).getGrpcClientInterceptors().contains(collector));

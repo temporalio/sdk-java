@@ -107,7 +107,7 @@ def extract(repository, revision, destination):
     """Extract only immutable test/support sources, never Git history or an SDK implementation."""
     tracked = git(repository, "ls-tree", "-r", "--name-only", revision).decode().splitlines()
     roots = sorted({match.group(1) for path in tracked
-                    if (match := re.match(r"(.+/src/(?:test|java\d+Test|integrationTest))/", path))})
+                    if (match := re.match(r"(.+/src/[^/]*test[^/]*)/", path, re.I))})
     archive = git(repository, "archive", "--format=tar", revision, *roots, SUPPORT)
     destination.mkdir(parents=True, exist_ok=True)
     with tarfile.open(fileobj=io.BytesIO(archive)) as source:

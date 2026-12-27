@@ -16,17 +16,30 @@ def provenance = new JsonSlurper().parse(new File(stage, 'source-provenance.json
 def release = provenance.release
 def sourceRoot = new File(provenance.source_root)
 def javaTests = new File(sourceRoot, 'temporal-sdk/src/test/java')
+def javaRoots = (provenance.java_source_roots ?: ['temporal-sdk/src/test/java']).collect {
+    new File(sourceRoot, it)
+}
 def kotlinTests = new File(sourceRoot, 'temporal-kotlin/src/test/kotlin')
 def support = new File(provenance.support_root)
 def compiled = new File(stage, 'capture-java-classes')
 def infrastructure = new File(stage, 'published-infrastructure')
+configurations { historyMockitoAgent }
 configurations { releaseRuntime }
 dependencies {
     ['temporal-sdk', 'temporal-testing', 'temporal-kotlin', 'temporal-envconfig'].each {
         releaseRuntime "io.temporal:${it}:${release}"
     }
+    (provenance.additional_sdk_modules ?: []).each {
+        releaseRuntime "io.temporal:${it}:${release}"
+    }
     releaseRuntime 'junit:junit:4.13.2'
     releaseRuntime 'ch.qos.logback:logback-classic:1.2.11'
+    releaseRuntime 'org.mockito:mockito-core:5.14.2'
+    releaseRuntime 'pl.pragmatists:JUnitParams:1.1.1'
+    releaseRuntime('com.jayway.jsonpath:json-path:2.9.0') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    historyMockitoAgent 'net.bytebuddy:byte-buddy-agent:1.15.4'
 }
 configurations.testImplementation.extendsFrom(configurations.releaseRuntime)
 sourceSets {
@@ -43,7 +56,12 @@ sourceSets {
 }
 tasks.register('compileHistoryJava', JavaCompile) {
     source provenance.java_test_methods.keySet().collect {
-        new File(javaTests, it.replace('.', '/') + '.java')
+        def name = it.replace('.', '/') + '.java'
+        def matches = javaRoots.collect { directory -> new File(directory, name) }.findAll { it.isFile() }
+        if (matches.size() != 1) {
+            throw new GradleException("Expected one original source for ${it}; found ${matches}")
+        }
+        matches.first()
     }
     source fileTree(new File(support, 'io/temporal/testing/internal/history')) {
         include '*.java'
@@ -53,7 +71,7 @@ tasks.register('compileHistoryJava', JavaCompile) {
     classpath = configurations.releaseRuntime
     destinationDirectory = compiled
     options.release = 8
-    options.sourcepath = files(javaTests, support)
+    options.sourcepath = files(javaRoots, support)
     options.compilerArgs += ['-Xprefer:source']
 }
 tasks.named('compileTestKotlin') {
@@ -95,6 +113,7 @@ def configureCapture = { task, methods ->
     task.maxParallelForks = 1
     task.maxHeapSize = '1g'
     task.forkEvery = 1
+    task.jvmArgs "-javaagent:${configurations.historyMockitoAgent.singleFile}"
     task.outputs.upToDateWhen { false }
     task.environment 'USE_EXTERNAL_SERVICE', 'true'
     task.environment 'TEMPORAL_TEST_ENV_CONFIG_SERVER', 'false'
@@ -115,7 +134,9 @@ def configureCapture = { task, methods ->
 tasks.register('captureJava', Test) {
     dependsOn 'compileHistoryJava', 'verifyArtifacts'
     testClassesDirs = files(compiled)
-    classpath = files(compiled, new File(sourceRoot, 'temporal-sdk/src/test/resources'),
+    classpath = files(compiled,
+                      (provenance.java_resource_roots ?: ['temporal-sdk/src/test/resources'])
+                          .collect { new File(sourceRoot, it) },
                       configurations.releaseRuntime)
     configureCapture(delegate, provenance.java_test_methods)
     reports.junitXml.outputLocation = new File(stage, 'java-junit')

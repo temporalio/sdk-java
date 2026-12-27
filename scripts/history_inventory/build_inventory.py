@@ -3,12 +3,15 @@ from pathlib import Path
 import collections
 import hashlib
 import json
+import os
 import re
 import subprocess
 
-ROOT = Path.cwd()
-STAGE = ROOT / "build/history-corpus/maximal"
-REVISION = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+ROOT = Path(os.environ.get("HISTORY_INVENTORY_ROOT", Path.cwd()))
+STAGE = Path(os.environ.get("HISTORY_INVENTORY_STAGE", ROOT / "build/history-corpus/maximal"))
+REVISION = os.environ.get("HISTORY_INVENTORY_REVISION") or subprocess.check_output(
+    ["git", "rev-parse", "HEAD"], text=True).strip()
+IGNORE_PRIOR_DECISIONS = os.environ.get("HISTORY_INVENTORY_IGNORE_PRIOR_DECISIONS") == "True"
 files = []
 for language in ["java", "kotlin"]:
     for line in (STAGE / (language + "-syntax.jsonl")).read_text().splitlines():
@@ -93,7 +96,7 @@ def reachable(owner, method):
 
 rows = []
 for file in files:
-    if not re.search(r"/src/(?:test|java\d+Test|integrationTest)", file["path"]):
+    if not re.search(r"/src/[^/]*test[^/]*/", file["path"], re.I):
         continue
     for cls in file["classes"]:
         for method in cls["methods"]:
@@ -152,12 +155,12 @@ for file in files:
             if existing:
                 status = "export_enabled"
                 reasons.append("Committed export annotation; validation receipts tracked separately")
-            elif test_id == "io.temporal.workflow.updateTest.UpdateTest#testUpdateResets":
+            elif not IGNORE_PRIOR_DECISIONS and test_id == "io.temporal.workflow.updateTest.UpdateTest#testUpdateResets":
                 status = "approved_diagnostic_exclusion"
                 reasons.append("Original terminated run fails stock replay at event16; raw original/successor diagnostics preserved")
             elif file["language"] == "kotlin" and (fixture_types or evidence):
                 status = "pending_kotlin_replay_source_and_configuration_audit"
-                reasons.append("JVM history producer candidate; current source runner compiles Java only, Kotlin source/class reconstruction needs explicit support")
+                reasons.append("Kotlin history producer candidate; original release source, fixtures and replay configuration require audit")
             elif any(r["type"] != "SDKTestWorkflowRule" or "ClassRule" in ann_names(r["annotations"])
                      for r in rules) and (fixture_types or evidence):
                 status = "pending_alternate_fixture_or_rule_lifecycle_audit"
@@ -199,7 +202,8 @@ for file in files:
                 "instance_count_reason": "Definition inventory; parameter/provider expansion must be confirmed by test discovery/runtime receipts",
             })
 
-decisions = json.loads((Path(__file__).parent / "decisions.json").read_text())
+decisions = {} if IGNORE_PRIOR_DECISIONS else json.loads(
+    (Path(__file__).parent / "decisions.json").read_text())
 for row in rows:
     decision = decisions.get(row["test_id"])
     if decision:
@@ -216,7 +220,9 @@ for row in rows:
 
 summary = {
     "source_revision": REVISION,
-    "working_tree_status": subprocess.check_output(["git", "status", "--porcelain"], text=True),
+    "working_tree_status": ("Materialized immutable source archive"
+                            if os.environ.get("HISTORY_INVENTORY_ARCHIVE") == "True"
+                            else subprocess.check_output(["git", "status", "--porcelain"], text=True)),
     "java_ast_files": sum(f["language"] == "java" for f in files),
     "kotlin_psi_files": sum(f["language"] == "kotlin" for f in files),
     "test_definitions": len(rows), "export_enabled": sum(row["status"] == "export_enabled" for row in rows),

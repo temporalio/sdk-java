@@ -54,6 +54,7 @@ public final class HistoryCollector implements ClientInterceptor {
   private boolean requiresNexusEndpoint;
   private String kotlinCompilerVersion;
   private List<String> kotlinCompilerArguments;
+  private List<String> sourcePaths;
   private int observedExecutions;
   private int omittedWithoutCompletedTask;
 
@@ -150,12 +151,14 @@ public final class HistoryCollector implements ClientInterceptor {
         throw new IllegalArgumentException("Expected immutable archived source revision");
       }
       revision = git(repository, "rev-parse", archivedRevision + "^{commit}").trim();
+      sourcePaths = replaySourcePaths(git(repository, "ls-tree", "-r", "--name-only", revision));
       verifyArchive(Paths.get(System.getenv("TEMPORAL_TEST_HISTORY_SOURCE_ROOT")));
     } else {
       revision = git(repository, "rev-parse", "HEAD").trim();
+      sourcePaths = replaySourcePaths(git(repository, "ls-tree", "-r", "--name-only", revision));
       List<String> arguments =
           new ArrayList<>(Arrays.asList("status", "--porcelain", "--untracked-files=all", "--"));
-      arguments.addAll(SOURCE_PATHS);
+      arguments.addAll(sourcePaths);
       String dirty = git(repository, arguments.toArray(new String[0]));
       if (!dirty.trim().isEmpty()) {
         throw new IllegalStateException(
@@ -218,9 +221,26 @@ public final class HistoryCollector implements ClientInterceptor {
     }
   }
 
+  static List<String> replaySourcePaths(String tracked) {
+    Set<String> paths = new LinkedHashSet<>(SOURCE_PATHS);
+    java.util.regex.Pattern testRoot =
+        java.util.regex.Pattern.compile(
+            "^(.+/src/[^/]*test[^/]*)/", java.util.regex.Pattern.CASE_INSENSITIVE);
+    for (String path : tracked.split("\n")) {
+      java.util.regex.Matcher match = testRoot.matcher(path);
+      if (match.find()) {
+        paths.add(match.group(1));
+      }
+      if (path.endsWith(".gradle")) {
+        paths.add(path);
+      }
+    }
+    return new ArrayList<>(paths);
+  }
+
   private void verifyArchive(Path root) throws Exception {
     List<String> arguments = new ArrayList<>(Arrays.asList("ls-tree", "-r", revision, "--"));
-    arguments.addAll(SOURCE_PATHS);
+    arguments.addAll(sourcePaths);
     Set<Path> expected = new HashSet<>();
     for (String entry : git(repository, arguments.toArray(new String[0])).split("\n")) {
       if (entry.isEmpty()) {
@@ -240,7 +260,7 @@ public final class HistoryCollector implements ClientInterceptor {
       }
       expected.add(file);
     }
-    for (String source : SOURCE_PATHS) {
+    for (String source : sourcePaths) {
       Path path = root.resolve(source);
       if (!Files.exists(path)) {
         continue;
