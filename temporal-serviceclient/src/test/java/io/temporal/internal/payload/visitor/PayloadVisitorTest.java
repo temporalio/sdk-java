@@ -34,7 +34,9 @@ import java.util.Map;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -894,6 +896,85 @@ public class PayloadVisitorTest {
               .getPayloads(0)
               .getData()
               .toStringUtf8());
+    }
+  }
+
+  @Test
+  public void manyQueuedVisitsStartWithoutDeepeningTheStack() throws Exception {
+    QueuedVisits queued = new QueuedVisits(5000, 3);
+    queued.settleFirstOnSmallStack(null);
+    queued.settleRest();
+    queued.result.get(5, TimeUnit.SECONDS);
+    assertEquals(5000, queued.visits.get());
+  }
+
+  @Test
+  public void failureAheadOfManyQueuedVisitsSkipsThemWithoutDeepeningTheStack() throws Exception {
+    QueuedVisits queued = new QueuedVisits(5000, 3);
+    TestVisitorException boom = new TestVisitorException("boom");
+    queued.settleFirstOnSmallStack(boom);
+    queued.settleRest();
+    ExecutionException thrown =
+        assertThrows(ExecutionException.class, () -> queued.result.get(5, TimeUnit.SECONDS));
+    assertSame(boom, thrown.getCause());
+    assertEquals(3, queued.visits.get());
+  }
+
+  /**
+   * A traversal whose first {@code concurrency} visits stay pending until settled by hand, and
+   * whose later visits complete synchronously, so they all wait to start until a pending one
+   * settles.
+   */
+  private static final class QueuedVisits {
+    final List<CompletableFuture<List<Payload>>> pending = new CopyOnWriteArrayList<>();
+    final AtomicInteger visits = new AtomicInteger();
+    final CompletableFuture<RespondWorkflowTaskCompletedRequest> result;
+
+    QueuedVisits(int n, int concurrency) {
+      result =
+          PayloadVisitors.visit(
+              requestWithInputs(n),
+              PayloadVisitorOptions.<Object>newBuilder(
+                      (ctx, pls) -> {
+                        visits.incrementAndGet();
+                        if (pending.size() < concurrency) {
+                          CompletableFuture<List<Payload>> visit = new CompletableFuture<>();
+                          pending.add(visit);
+                          return visit;
+                        }
+                        return CompletableFuture.completedFuture(pls);
+                      })
+                  .setConcurrency(concurrency)
+                  .build());
+      assertEquals(concurrency, pending.size());
+    }
+
+    /**
+     * Settles the first pending visit on a thread with a 256 KiB stack, which nesting a frame per
+     * queued visit overflows after a few hundred visits.
+     */
+    void settleFirstOnSmallStack(Throwable failure) throws InterruptedException {
+      CompletableFuture<List<Payload>> first = pending.get(0);
+      Thread settler =
+          new Thread(
+              null,
+              () -> {
+                if (failure == null) {
+                  first.complete(Collections.singletonList(p("done")));
+                } else {
+                  first.completeExceptionally(failure);
+                }
+              },
+              "settler",
+              256 * 1024);
+      settler.start();
+      settler.join();
+    }
+
+    void settleRest() {
+      for (CompletableFuture<List<Payload>> visit : pending.subList(1, pending.size())) {
+        visit.complete(Collections.singletonList(p("done")));
+      }
     }
   }
 

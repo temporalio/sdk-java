@@ -10,6 +10,7 @@ import io.temporal.api.enums.v1.TaskQueueType;
 import io.temporal.api.enums.v1.WorkerStatus;
 import io.temporal.api.worker.v1.EnvironmentInfo;
 import io.temporal.api.worker.v1.PluginInfo;
+import io.temporal.api.worker.v1.StorageDriverInfo;
 import io.temporal.api.worker.v1.WorkerHeartbeat;
 import io.temporal.api.worker.v1.WorkerHostInfo;
 import io.temporal.api.worker.v1.WorkerPollerInfo;
@@ -30,6 +31,8 @@ import io.temporal.internal.sync.WorkflowInternal;
 import io.temporal.internal.sync.WorkflowThreadExecutor;
 import io.temporal.internal.worker.*;
 import io.temporal.internal.worker.TaskCounter;
+import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.StorageDriver;
 import io.temporal.serviceclient.MetricsTag;
 import io.temporal.serviceclient.Version;
 import io.temporal.serviceclient.WorkflowServiceStubs;
@@ -42,9 +45,12 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,6 +58,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import org.slf4j.Logger;
@@ -67,6 +74,7 @@ public final class Worker {
   private final String taskQueue;
   private final String workerInstanceKey = UUID.randomUUID().toString();
   private final List<WorkerPlugin> plugins;
+  private final List<StorageDriverInfo> storageDrivers;
   private final WorkflowServiceStubs service;
   private final String namespace;
   private final String identity;
@@ -135,7 +143,7 @@ public final class Worker {
             .setDataConverter(clientInternal.getInternalDataConverter())
             .build();
     this.cache = cache;
-    ExternalStorageRunner externalStorageRunner = clientInternal.getExternalStorageRunner();
+    this.storageDrivers = storageDriverInfos(clientOptions.getExternalStorage());
     factoryOptions = WorkerFactoryOptions.newBuilder(factoryOptions).validateAndBuildWithDefaults();
     String namespace = clientOptions.getNamespace();
     this.namespace = namespace;
@@ -144,6 +152,14 @@ public final class Worker {
     Map<String, String> tags =
         new ImmutableMap.Builder<String, String>(1).put(MetricsTag.TASK_QUEUE, taskQueue).build();
     Scope taggedScope = metricsScope.tagged(tags);
+    ExternalStorageRunner externalStorageRunner =
+        clientOptions.getExternalStorage() == null
+            ? null
+            : ExternalStorageRunner.create(
+                clientOptions.getExternalStorage(),
+                namespace,
+                clientOptions.getPayloadCache(),
+                taggedScope);
 
     // Poller types the user left at their default are auto-enrolled into poller autoscaling at
     // start() when the namespace advertises the PollerAutoscalingAutoEnroll capability. Eligibility
@@ -775,16 +791,38 @@ public final class Worker {
         hb.setTotalStickyCacheMiss(cache.getCacheMisses());
         hb.setCurrentStickyCacheSize(cache.getCurrentCacheSize());
 
-        // A plugin can be registered on both the client and the worker factory, so report each
-        // name once.
-        plugins.stream()
-            .map(WorkerPlugin::getName)
-            .distinct()
-            .forEach(name -> hb.addPlugins(PluginInfo.newBuilder().setName(name).build()));
+        hb.addAllPlugins(heartbeatPluginInfos());
+        hb.addAllDrivers(storageDrivers);
 
         return hb.build();
       }
     };
+  }
+
+  private List<PluginInfo> heartbeatPluginInfos() {
+    List<PluginInfo> infos = new ArrayList<>();
+    Set<String> names = new HashSet<>();
+    // Report each name once. Plugins propagated from the client come before factory plugins.
+    for (WorkerPlugin plugin : plugins) {
+      String name = plugin.getName();
+      if (names.add(name)) {
+        infos.add(PluginInfo.newBuilder().setName(name).setVersion(plugin.getVersion()).build());
+      }
+    }
+    return infos;
+  }
+
+  // Several drivers can share an implementation, so each type is reported once.
+  private static List<StorageDriverInfo> storageDriverInfos(
+      @Nullable ExternalStorage externalStorage) {
+    if (externalStorage == null) {
+      return Collections.emptyList();
+    }
+    return externalStorage.getDrivers().stream()
+        .map(StorageDriver::getType)
+        .distinct()
+        .map(type -> StorageDriverInfo.newBuilder().setType(type).build())
+        .collect(Collectors.toList());
   }
 
   boolean requestCancelActivity(byte[] taskToken) {
@@ -819,6 +857,7 @@ public final class Worker {
     if (behavior instanceof PollerBehaviorAutoscaling) {
       builder.setIsAutoscaling(true);
     }
+    builder.setTargetPollers(tracker.getTargetPollers());
     builder.setCurrentPollers(tracker.getInFlightPolls());
     Instant lastPoll = tracker.getLastSuccessfulPollTime();
     if (lastPoll != null) {
@@ -880,6 +919,8 @@ public final class Worker {
    * This method shouldn't be a part of normal production usage. It's intended for testing and
    * debugging only.
    *
+   * <p>The replay uses the payload cache of this worker's client, if one is configured.
+   *
    * @param history workflow execution history to replay
    * @throws Exception if replay failed for any reason
    */
@@ -905,6 +946,8 @@ public final class Worker {
    * history. <br>
    * This method shouldn't be a part of normal production usage. It's intended for testing and
    * debugging only.
+   *
+   * <p>The replay uses the payload cache of this worker's client, if one is configured.
    *
    * @param history workflow execution history to replay
    * @throws Exception if replay failed for any reason
@@ -937,6 +980,8 @@ public final class Worker {
    * worker. This method is useful to troubleshoot workflows by running them in a debugger. To work
    * the workflow implementation type must be registered with this worker. There is no need to call
    * {@link #start()} to be able to call this method.
+   *
+   * <p>The replay uses the payload cache of this worker's client, if one is configured.
    *
    * @param jsonSerializedHistory workflow execution history in JSON format to replay
    * @throws Exception if replay failed for any reason

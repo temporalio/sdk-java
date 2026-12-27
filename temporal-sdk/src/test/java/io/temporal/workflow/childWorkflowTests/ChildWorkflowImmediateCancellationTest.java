@@ -134,6 +134,8 @@ public class ChildWorkflowImmediateCancellationTest {
           assertThrows(ChildWorkflowFailure.class, () -> childPromise.get().get());
       Throwable cause = childWorkflowFailure.getCause();
       assertTrue(cause instanceof CanceledFailure);
+      assertEquals(0, ((CanceledFailure) cause).getDetails().getSize());
+      assertNull(((CanceledFailure) cause).getDetails().get(String.class));
 
       return "ok";
     }

@@ -115,16 +115,16 @@ public class InternalNexusOperationContext {
   }
 
   /**
-   * Sets the serialization context describing the operation this task is for. Called by the task
-   * handler once the request variant has been inspected and the service and operation are known.
+   * Sets the serialization context describing the operation this task is for, or {@code null} if
+   * the request names no operation.
    */
-  public void setSerializationContext(NexusSerializationContext serializationContext) {
+  public void setSerializationContext(@Nullable NexusSerializationContext serializationContext) {
     this.serializationContext = serializationContext;
   }
 
   /**
-   * Serialization context for the operation this task is for, or {@code null} if the service and
-   * operation are not known yet.
+   * Serialization context for the operation this task is for, or {@code null} if the request names
+   * no operation.
    */
   public @Nullable NexusSerializationContext getSerializationContext() {
     return serializationContext;
@@ -171,7 +171,7 @@ public class InternalNexusOperationContext {
   public void claimSignal() {
     if (signalDeduplication && !signalClaimed.compareAndSet(false, true)) {
       throw new HandlerException(
-          HandlerException.ErrorType.BAD_REQUEST,
+          HandlerException.ErrorType.INTERNAL,
           new IllegalStateException("Only one signal can be sent per Nexus operation invocation."));
     }
   }
@@ -184,7 +184,7 @@ public class InternalNexusOperationContext {
   public void claimSignalWithStart(@Nullable String workflowId) {
     if (signalDeduplication && Strings.isNullOrEmpty(workflowId)) {
       throw new HandlerException(
-          HandlerException.ErrorType.BAD_REQUEST,
+          HandlerException.ErrorType.INTERNAL,
           new IllegalArgumentException(
               "signalWithStart from a Nexus operation handler requires a workflow ID."));
     }

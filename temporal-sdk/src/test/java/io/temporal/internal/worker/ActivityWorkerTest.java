@@ -9,8 +9,10 @@ import static org.mockito.Mockito.when;
 import io.temporal.api.common.v1.ActivityType;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.common.v1.WorkflowType;
+import io.temporal.api.nexus.v1.PropagatedSerializationContext;
 import io.temporal.api.workflowservice.v1.PollActivityTaskQueueResponse;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
+import io.temporal.payload.storage.StorageDriverNexusInfo;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import io.temporal.payload.storage.StorageDriverWorkflowInfo;
 import io.temporal.serviceclient.WorkflowServiceStubs;
@@ -47,6 +49,42 @@ public class ActivityWorkerTest {
     StorageDriverTargetInfo target = ActivityWorker.storageTargetForActivityTask("ns", response);
 
     assertEquals(new StorageDriverWorkflowInfo("ns", "wf-1", "wf-run-1", "MyWorkflow"), target);
+  }
+
+  @Test
+  public void aCompletionTargetsTheActivityWithoutANexusCaller() {
+    PollActivityTaskQueueResponse response =
+        PollActivityTaskQueueResponse.newBuilder()
+            .setActivityId("act-1")
+            .setActivityRunId("run-1")
+            .setActivityType(ActivityType.newBuilder().setName("MyActivity"))
+            .build();
+
+    assertEquals(
+        new StorageDriverActivityInfo("ns", "act-1", "run-1", "MyActivity"),
+        ActivityWorker.completionStorageTargetForActivityTask("ns", response));
+  }
+
+  @Test
+  public void aCompletionTargetsTheNexusOperationThatStartedTheActivity() {
+    PollActivityTaskQueueResponse response =
+        PollActivityTaskQueueResponse.newBuilder()
+            .setActivityId("act-1")
+            .setActivityRunId("run-1")
+            .setActivityType(ActivityType.newBuilder().setName("MyActivity"))
+            .setPropagatedNexusSerializationContext(
+                PropagatedSerializationContext.newBuilder()
+                    .setEndpoint("endpoint")
+                    .setService("svc")
+                    .setOperation("op"))
+            .build();
+
+    assertEquals(
+        new StorageDriverNexusInfo("endpoint", "svc", "op"),
+        ActivityWorker.completionStorageTargetForActivityTask("ns", response));
+    assertEquals(
+        new StorageDriverActivityInfo("ns", "act-1", "run-1", "MyActivity"),
+        ActivityWorker.storageTargetForActivityTask("ns", response));
   }
 
   @Test

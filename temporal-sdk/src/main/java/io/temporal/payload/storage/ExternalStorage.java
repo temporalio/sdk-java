@@ -1,5 +1,6 @@
 package io.temporal.payload.storage;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import io.temporal.common.Experimental;
 import java.util.ArrayList;
@@ -11,7 +12,13 @@ import java.util.Set;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
-/** Configuration for offloading large payloads to external storage. */
+/**
+ * Configuration for offloading large payloads to external storage.
+ *
+ * <p>The references that replace stored payloads are encoded with the payload codec, like any other
+ * payload. A custom {@link io.temporal.common.converter.DataConverter} must implement {@link
+ * io.temporal.payload.codec.PayloadCodecProvider} for its codec to apply to references.
+ */
 @Experimental
 public final class ExternalStorage {
   static final int DEFAULT_PAYLOAD_SIZE_THRESHOLD = 256 * 1024;
@@ -25,16 +32,19 @@ public final class ExternalStorage {
   private final @Nonnull StorageDriverSelector driverSelector;
   private final int payloadSizeThreshold;
   private final int maxConcurrentPayloadVisits;
+  private final boolean encodeReferences;
 
   private ExternalStorage(
       @Nonnull List<StorageDriver> drivers,
       @Nonnull StorageDriverSelector driverSelector,
       int payloadSizeThreshold,
-      int maxConcurrentPayloadVisits) {
+      int maxConcurrentPayloadVisits,
+      boolean encodeReferences) {
     this.drivers = Collections.unmodifiableList(new ArrayList<>(drivers));
     this.driverSelector = driverSelector;
     this.payloadSizeThreshold = payloadSizeThreshold;
     this.maxConcurrentPayloadVisits = maxConcurrentPayloadVisits;
+    this.encodeReferences = encodeReferences;
   }
 
   @Nonnull
@@ -63,11 +73,20 @@ public final class ExternalStorage {
     return maxConcurrentPayloadVisits;
   }
 
+  /**
+   * For internal use only, and may be removed at any time. Whether the references that replace
+   * stored payloads are encoded with the payload codec.
+   */
+  public boolean isEncodeReferences() {
+    return encodeReferences;
+  }
+
   public static final class Builder {
     private List<StorageDriver> drivers = Collections.emptyList();
     private StorageDriverSelector driverSelector;
     private int payloadSizeThreshold = ExternalStorage.DEFAULT_PAYLOAD_SIZE_THRESHOLD;
     private int maxConcurrentPayloadVisits = ExternalStorage.DEFAULT_MAX_CONCURRENT_PAYLOAD_VISITS;
+    private boolean encodeReferences = true;
 
     private Builder() {}
 
@@ -106,6 +125,16 @@ public final class ExternalStorage {
       return this;
     }
 
+    /**
+     * For internal use only. Set to {@code false} to write plain, unmarked references, like the
+     * ones in histories written before references were encoded.
+     */
+    @VisibleForTesting
+    Builder setEncodeReferences(boolean encodeReferences) {
+      this.encodeReferences = encodeReferences;
+      return this;
+    }
+
     public ExternalStorage build() {
       Preconditions.checkState(!drivers.isEmpty(), "At least one driver must be provided");
       Preconditions.checkState(
@@ -127,7 +156,7 @@ public final class ExternalStorage {
         selector = (context, payload) -> driver;
       }
       return new ExternalStorage(
-          drivers, selector, payloadSizeThreshold, maxConcurrentPayloadVisits);
+          drivers, selector, payloadSizeThreshold, maxConcurrentPayloadVisits, encodeReferences);
     }
   }
 }

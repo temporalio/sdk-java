@@ -2,6 +2,7 @@ package io.temporal.internal.payload.storage;
 
 import com.google.common.base.Throwables;
 import com.google.protobuf.Message;
+import com.uber.m3.tally.Scope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.sdk.v1.ExternalStorageReference;
 import io.temporal.common.CancellationToken;
@@ -9,6 +10,7 @@ import io.temporal.internal.payload.visitor.MessageVisitor;
 import io.temporal.internal.payload.visitor.PayloadVisitorOptions;
 import io.temporal.internal.payload.visitor.PayloadVisitors;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverTargetInfo;
 import java.util.concurrent.CancellationException;
@@ -22,23 +24,46 @@ import javax.annotation.Nullable;
  * {@link PayloadVisitors} transforming payloads to and from {@link ExternalStorageReference} using
  * {@link ExternalStoragePayloadTransformer}. Use {@link ExternalStorage} via {@link #create} to
  * configure external storage.
+ *
+ * <p>The runner only handles plain references. {@link ExternalStorageOperations} adds the payload
+ * codec passes over references.
  */
 public final class ExternalStorageRunner {
   private final ExternalStoragePayloadTransformer payloadTransformer;
   private final int payloadVisitConcurrency;
+  private final boolean encodeReferences;
 
-  public static ExternalStorageRunner create(ExternalStorage options) {
+  /**
+   * @param namespace namespace of the client or worker that will use this runner, exposed to
+   *     drivers and selectors on store and included in every payload cache key.
+   * @param payloadCache cache for stored and retrieved payloads, or {@link PayloadCache#disabled()}
+   *     to turn caching off.
+   * @param metricsScope scope that records the payload cache metrics.
+   */
+  public static ExternalStorageRunner create(
+      ExternalStorage options, String namespace, PayloadCache payloadCache, Scope metricsScope) {
     return new ExternalStorageRunner(
-        ExternalStoragePayloadTransformer.fromOptions(options),
-        options.getMaxConcurrentPayloadVisits());
+        ExternalStoragePayloadTransformer.fromOptions(
+            options, namespace, payloadCache, metricsScope),
+        options.getMaxConcurrentPayloadVisits(),
+        options.isEncodeReferences());
   }
 
   ExternalStorageRunner(
-      ExternalStoragePayloadTransformer payloadTransformer, int payloadVisitConcurrency) {
+      ExternalStoragePayloadTransformer payloadTransformer,
+      int payloadVisitConcurrency,
+      boolean encodeReferences) {
     this.payloadTransformer = payloadTransformer;
     this.payloadVisitConcurrency = payloadVisitConcurrency;
+    this.encodeReferences = encodeReferences;
   }
 
+  /** Whether the references that replace stored payloads are encoded with the payload codec. */
+  boolean isEncodeReferences() {
+    return encodeReferences;
+  }
+
+  /** Stores the payloads of {@code builder}, leaving the references that replace them plain. */
   public void store(
       Message.Builder builder,
       @Nullable StorageDriverTargetInfo target,
@@ -75,6 +100,10 @@ public final class ExternalStorageRunner {
         builder, storeOptions(target, targetVisitor, cancellationToken, metrics));
   }
 
+  /**
+   * Retrieves the plain references in {@code message}, leaving any reference encoded with the
+   * payload codec in place.
+   */
   public <T extends Message> T retrieve(
       T message, CancellationToken<CancellationException> cancellationToken) {
     return retrieve(message, cancellationToken, null);
@@ -97,14 +126,15 @@ public final class ExternalStorageRunner {
 
   /**
    * Throws {@link ExternalStorageNotConfiguredException} if {@code message} contains any reference
-   * payload. Used at inbound task boundaries when external storage is not configured.
+   * payload, encoded or not. Used at inbound task boundaries when external storage is not
+   * configured.
    */
   public static void throwIfContainsReference(Message message) {
     PayloadVisitorOptions<Void> options =
         PayloadVisitorOptions.<Void>newBuilder(
                 (context, payloads) -> {
                   for (Payload payload : payloads) {
-                    if (ExternalStorageReferences.isReference(payload)) {
+                    if (ExternalStorageReferences.isAnyReference(payload)) {
                       throw new ExternalStorageNotConfiguredException();
                     }
                   }
@@ -112,8 +142,12 @@ public final class ExternalStorageRunner {
                 })
             .setSkipSearchAttributes(true)
             .build();
+    join(PayloadVisitors.visit(message.toBuilder(), options));
+  }
+
+  static void join(CompletableFuture<?> future) {
     try {
-      PayloadVisitors.visit(message.toBuilder(), options).join();
+      future.join();
     } catch (CompletionException e) {
       Throwable cause = e.getCause() != null ? e.getCause() : e;
       Throwables.throwIfUnchecked(cause);
@@ -121,7 +155,7 @@ public final class ExternalStorageRunner {
     }
   }
 
-  private static <T> T getOrThrowIfCancelled(
+  static <T> T getOrThrowIfCancelled(
       CompletableFuture<T> future, CancellationToken<CancellationException> cancellationToken) {
     CompletableFuture<Void> cancellation = cancellationToken.getCancellationFuture();
     try {

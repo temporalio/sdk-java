@@ -796,6 +796,11 @@ public class DeterministicRunnerTest {
     public void resetStartedEventId(Long event) {}
 
     @Override
+    public WorkflowRunStorage getStorage() {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
     public void close() {
       runner.close();
     }

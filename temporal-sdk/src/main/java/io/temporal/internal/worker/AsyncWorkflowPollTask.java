@@ -7,6 +7,7 @@ import com.uber.m3.util.ImmutableMap;
 import io.grpc.Context;
 import io.temporal.api.common.v1.WorkerVersionCapabilities;
 import io.temporal.api.enums.v1.TaskQueueKind;
+import io.temporal.api.taskqueue.v1.PollerPoolInfo;
 import io.temporal.api.taskqueue.v1.TaskQueue;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.internal.common.GrpcUtils;
@@ -20,6 +21,7 @@ import io.temporal.worker.tuning.WorkflowSlotInfo;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -39,6 +41,7 @@ public class AsyncWorkflowPollTask
   private final Context.CancellableContext grpcContext = Context.ROOT.withCancellation();
   private final AtomicBoolean shutdown = new AtomicBoolean(false);
   private final PollerTracker pollerTracker;
+  @Nullable private WorkflowPollerBalancer pollerBalancer;
 
   @Override
   public String toString() {
@@ -118,14 +121,72 @@ public class AsyncWorkflowPollTask
     }
   }
 
+  void setPollerBalancer(WorkflowPollerBalancer pollerBalancer) {
+    this.pollerBalancer = pollerBalancer;
+  }
+
+  @Override
+  public void awaitPollAdmission() throws InterruptedException {
+    if (pollerBalancer != null) {
+      pollerBalancer.awaitAdmission(stickyPoller);
+    }
+  }
+
+  @Override
+  public void onPollStarted() {
+    if (pollerBalancer != null) {
+      pollerBalancer.pollStarted(stickyPoller);
+    }
+  }
+
+  @Override
+  public void onPollFinished() {
+    if (pollerBalancer != null) {
+      pollerBalancer.pollFinished(stickyPoller);
+    }
+  }
+
+  @Override
+  public void onPollerTargetChanged(int target) {
+    if (stickyPoller && pollerBalancer != null) {
+      pollerBalancer.setStickyTarget(target);
+    }
+  }
+
+  /**
+   * Supplies the poller pool's current scaling target. Installed by AsyncPoller, which owns the
+   * scale report handle; null until then, and for a pool that is not autoscaling.
+   */
+  private volatile IntSupplier pollerTargetSupplier;
+
+  @Override
+  public void setPollerTargetSupplier(IntSupplier pollerTargetSupplier) {
+    this.pollerTargetSupplier = pollerTargetSupplier;
+    // Also hand it to the tracker, which is what the heartbeat builder can reach.
+    pollerTracker.setPollerTargetSupplier(pollerTargetSupplier);
+  }
+
+  /** The poll request with the pool's target poller count attached. */
+  private PollWorkflowTaskQueueRequest pollRequestWithScalingInfo() {
+    IntSupplier supplier = pollerTargetSupplier;
+    if (supplier == null) {
+      return pollRequest;
+    }
+    return pollRequest.toBuilder()
+        .setPollerPoolInfo(
+            PollerPoolInfo.newBuilder().setTargetPollers(supplier.getAsInt()).build())
+        .build();
+  }
+
   @Override
   public CompletableFuture<WorkflowTask> poll(SlotPermit permit)
       throws AsyncPoller.PollTaskAsyncAbort {
     if (shutdown.get()) {
       throw new AsyncPoller.PollTaskAsyncAbort("Normal poller is disabled");
     }
+    PollWorkflowTaskQueueRequest request = pollRequestWithScalingInfo();
     if (log.isTraceEnabled()) {
-      log.trace("poll request begin: " + pollRequest);
+      log.trace("poll request begin: " + request);
     }
 
     MetricsTag.tagged(metricsScope, taskQueueTagValue)
@@ -141,7 +202,7 @@ public class AsyncWorkflowPollTask
                       service
                           .futureStub()
                           .withOption(METRICS_TAGS_CALL_OPTIONS_KEY, metricsScope)
-                          .pollWorkflowTaskQueue(pollRequest)));
+                          .pollWorkflowTaskQueue(request)));
     } catch (Exception e) {
       MetricsTag.tagged(metricsScope, taskQueueTagValue)
           .gauge(MetricsType.NUM_POLLERS)
@@ -152,6 +213,9 @@ public class AsyncWorkflowPollTask
     return response
         .thenApply(
             r -> {
+              if (stickyPoller && pollerBalancer != null && r != null) {
+                pollerBalancer.recordStickyBacklog(r.getBacklogCountHint());
+              }
               if (r == null || r.getTaskToken().isEmpty()) {
                 pollerMetricScope
                     .counter(MetricsType.WORKFLOW_TASK_QUEUE_POLL_EMPTY_COUNTER)
@@ -187,6 +251,9 @@ public class AsyncWorkflowPollTask
       throw new IllegalStateException("Cannot disable normal poll for sticky poller");
     }
     shutdown.set(true);
+    if (pollerBalancer != null) {
+      pollerBalancer.disableNormalPoll();
+    }
   }
 
   @Override

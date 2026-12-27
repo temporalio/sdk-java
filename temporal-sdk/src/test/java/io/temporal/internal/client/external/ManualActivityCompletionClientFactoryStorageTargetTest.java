@@ -14,6 +14,7 @@ import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.payload.context.ActivitySerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
+import io.temporal.payload.storage.PayloadCache;
 import io.temporal.payload.storage.StorageDriver;
 import io.temporal.payload.storage.StorageDriverActivityInfo;
 import io.temporal.payload.storage.StorageDriverClaim;
@@ -57,7 +58,10 @@ public class ManualActivityCompletionClientFactoryStorageTargetTest {
                     .setDriver(driver)
                     .setPayloadSizeThreshold(0)
                     .setMaxConcurrentPayloadVisits(1)
-                    .build()));
+                    .build(),
+                NAMESPACE,
+                PayloadCache.disabled(),
+                new NoopScope()));
   }
 
   @Test

@@ -9,18 +9,21 @@ import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.enums.v1.RetryState;
 import io.temporal.api.enums.v1.StartChildWorkflowExecutionFailedCause;
 import io.temporal.api.enums.v1.TimeoutType;
+import io.temporal.api.failure.v1.CanceledFailureInfo;
+import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.ChildWorkflowExecutionCanceledEventAttributes;
 import io.temporal.api.history.v1.ChildWorkflowExecutionCompletedEventAttributes;
 import io.temporal.api.history.v1.ChildWorkflowExecutionFailedEventAttributes;
 import io.temporal.api.history.v1.ChildWorkflowExecutionTerminatedEventAttributes;
 import io.temporal.api.history.v1.ChildWorkflowExecutionTimedOutEventAttributes;
 import io.temporal.api.history.v1.StartChildWorkflowExecutionFailedEventAttributes;
+import io.temporal.api.sdk.v1.EventGroupMarker;
 import io.temporal.api.sdk.v1.UserMetadata;
 import io.temporal.client.WorkflowExecutionAlreadyStarted;
-import io.temporal.common.converter.EncodedValues;
 import io.temporal.failure.*;
 import io.temporal.internal.replay.ChildWorkflowTaskFailedException;
 import io.temporal.workflow.Functions;
+import java.util.List;
 import java.util.Optional;
 
 final class ChildWorkflowStateMachine
@@ -121,6 +124,8 @@ final class ChildWorkflowStateMachine
 
   private UserMetadata metadata;
 
+  private final List<EventGroupMarker> eventGroupMarkers;
+
   private final Functions.Proc2<WorkflowExecution, Exception> startedCallback;
 
   private final Functions.Proc2<Optional<Payloads>, Exception> completionCallback;
@@ -130,6 +135,7 @@ final class ChildWorkflowStateMachine
    *
    * @param attributes child workflow start command attributes
    * @param metadata user metadata to be associated with the child workflow
+   * @param eventGroupMarkers markers of the start command
    * @param startedCallback callback that is notified about child start
    * @param completionCallback invoked when child reports completion or failure
    * @return cancellation callback that should be invoked to cancel the child
@@ -137,18 +143,26 @@ final class ChildWorkflowStateMachine
   public static ChildWorkflowStateMachine newInstance(
       StartChildWorkflowExecutionCommandAttributes attributes,
       UserMetadata metadata,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc2<WorkflowExecution, Exception> startedCallback,
       Functions.Proc2<Optional<Payloads>, Exception> completionCallback,
       Functions.Proc1<CancellableCommand> commandSink,
       Functions.Proc1<StateMachine> stateMachineSink) {
     return new ChildWorkflowStateMachine(
-        attributes, metadata, startedCallback, completionCallback, commandSink, stateMachineSink);
+        attributes,
+        metadata,
+        eventGroupMarkers,
+        startedCallback,
+        completionCallback,
+        commandSink,
+        stateMachineSink);
   }
 
   @SuppressWarnings("deprecation")
   private ChildWorkflowStateMachine(
       StartChildWorkflowExecutionCommandAttributes startAttributes,
       UserMetadata metadata,
+      List<EventGroupMarker> eventGroupMarkers,
       Functions.Proc2<WorkflowExecution, Exception> startedCallback,
       Functions.Proc2<Optional<Payloads>, Exception> completionCallback,
       Functions.Proc1<CancellableCommand> commandSink,
@@ -156,6 +170,7 @@ final class ChildWorkflowStateMachine
     super(STATE_MACHINE_DEFINITION, commandSink, stateMachineSink);
     this.startAttributes = startAttributes;
     this.metadata = metadata;
+    this.eventGroupMarkers = eventGroupMarkers;
     this.workflowType = startAttributes.getWorkflowType().getName();
     this.namespace = startAttributes.getNamespace();
     this.workflowId = startAttributes.getWorkflowId();
@@ -168,7 +183,8 @@ final class ChildWorkflowStateMachine
     Command.Builder command =
         Command.newBuilder()
             .setCommandType(CommandType.COMMAND_TYPE_START_CHILD_WORKFLOW_EXECUTION)
-            .setStartChildWorkflowExecutionCommandAttributes(startAttributes);
+            .setStartChildWorkflowExecutionCommandAttributes(startAttributes)
+            .addAllEventGroupMarkers(eventGroupMarkers);
 
     if (metadata != null) {
       command.setUserMetadata(metadata);
@@ -195,7 +211,7 @@ final class ChildWorkflowStateMachine
 
   private void cancelStartChildCommand() {
     cancelCommand();
-    RuntimeException failure =
+    ChildWorkflowFailure exception =
         new ChildWorkflowFailure(
             0,
             0,
@@ -203,7 +219,13 @@ final class ChildWorkflowStateMachine
             WorkflowExecution.newBuilder().setWorkflowId(workflowId).build(),
             namespace,
             RetryState.RETRY_STATE_NON_RETRYABLE_FAILURE,
-            new CanceledFailure("Child immediately canceled"));
+            null);
+    Failure canceledFailure =
+        Failure.newBuilder()
+            .setMessage("Child immediately canceled")
+            .setCanceledFailureInfo(CanceledFailureInfo.getDefaultInstance())
+            .build();
+    RuntimeException failure = new ChildWorkflowTaskFailedException(exception, canceledFailure);
     startedCallback.apply(null, failure);
     completionCallback.apply(Optional.empty(), failure);
   }
@@ -280,7 +302,7 @@ final class ChildWorkflowStateMachine
   private void notifyCanceled() {
     ChildWorkflowExecutionCanceledEventAttributes attributes =
         currentEvent.getChildWorkflowExecutionCanceledEventAttributes();
-    RuntimeException failure =
+    ChildWorkflowFailure exception =
         new ChildWorkflowFailure(
             attributes.getInitiatedEventId(),
             attributes.getStartedEventId(),
@@ -288,8 +310,17 @@ final class ChildWorkflowStateMachine
             attributes.getWorkflowExecution(),
             attributes.getNamespace(),
             RetryState.RETRY_STATE_NON_RETRYABLE_FAILURE,
-            new CanceledFailure(
-                "Child canceled", new EncodedValues(attributes.getDetails()), null));
+            null);
+    CanceledFailureInfo.Builder canceledInfo = CanceledFailureInfo.newBuilder();
+    if (attributes.hasDetails()) {
+      canceledInfo.setDetails(attributes.getDetails());
+    }
+    Failure canceledFailure =
+        Failure.newBuilder()
+            .setMessage("Child canceled")
+            .setCanceledFailureInfo(canceledInfo)
+            .build();
+    RuntimeException failure = new ChildWorkflowTaskFailedException(exception, canceledFailure);
     completionCallback.apply(Optional.empty(), failure);
   }
 

@@ -269,7 +269,9 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     mockServer.awaitTermination(5, TimeUnit.SECONDS);
   }
 
-  private class TestActivityExecutor implements WorkflowOutboundCallsInterceptor {
+  private class TestActivityExecutor
+      extends io.temporal.workflow.SystemNexusWorkflowOutboundInterceptor.Terminal
+      implements WorkflowOutboundCallsInterceptor {
 
     @Override
     public <T> ActivityOutput<T> executeActivity(ActivityInput<T> i) {
@@ -368,6 +370,21 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     }
 
     @Override
+    protected Map<String, io.temporal.api.common.v1.Payload> propagateSystemNexusHeaders(
+        Map<String, io.temporal.api.common.v1.Payload> headers,
+        io.temporal.payload.context.SerializationContext context) {
+      throw new UnsupportedOperationException(
+          "Workflow operations are not available in activities");
+    }
+
+    @Override
+    protected <R> ExecuteNexusOperationOutput<R> executeSystemNexusOperation(
+        ExecuteNexusOperationInput<R> input) {
+      throw new UnsupportedOperationException(
+          "Workflow operations are not available in activities");
+    }
+
+    @Override
     public <R> ExecuteNexusOperationOutput<R> executeNexusOperation(
         ExecuteNexusOperationInput<R> input) {
       throw new UnsupportedOperationException("not implemented");
@@ -458,6 +475,12 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     }
 
     @Override
+    public int getVersion(
+        String changeId, int minSupported, int maxSupported, GetVersionOptions options) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
     public void continueAsNew(ContinueAsNewInput input) {
       throw new UnsupportedOperationException("not implemented");
     }
@@ -498,7 +521,18 @@ public final class TestActivityEnvironmentInternal implements TestActivityEnviro
     }
 
     @Override
+    public void upsertTypedSearchAttributes(
+        UpsertSearchAttributesOptions options, SearchAttributeUpdate<?>... searchAttributeUpdates) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
     public void upsertMemo(Map<String, Object> memo) {
+      throw new UnsupportedOperationException("not implemented");
+    }
+
+    @Override
+    public void upsertMemo(Map<String, Object> memo, UpsertMemoOptions options) {
       throw new UnsupportedOperationException("not implemented");
     }
 

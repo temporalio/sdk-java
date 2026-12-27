@@ -37,6 +37,7 @@ import io.temporal.internal.nexus.InternalNexusOperationContext;
 import io.temporal.internal.nexus.NexusOperationMetadata;
 import io.temporal.internal.nexus.OperationTokenUtil;
 import io.temporal.internal.nexus.PropagatedNexusSerializationContext;
+import io.temporal.internal.payload.storage.ExternalStorageOperations;
 import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import io.temporal.internal.worker.WorkerVersioningProtoUtils;
 import io.temporal.payload.codec.PayloadCodec;
@@ -115,11 +116,12 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
 
   private Header workflowHeader(
       io.temporal.common.interceptors.Header header, WorkflowExecution execution) {
-    return HeaderUtils.toHeaderGrpc(
-        header,
-        null,
-        HeaderUtils.withContext(
-            headerCodec, new WorkflowSerializationContext(namespace, execution.getWorkflowId())));
+    return HeaderUtils.toHeaderGrpc(header, null, workflowHeaderCodec(execution.getWorkflowId()));
+  }
+
+  private @Nullable PayloadCodec workflowHeaderCodec(String workflowId) {
+    return HeaderUtils.withContext(
+        headerCodec, new WorkflowSerializationContext(namespace, workflowId));
   }
 
   private DataConverter workflowConverter(
@@ -161,7 +163,8 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
     if (externalStorage == null || header.getFieldsCount() == 0) {
       return;
     }
-    externalStorage.store(
+    ExternalStorageOperations.store(
+        externalStorage,
         header,
         new StorageDriverWorkflowInfo(
             namespace,
@@ -169,6 +172,7 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
             Strings.emptyToNull(runId),
             Strings.emptyToNull(workflowType)),
         null,
+        workflowHeaderCodec(workflowId),
         CancellationToken.none());
   }
 

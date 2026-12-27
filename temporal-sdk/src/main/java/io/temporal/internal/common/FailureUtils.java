@@ -5,6 +5,7 @@ import io.temporal.failure.ApplicationErrorCategory;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
+import io.temporal.internal.payload.storage.ExternalStorageException;
 import javax.annotation.Nullable;
 
 public class FailureUtils {
@@ -22,6 +23,26 @@ public class FailureUtils {
             .setType(PayloadLimitViolationException.FAILURE_TYPE)
             .build();
     // The worker's stack trace says nothing about the oversized payload, so it is not sent.
+    failure.setStackTrace(new StackTraceElement[0]);
+    return failure;
+  }
+
+  /**
+   * Builds the failure a worker reports for a task that failed because of external storage, with
+   * the driver's error as its cause.
+   *
+   * @param messagePrefix says what the worker was doing, or null if {@code e}'s message says enough
+   */
+  public static ApplicationFailure newExternalStorageFailure(
+      @Nullable String messagePrefix, ExternalStorageException e) {
+    ApplicationFailure failure =
+        ApplicationFailure.newBuilder()
+            .setMessage(
+                messagePrefix == null ? e.getMessage() : messagePrefix + ": " + e.getMessage())
+            .setType(ExternalStorageException.class.getSimpleName())
+            .setCause(e.getCause())
+            .build();
+    // The worker's stack trace says nothing about the storage failure, so it is not sent.
     failure.setStackTrace(new StackTraceElement[0]);
     return failure;
   }
