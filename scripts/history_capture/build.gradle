@@ -40,6 +40,10 @@ dependencies {
         exclude group: 'org.slf4j', module: 'slf4j-api'
     }
     historyMockitoAgent 'net.bytebuddy:byte-buddy-agent:1.15.4'
+    if (provenance.junit_platform) {
+        releaseRuntime 'org.junit.jupiter:junit-jupiter:5.9.2'
+        releaseRuntime 'org.apiguardian:apiguardian-api:1.1.2'
+    }
 }
 configurations.testImplementation.extendsFrom(configurations.releaseRuntime)
 sourceSets {
@@ -65,8 +69,11 @@ tasks.register('compileHistoryJava', JavaCompile) {
     }
     source fileTree(new File(support, 'io/temporal/testing/internal/history')) {
         include '*.java'
-        exclude 'JupiterHistoryExport.java'
+        if (!provenance.junit_platform) {
+            exclude 'JupiterHistoryExport.java'
+        }
     }
+    source((provenance.capture_fixture_sources ?: []).collect { new File(sourceRoot, it) })
     source new File(sourceRoot, 'temporal-kotlin/src/test/java/io/temporal/internal/async/FunctionWrappingUtil.java')
     classpath = configurations.releaseRuntime
     destinationDirectory = compiled
@@ -88,6 +95,9 @@ tasks.register('compileReplayInfrastructure', JavaCompile) {
             'ReplayFactory.java', 'ReplayMain.java'].collect {
         new File(support, "io/temporal/testing/internal/history/${it}")
     })
+    source fileTree(new File(support, 'io/temporal/testing/internal/history')) {
+        include 'ScheduleHistoryOwnership.java'
+    }
     classpath = configurations.releaseRuntime
     destinationDirectory = infrastructure
     options.release = 8
@@ -129,7 +139,8 @@ def configureCapture = { task, methods ->
     task.environment 'TEMPORAL_TEST_HISTORY_SOURCE_ROOT', provenance.source_root
     task.environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', release
     methods.each { name, names -> names.each { method ->
-        task.filter.includeTestsMatching("${name}.${method}*")
+        task.filter.includeTestsMatching("${name}.${method}")
+        task.filter.includeTestsMatching("${name}.${method}[*]")
     }}
     task.testLogging {
         events 'passed', 'skipped', 'failed'
@@ -144,6 +155,9 @@ tasks.register('captureJava', Test) {
                           .collect { new File(sourceRoot, it) },
                       configurations.releaseRuntime)
     configureCapture(delegate, provenance.java_test_methods)
+    if (provenance.junit_platform) {
+        useJUnitPlatform()
+    }
     reports.junitXml.outputLocation = new File(stage, 'java-junit')
 }
 tasks.register('captureKotlin', Test) {

@@ -4,6 +4,7 @@ import argparse
 import io
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tarfile
@@ -45,6 +46,25 @@ def materialize(corpus, repository, work):
         "java_test_methods": release["java_test_methods"],
         "kotlin_test_methods": release["kotlin_test_methods"],
     }
+    for name in ("java_source_roots", "capture_fixture_sources"):
+        if name in release:
+            paths = release[name]
+            if not isinstance(paths, list) or not all(
+                    isinstance(value, str) and not Path(value).is_absolute()
+                    and ".." not in Path(value).parts for value in paths):
+                raise ValueError("Capture recipe requires safe committed relative source paths")
+            provenance[name] = paths
+    if "junit_platform" in release:
+        if not isinstance(release["junit_platform"], bool):
+            raise ValueError("JUnit platform recipe option must be boolean")
+        provenance["junit_platform"] = release["junit_platform"]
+    if "additional_sdk_modules" in release:
+        modules = release["additional_sdk_modules"]
+        if not isinstance(modules, list) or not all(
+                isinstance(value, str) and re.fullmatch(r"temporal-[a-z0-9-]+", value)
+                for value in modules):
+            raise ValueError("Capture recipe may add only named published Temporal SDK modules")
+        provenance["additional_sdk_modules"] = modules
     (work / "source-provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
     return provenance
 

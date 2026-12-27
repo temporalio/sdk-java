@@ -5,9 +5,11 @@ import com.google.gson.GsonBuilder;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Message;
 import io.grpc.*;
+import io.grpc.stub.ClientCalls;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.EventType;
 import io.temporal.api.history.v1.HistoryEvent;
+import io.temporal.api.workflowservice.v1.*;
 import io.temporal.client.WorkflowClient;
 import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.serviceclient.Version;
@@ -21,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.runner.Description;
@@ -57,6 +60,9 @@ public final class HistoryCollector implements ClientInterceptor {
   private List<String> sourcePaths;
   private int observedExecutions;
   private int omittedWithoutCompletedTask;
+  private volatile String captureAttempt;
+  private ScheduleHistoryOwnership schedules;
+  private volatile String scheduleFailure;
 
   private static final class Execution {
     final String namespace;
@@ -191,6 +197,11 @@ public final class HistoryCollector implements ClientInterceptor {
       }
     }
     destination = Paths.get(HistoryCaptureOptions.directory()).toAbsolutePath();
+    captureAttempt = UUID.randomUUID().toString();
+    schedules =
+        ReplayFactory.WithOwnedSchedules.class.isAssignableFrom(annotation.value())
+            ? new ScheduleHistoryOwnership(captureAttempt)
+            : null;
     active = true;
   }
 
@@ -326,11 +337,50 @@ public final class HistoryCollector implements ClientInterceptor {
     return new ForwardingClientCall.SimpleForwardingClientCall<ReqT, RespT>(
         next.newCall(method, callOptions)) {
       private Message request;
+      private String requestAttempt;
+      private final String mutationToken = UUID.randomUUID().toString();
+      private boolean trackedMutation;
 
       @Override
       public void sendMessage(ReqT message) {
         if (active && message instanceof Message) {
           request = (Message) message;
+          requestAttempt = captureAttempt;
+          if (schedules != null
+              && (request instanceof PatchScheduleRequest
+                  || request instanceof UpdateScheduleRequest)) {
+            try {
+              trackedMutation =
+                  schedules.mutationStarted(
+                      requestAttempt,
+                      text(request, "namespace"),
+                      text(request, "schedule_id"),
+                      mutationToken);
+            } catch (RuntimeException error) {
+              scheduleFailure = error.toString();
+            }
+          }
+          if (schedules != null && request instanceof DeleteScheduleRequest) {
+            DeleteScheduleRequest delete = (DeleteScheduleRequest) request;
+            try {
+              if (schedules.owns(delete.getNamespace(), delete.getScheduleId())) {
+                DescribeScheduleRequest describe =
+                    DescribeScheduleRequest.newBuilder()
+                        .setNamespace(delete.getNamespace())
+                        .setScheduleId(delete.getScheduleId())
+                        .build();
+                DescribeScheduleResponse snapshot =
+                    ClientCalls.blockingUnaryCall(
+                        next,
+                        WorkflowServiceGrpc.getDescribeScheduleMethod(),
+                        callOptions.withDeadlineAfter(10, TimeUnit.SECONDS),
+                        describe);
+                schedules.described(requestAttempt, describe, snapshot, true);
+              }
+            } catch (RuntimeException error) {
+              scheduleFailure = error.toString();
+            }
+          }
         }
         super.sendMessage(message);
       }
@@ -351,8 +401,27 @@ public final class HistoryCollector implements ClientInterceptor {
 
               @Override
               public void onClose(Status status, Metadata trailers) {
-                if (active && status.isOk() && request != null && response != null) {
-                  observe(method.getBareMethodName(), request, response);
+                if (active
+                    && Objects.equals(requestAttempt, captureAttempt)
+                    && status.isOk()
+                    && request != null
+                    && response != null) {
+                  try {
+                    observe(method.getBareMethodName(), request, response);
+                  } catch (RuntimeException error) {
+                    scheduleFailure = error.toString();
+                  }
+                }
+                if (active && Objects.equals(requestAttempt, captureAttempt) && trackedMutation) {
+                  try {
+                    schedules.mutationFinished(
+                        requestAttempt,
+                        text(request, "namespace"),
+                        text(request, "schedule_id"),
+                        mutationToken);
+                  } catch (RuntimeException error) {
+                    scheduleFailure = error.toString();
+                  }
                 }
                 super.onClose(status, trailers);
               }
@@ -363,6 +432,25 @@ public final class HistoryCollector implements ClientInterceptor {
   }
 
   private void observe(String method, Message request, Message response) {
+    if (request instanceof CreateScheduleRequest) {
+      if (schedules == null) {
+        throw new IllegalArgumentException(
+            "Schedule capture requires an explicit owned-schedule factory.");
+      }
+      schedules.created(captureAttempt, (CreateScheduleRequest) request);
+    } else if (schedules != null && request instanceof DescribeScheduleRequest) {
+      schedules.described(
+          captureAttempt,
+          (DescribeScheduleRequest) request,
+          (DescribeScheduleResponse) response,
+          false);
+    } else if (schedules != null && request instanceof DeleteScheduleRequest) {
+      schedules.deleted(captureAttempt, (DeleteScheduleRequest) request);
+    } else if (schedules != null && request instanceof PatchScheduleRequest) {
+      schedules.patched(captureAttempt, (PatchScheduleRequest) request);
+    } else if (schedules != null && request instanceof UpdateScheduleRequest) {
+      schedules.updated(captureAttempt, (UpdateScheduleRequest) request);
+    }
     if ("StartWorkflowExecution".equals(method)
         || "SignalWithStartWorkflowExecution".equals(method)
         || "ResetWorkflowExecution".equals(method)) {
@@ -403,6 +491,24 @@ public final class HistoryCollector implements ClientInterceptor {
     if (!active) {
       return;
     }
+    if (schedules != null) {
+      for (DescribeScheduleRequest request : schedules.pendingSnapshots()) {
+        DescribeScheduleResponse snapshot =
+            client
+                .getWorkflowServiceStubs()
+                .blockingStub()
+                .withDeadlineAfter(10, TimeUnit.SECONDS)
+                .describeSchedule(request);
+        schedules.described(captureAttempt, request, snapshot, true);
+      }
+      checkScheduleCapture();
+      for (Map.Entry<String, Set<WorkflowExecution>> entry : schedules.executions().entrySet()) {
+        for (WorkflowExecution execution : entry.getValue()) {
+          add(entry.getKey(), execution.getWorkflowId(), execution.getRunId());
+        }
+      }
+    }
+    checkScheduleCapture();
     if (requiresNexusEndpoint && (nexusEndpoint == null || nexusEndpoint.isEmpty())) {
       throw new IllegalArgumentException(
           "Nexus history export requires the effective endpoint from SDKTestWorkflowRule.");
@@ -459,6 +565,9 @@ public final class HistoryCollector implements ClientInterceptor {
       manifest.put("sdk_version", Version.LIBRARY_VERSION);
       manifest.put("workflow_environment", "local");
       manifest.put("source_revision", revision);
+      if (schedules != null) {
+        manifest.put("schedule_ownership", schedules.evidence());
+      }
       if (HistoryCaptureOptions.requiresHostFinalization()) {
         manifest.put("publication_policy", "requires_exact_host_outcome");
         manifest.put("capture_session", HistoryCaptureOptions.captureSession());
@@ -503,6 +612,7 @@ public final class HistoryCollector implements ClientInterceptor {
   }
 
   public void publish() throws Exception {
+    checkScheduleCapture();
     for (int i = 0; i < staged.size(); i++) {
       Map<String, Object> manifest = staged.get(i);
       byte[] metadata = JSON.toJson(manifest).getBytes(StandardCharsets.UTF_8);
@@ -545,11 +655,23 @@ public final class HistoryCollector implements ClientInterceptor {
       report.put("observed_executions", observedExecutions);
       report.put("omitted_without_completed_task", omittedWithoutCompletedTask);
       report.put("histories", staged.size());
+      if (schedules != null) {
+        report.put("schedule_ownership", schedules.evidence());
+      }
       Path reports = destination.resolve("reports");
       Files.createDirectories(reports);
       Files.write(
           reports.resolve(UUID.randomUUID() + ".json"),
           JSON.toJson(report).getBytes(StandardCharsets.UTF_8));
+    }
+  }
+
+  private void checkScheduleCapture() {
+    if (scheduleFailure != null) {
+      throw new IllegalStateException("Schedule history capture is blocked: " + scheduleFailure);
+    }
+    if (schedules != null) {
+      schedules.evidence();
     }
   }
 
