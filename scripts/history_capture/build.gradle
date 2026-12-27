@@ -120,6 +120,11 @@ def configureCapture = { task, methods ->
     task.systemProperty 'io.temporal.testing.internal.devServerProfile', 'false'
     task.environment 'TEMPORAL_SERVICE_ADDRESS', providers.gradleProperty('historyTarget').getOrElse('127.0.0.1:7333')
     task.environment 'TEMPORAL_TEST_HISTORY_DIR', new File(stage, 'fresh').absolutePath
+    task.environment 'TEMPORAL_TEST_HISTORY_QUARANTINE_DIR',
+        providers.gradleProperty('historyQuarantine').getOrElse('false').toBoolean()
+            ? new File(stage, "quarantine/${providers.gradleProperty('historyCaptureSession').get()}").absolutePath : ''
+    task.environment 'TEMPORAL_TEST_HISTORY_CAPTURE_SESSION',
+        providers.gradleProperty('historyCaptureSession').getOrElse('')
     task.environment 'TEMPORAL_TEST_HISTORY_SOURCE_REVISION', provenance.source_revision
     task.environment 'TEMPORAL_TEST_HISTORY_SOURCE_ROOT', provenance.source_root
     task.environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', release
