@@ -124,7 +124,7 @@ def configureCapture = { task, methods ->
     task.environment 'TEMPORAL_TEST_HISTORY_SOURCE_ROOT', provenance.source_root
     task.environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', release
     methods.each { name, names -> names.each { method ->
-        task.filter.includeTestsMatching("${name}.${method}")
+        task.filter.includeTestsMatching("${name}.${method}*")
     }}
     task.testLogging {
         events 'passed', 'skipped', 'failed'

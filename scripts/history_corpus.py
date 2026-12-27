@@ -208,13 +208,25 @@ def replay(args):
     validated = []
     compiled = []
     case_results = []
+    extracted_sources = {}
     # Distinct factory groups never share class loaders or mutable workflow statics.
     for index, ((revision, factory, environment, nexus_endpoint), paths) in enumerate(groups.items()):
         work = args.work / f"{index:04d}-{revision}"
         phase = "source"
         group_error = None
         try:
-            sourcepath = extract(args.repository, revision, work / "sources")
+            work.mkdir()
+            if revision not in extracted_sources:
+                try:
+                    extracted_sources[revision] = extract(
+                        args.repository, revision, args.work / "sources" / revision)
+                except Exception as error:
+                    extracted_sources[revision] = error
+            sourcepath = extracted_sources[revision]
+            if isinstance(sourcepath, Exception):
+                raise ValueError(
+                    "Cannot extract recorded source " + revision + ": " + str(sourcepath)
+                ) from sourcepath
             classes = work / "classes"
             classes.mkdir()
             languages = {manifests[path].get("replay_language", "java") for path in paths}

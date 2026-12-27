@@ -78,10 +78,11 @@ class CorpusTest(unittest.TestCase):
                 "io/temporal/serviceclient/Version.class": "file:/service.jar",
             }
             with patch.object(corpus, "classpath_manifest", return_value={"sdk_origins": origins}), \
-                    patch.object(corpus, "extract", side_effect=extract), \
+                    patch.object(corpus, "extract", side_effect=extract) as extractions, \
                     patch.object(corpus.subprocess, "check_output", side_effect=output), \
                     patch.object(corpus, "run") as commands:
                 self.assertFalse(corpus.replay(args))
+            self.assertEqual(extractions.call_count, 1)
             compile_command = commands.call_args_list[0].args
             replay_command = commands.call_args_list[1].args
             self.assertEqual(compile_command[compile_command.index("-cp") + 1], "producing.jar")
