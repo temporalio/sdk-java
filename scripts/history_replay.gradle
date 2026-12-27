@@ -46,6 +46,10 @@ gradle.projectsEvaluated {
     def infrastructureSource = ['ExportHistory.java', 'HistoryCollector.java',
                                'HistoryCaptureOptions.java', 'ReplayFactory.java', 'ReplayMain.java']
         .collect { new File(sources, it) }
+    def scheduleOwnership = new File(sources, 'ScheduleHistoryOwnership.java')
+    if (scheduleOwnership.isFile()) {
+        infrastructureSource.add(scheduleOwnership)
+    }
     def infrastructure = root.tasks.register('compileHistoryReplayInfrastructure', JavaCompile) {
         source(infrastructureSource)
         classpath = candidate
