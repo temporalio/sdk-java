@@ -11,6 +11,9 @@ import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class TimeLockingInterceptorAsyncTest {
   @Rule
@@ -21,6 +24,7 @@ public class TimeLockingInterceptorAsyncTest {
    * Verifies that the first getResultAsync doesn't hold timeskipping lock and the second
    * getResultAsync returns result fast too
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncGetResultDoesntRetainTimeLock()
       throws ExecutionException, InterruptedException {
@@ -47,6 +51,13 @@ public class TimeLockingInterceptorAsyncTest {
     public String execute() {
       Workflow.sleep(Duration.ofSeconds(150));
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(HangingWorkflowImpl.class);
     }
   }
 }

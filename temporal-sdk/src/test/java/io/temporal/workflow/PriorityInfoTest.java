@@ -17,6 +17,9 @@ import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
 import io.temporal.testing.internal.history.*;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class PriorityInfoTest {
 
@@ -51,6 +54,7 @@ public class PriorityInfoTest {
     assertEquals("5:tenant-123:2.5", result);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPriorityWithSignalWithStart() {
     WorkflowStub stub =

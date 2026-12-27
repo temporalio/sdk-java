@@ -23,6 +23,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ListenerSubscribeTest {
   private static final DataConverter DC = DefaultDataConverter.STANDARD_INSTANCE;
@@ -102,6 +105,7 @@ public class ListenerSubscribeTest {
         "timed out waiting for " + what, latch.await(TIMEOUT_MS, TimeUnit.MILLISECONDS));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testListenerDeliversItemsAndAdvancesOffset() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -131,6 +135,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTopicHandleListenerSubscribeFilters() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -154,6 +159,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTerminalCallsOnCompleted() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -176,6 +182,7 @@ public class ListenerSubscribeTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testListenerFollowsContinueAsNew() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -207,6 +214,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testListenerTruncationResetsOffset() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -244,6 +252,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCloseStopsDeliveryWithoutOnCompleted() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -270,6 +279,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPendingOnNextStageDefersDelivery() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -299,6 +309,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testOnNextThrowingStopsSubscription() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -328,6 +339,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testFailedOnNextStageStopsSubscription() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -360,6 +372,7 @@ public class ListenerSubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testManySubscriptionsShareSmallPool() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -388,6 +401,7 @@ public class ListenerSubscribeTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testClientCloseStopsSubscriptions() throws Exception {
     WorkflowStub stub = startHostWorkflow();
@@ -404,5 +418,12 @@ public class ListenerSubscribeTest {
     Assert.assertNull(listener.error.get());
     stub.signal("finish");
     stub.getResult(Void.class);
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(SubscribeHostWorkflowImpl.class);
+    }
   }
 }

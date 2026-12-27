@@ -30,6 +30,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class MultiOperationTest {
   private static final String WORKFLOW_TYPE = "WorkflowWithUpdate";
@@ -38,6 +41,7 @@ public class MultiOperationTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(UpdateWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void startAndUpdate() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -60,6 +64,7 @@ public class MultiOperationTest {
     assertNull(updHandle.getResultAsync().get());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 21000) // server timeout is 10s (test server) or 20s (real server)
   public void receiveResponseAfterTimeout() {
     String workflowId = UUID.randomUUID().toString();
@@ -85,6 +90,7 @@ public class MultiOperationTest {
         response.getResponses(1).getUpdateWorkflow().getStage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void failWhenStartOperationIsInvalid() {
     String workflowId = UUID.randomUUID().toString();
@@ -178,6 +184,7 @@ public class MultiOperationTest {
     assertEquals("Operation was aborted.", failure.getStatuses(1).getMessage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void failWhenUpdateOperationIsInvalid() {
     String workflowId = UUID.randomUUID().toString();
@@ -255,6 +262,7 @@ public class MultiOperationTest {
     assertEquals(Status.INVALID_ARGUMENT.getCode().value(), failure.getStatuses(1).getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void failWhenMultiOperationWorkflowIDsNotMatching() {
     String workflowId = UUID.randomUUID().toString();
@@ -283,6 +291,7 @@ public class MultiOperationTest {
     assertEquals(Status.INVALID_ARGUMENT.getCode().value(), failure.getStatuses(1).getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void failWhenMultiOperationListIsInvalid() {
     // empty operations
@@ -448,6 +457,13 @@ public class MultiOperationTest {
     @Override
     public void signal() {
       unblock = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(UpdateWorkflowImpl.class);
     }
   }
 }

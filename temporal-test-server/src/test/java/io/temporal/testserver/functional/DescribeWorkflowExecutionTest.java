@@ -39,6 +39,9 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class DescribeWorkflowExecutionTest {
 
@@ -72,6 +75,7 @@ public class DescribeWorkflowExecutionTest {
         .assertTaskQueue(testWorkflowRule.getTaskQueue());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowDoesNotExist() {
     StatusRuntimeException e =
@@ -116,6 +120,7 @@ public class DescribeWorkflowExecutionTest {
         .build();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSuccessfulActivity() throws InterruptedException {
     String token = "testSuccessfulActivity";
@@ -215,6 +220,7 @@ public class DescribeWorkflowExecutionTest {
     //                "42"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testFailedActivity() throws InterruptedException {
     String token = "testFailedActivity";
@@ -340,6 +346,7 @@ public class DescribeWorkflowExecutionTest {
     Assert.assertEquals("PendingActivityInfo should match", expected.build(), actual);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCanceledWorkflow() throws InterruptedException {
     testKilledWorkflow(
@@ -349,6 +356,7 @@ public class DescribeWorkflowExecutionTest {
         PendingActivityState.PENDING_ACTIVITY_STATE_CANCEL_REQUESTED);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTerminatedWorkflow() throws InterruptedException {
     testKilledWorkflow(
@@ -358,6 +366,7 @@ public class DescribeWorkflowExecutionTest {
         PendingActivityState.PENDING_ACTIVITY_STATE_STARTED);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testFailedWorkflow() throws InterruptedException {
     String token = "testFailedWorkflow";
@@ -379,6 +388,7 @@ public class DescribeWorkflowExecutionTest {
         null);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildWorkflow() throws InterruptedException {
     String token = "testChildWorkflow";
@@ -576,6 +586,13 @@ public class DescribeWorkflowExecutionTest {
         Assert.fail(
             String.format("When waiting on %s, the %s did not arrive in time", token, otherParty));
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestDescribeWorkflowImpl.class);
     }
   }
 }

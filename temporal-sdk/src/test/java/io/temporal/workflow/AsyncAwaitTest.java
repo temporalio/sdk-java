@@ -13,6 +13,9 @@ import java.time.Duration;
 import java.util.function.Supplier;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class AsyncAwaitTest {
 
@@ -23,6 +26,7 @@ public class AsyncAwaitTest {
           .setActivityImplementations(new TestAwaitActivityImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAlreadySatisfiedConditionCompletesWithTrue() {
     TestAsyncAwaitWorkflow workflow = newWorkflowStub();
@@ -30,6 +34,7 @@ public class AsyncAwaitTest {
     assertEquals("true", workflow.execute("alreadySatisfied"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUnsatisfiedConditionCompletesWithFalseAfterTimeout() {
     TestAsyncAwaitWorkflow workflow = newWorkflowStub();
@@ -37,6 +42,7 @@ public class AsyncAwaitTest {
     assertEquals("false:true", workflow.execute("timeout"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAwaitDoesNotBlockCallingWorkflowThread() {
     TestAsyncAwaitWorkflow workflow = newWorkflowStub();
@@ -44,6 +50,7 @@ public class AsyncAwaitTest {
     assertEquals("true", workflow.execute("nonBlocking"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalConditionComposesWithActivityPromise() {
     TestAsyncAwaitWorkflow workflow = newWorkflowStub();
@@ -54,6 +61,7 @@ public class AsyncAwaitTest {
     assertEquals("true:activity", WorkflowStub.fromTyped(workflow).getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCancellationFailsPromise() {
     TestAsyncAwaitWorkflow workflow = newWorkflowStub();
@@ -61,6 +69,7 @@ public class AsyncAwaitTest {
     assertEquals("CanceledFailure", workflow.execute("cancellation"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPredicateExceptionFailsPromise() {
     TestAsyncAwaitWorkflow workflow = newWorkflowStub();
@@ -68,16 +77,19 @@ public class AsyncAwaitTest {
     assertEquals("IllegalStateException:predicate failed", workflow.execute("predicateFailure"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAlreadySatisfiedConditionWithoutTimeoutCompletesWithNull() {
     assertEquals("null", newWorkflowStub().execute("alreadySatisfiedWithoutTimeout"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAwaitWithoutTimeoutDoesNotBlockCallingWorkflowThread() {
     assertEquals("null", newWorkflowStub().execute("nonBlockingWithoutTimeout"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalConditionWithoutTimeoutComposesWithActivityPromise() {
     TestAsyncAwaitWorkflow workflow = newWorkflowStub();
@@ -88,11 +100,13 @@ public class AsyncAwaitTest {
     assertEquals("null:activity", WorkflowStub.fromTyped(workflow).getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCancellationWithoutTimeoutFailsPromise() {
     assertEquals("CanceledFailure", newWorkflowStub().execute("cancellationWithoutTimeout"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPredicateExceptionWithoutTimeoutFailsPromise() {
     assertEquals(
@@ -204,6 +218,13 @@ public class AsyncAwaitTest {
     @Override
     public void unblock() {
       unblocked = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncAwaitWorkflowImpl.class);
     }
   }
 }

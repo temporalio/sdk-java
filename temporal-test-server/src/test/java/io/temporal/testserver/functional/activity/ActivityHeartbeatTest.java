@@ -21,6 +21,9 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityHeartbeatTest {
   private static final ConcurrentLinkedQueue<Optional<Payloads>> activityHeartbeats =
@@ -33,6 +36,7 @@ public class ActivityHeartbeatTest {
           .setActivityImplementations(new TestActivity())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityHeartbeatNoLastHeartbeatDetails() {
     // Test that when last heartbeat details are not set on failure, the test server
@@ -84,6 +88,13 @@ public class ActivityHeartbeatTest {
         // Expected
       }
       return "";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflow.class);
     }
   }
 }
