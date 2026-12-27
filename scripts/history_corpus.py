@@ -79,6 +79,19 @@ def snapshot_harness(work):
     return paths, hashes
 
 
+def merge_compiler_output(source, destination):
+    for path in source.rglob("*"):
+        if not path.is_file():
+            continue
+        target = destination / path.relative_to(source)
+        if target.exists():
+            if target.read_bytes() != path.read_bytes():
+                raise ValueError("Kotlin output conflicts with compiled Java: " + str(target))
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+
+
 @lru_cache(maxsize=None)
 def classpath_manifest(classpath):
     entries = []
@@ -294,11 +307,13 @@ def replay(args):
                 java_helpers = sorted((kotlin_root.parent / "java").rglob("*.java"))
                 java_sources.extend(java_helpers)
                 compiler["committed_java_helpers"] = list(map(str, java_helpers))
+                kotlin_output = work / "kotlin-classes"
+                kotlin_output.mkdir()
                 kotlin_command = [
                     *prefix, "-no-stdlib", "-no-reflect", "-jvm-target", "1.8",
                     *compiler_arguments,
                     "-classpath", str(classes) + os.pathsep + compile_classpath,
-                    "-d", str(classes), str(source),
+                    "-d", str(kotlin_output), str(source),
                 ]
                 (work / "kotlin-compiler.json").write_text(json.dumps(compiler, indent=2) + "\n")
             command = [args.javac, "--release", "8", "-Xprefer:source",
@@ -313,6 +328,8 @@ def replay(args):
                     (work / "kotlin-compile-command.json").write_text(
                         json.dumps(kotlin_command, indent=2) + "\n")
                     run(*kotlin_command, stdout=log, stderr=subprocess.STDOUT)
+                    # Kotlin must not resolve Java nested classes from its own output directory.
+                    merge_compiler_output(kotlin_output, classes)
             for name in SDK_CLASSES:
                 if (classes / name).exists():
                     raise ValueError("Historical application classes shadow SDK code: " + name)

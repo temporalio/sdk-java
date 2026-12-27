@@ -12,6 +12,22 @@ import history_corpus as corpus
 
 
 class CorpusTest(unittest.TestCase):
+    def test_language_outputs_merge_without_shadowing_compiled_java(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            java = root / "java"
+            kotlin = root / "kotlin"
+            java.mkdir()
+            kotlin.mkdir()
+            (java / "Builder.class").write_bytes(b"original-java")
+            (kotlin / "Workflow.class").write_bytes(b"original-kotlin")
+            corpus.merge_compiler_output(kotlin, java)
+            self.assertEqual((java / "Workflow.class").read_bytes(), b"original-kotlin")
+            (kotlin / "Builder.class").write_bytes(b"conflicting-java")
+            with self.assertRaisesRegex(ValueError, "conflicts with compiled Java"):
+                corpus.merge_compiler_output(kotlin, java)
+            self.assertEqual((java / "Builder.class").read_bytes(), b"original-java")
+
     def test_historical_fingerprint_excludes_only_current_launcher_and_abi(self):
         with tempfile.TemporaryDirectory() as temporary:
             classes = Path(temporary)
