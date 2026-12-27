@@ -12,6 +12,43 @@ import history_corpus as corpus
 
 
 class CorpusTest(unittest.TestCase):
+    def test_historical_fingerprint_excludes_only_current_launcher_and_abi(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            classes = Path(temporary)
+            package = classes / "io/temporal/testing/internal/history"
+            package.mkdir(parents=True)
+            (package / "ReplayFactory.class").write_bytes(b"abi-before")
+            (package / "ReplaySessions.class").write_bytes(b"committed-config")
+            workflow = classes / "Workflow.class"
+            workflow.write_bytes(b"original-workflow")
+            before = corpus.historical_application_digest(classes)
+            (package / "ReplayFactory.class").write_bytes(b"abi-after")
+            (package / "ReplayFactory$Marker.class").write_bytes(b"new-abi-marker")
+            self.assertEqual(before, corpus.historical_application_digest(classes))
+            (package / "ReplaySessions.class").write_bytes(b"changed-configuration")
+            self.assertNotEqual(before, corpus.historical_application_digest(classes))
+            (package / "ReplaySessions.class").write_bytes(b"committed-config")
+            workflow.write_bytes(b"changed-workflow")
+            self.assertNotEqual(before, corpus.historical_application_digest(classes))
+
+    def test_replay_harness_is_frozen_before_factory_compilation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            launcher = root / "ReplayMain.java"
+            abi = root / "ReplayFactory.java"
+            launcher.write_bytes(b"original-launcher")
+            abi.write_bytes(b"original-abi")
+            work = root / "work"
+            work.mkdir()
+            with patch.object(corpus, "LAUNCHER", launcher), \
+                    patch.object(corpus, "SESSION_ABI", abi):
+                sources, hashes = corpus.snapshot_harness(work)
+                launcher.write_bytes(b"edited-launcher")
+                abi.write_bytes(b"edited-abi")
+            self.assertEqual(sources[0].read_bytes(), b"original-launcher")
+            self.assertEqual(sources[1].read_bytes(), b"original-abi")
+            self.assertEqual(hashes["ReplayMain.java"], corpus.hashlib.sha256(b"original-launcher").hexdigest())
+
     def test_failed_history_does_not_drop_a_passing_successor(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

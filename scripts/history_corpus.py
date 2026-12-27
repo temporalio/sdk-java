@@ -39,13 +39,44 @@ def run(*args, **kwargs):
 def git(repository, *args):
     return subprocess.check_output(["git", "-C", str(repository), *args])
 
-def directory_digest(directory):
+def directory_digest(directory, excluded_classes=()):
     digest = hashlib.sha256()
-    files = sorted(path for path in directory.rglob("*") if path.is_file())
+    files = []
+    for path in directory.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(directory).as_posix()
+        if any(relative == name + ".class"
+               or (relative.startswith(name + "$") and relative.endswith(".class"))
+               for name in excluded_classes):
+            continue
+        files.append(path)
+    files.sort()
     for path in files:
         digest.update(str(path.relative_to(directory)).encode() + b"\0")
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return {"files": len(files), "sha256": digest.hexdigest()}
+
+
+def historical_application_digest(directory):
+    return directory_digest(directory, (
+        "io/temporal/testing/internal/history/ReplayMain",
+        "io/temporal/testing/internal/history/ReplayFactory",
+    ))
+
+
+def snapshot_harness(work):
+    directory = work / "harness"
+    directory.mkdir()
+    paths = []
+    hashes = {}
+    for original in (LAUNCHER, SESSION_ABI):
+        data = original.read_bytes()
+        copy = directory / original.name
+        copy.write_bytes(data)
+        paths.append(copy)
+        hashes[original.name] = hashlib.sha256(data).hexdigest()
+    return paths, hashes
 
 
 @lru_cache(maxsize=None)
@@ -191,6 +222,7 @@ def replay(args):
     if args.work.exists():
         raise ValueError("Use a fresh replay work directory: " + str(args.work))
     args.work.mkdir(parents=True)
+    harness_sources, harness_hashes = snapshot_harness(args.work)
     selected = cases(args.directory)
     manifests = {path: manifest for path, manifest in selected}
     groups = collections.defaultdict(list)
@@ -234,7 +266,7 @@ def replay(args):
                 raise ValueError("Unsupported/mixed factory source languages: " + str(languages))
             language = languages.pop()
             source = factory_source(sourcepath, factory, language)
-            java_sources = [LAUNCHER, SESSION_ABI]
+            java_sources = list(harness_sources)
             compiler = None
             kotlin_command = None
             if language == "java":
@@ -297,10 +329,12 @@ def replay(args):
                 raise ValueError(
                     f"Expected producing compile SDKs {producing_versions}, loaded {compile_version}")
             bytecode = directory_digest(classes)
+            historical_bytecode = historical_application_digest(classes)
             compiled.append({
                 "source_revision": revision, "factory": factory, "cases": list(map(str, paths)),
                 "compile_sdk_version": compile_version, "application_bytecode": bytecode,
                 "source_language": language, "kotlin_compiler": compiler,
+                "historical_application_bytecode": historical_bytecode,
             })
             environment = dict(environment)
             env = {**os.environ, **environment, "TEMPORAL_SERVICE_ADDRESS": args.target}
@@ -327,6 +361,7 @@ def replay(args):
                 "namespaces": sorted({manifests[path]["namespace"] for path in paths}),
                 "namespace_check": "Session client namespace checked against every manifest",
                 "application_bytecode": bytecode,
+                "historical_application_bytecode": historical_bytecode,
                 "sdk_shadow_check": "No SDK implementation classes in application output",
             })
             print(f"PASS {revision} {factory}: {len(paths)} histories")
@@ -349,8 +384,9 @@ def replay(args):
         "runtime_sdk_version_required": args.require_sdk_version,
         "java": subprocess.check_output([args.java, "-version"], stderr=subprocess.STDOUT, text=True),
         "javac": subprocess.check_output([args.javac, "-version"], stderr=subprocess.STDOUT, text=True),
-        "launcher_sha256": hashlib.sha256(LAUNCHER.read_bytes()).hexdigest(),
-        "session_abi_sha256": hashlib.sha256(SESSION_ABI.read_bytes()).hexdigest(),
+        "launcher_sha256": harness_hashes["ReplayMain.java"],
+        "session_abi_sha256": harness_hashes["ReplayFactory.java"],
+        "harness_sources_snapshotted_before_compilation": True,
     }, indent=2) + "\n")
     return bool(failures)
 
