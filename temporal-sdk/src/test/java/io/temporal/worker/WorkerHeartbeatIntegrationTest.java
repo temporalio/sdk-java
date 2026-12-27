@@ -197,6 +197,7 @@ public class WorkerHeartbeatIntegrationTest {
    * counters, and poller info.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testHeartbeatAfterWorkflowExecution() throws Exception {
     testWorkflowRule.getTestEnvironment().start();
 
@@ -285,6 +286,7 @@ public class WorkerHeartbeatIntegrationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testFailureMetricsInHeartbeat() throws Exception {
     testWorkflowRule.getTestEnvironment().start();
 
@@ -348,6 +350,7 @@ public class WorkerHeartbeatIntegrationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowTaskProcessedCounts() throws Exception {
     testWorkflowRule.getTestEnvironment().start();
 
@@ -379,6 +382,7 @@ public class WorkerHeartbeatIntegrationTest {
 
   /** Verifies activity slots are occupied while an activity is running, then released after. */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testActivityInFlightSlotTracking() throws Exception {
     testWorkflowRule.getTestEnvironment().start();
 
@@ -437,6 +441,7 @@ public class WorkerHeartbeatIntegrationTest {
 
   /** Verifies sticky cache counters are reported in heartbeat. */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testStickyCacheCountersInHeartbeat() throws Exception {
     testWorkflowRule.getTestEnvironment().start();
 
@@ -475,6 +480,7 @@ public class WorkerHeartbeatIntegrationTest {
    * worker_heartbeat_sticky_cache_miss.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testStickyCacheMissInHeartbeat() throws Exception {
     testWorkflowRule.getTestEnvironment().start();
 
@@ -521,6 +527,7 @@ public class WorkerHeartbeatIntegrationTest {
    * intervals. After workflow execution, the counter should be >0, then reset to 0 once idle.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testIntervalCounterReset() throws Exception {
     testWorkflowRule.getTestEnvironment().start();
 
@@ -930,6 +937,20 @@ public class WorkerHeartbeatIntegrationTest {
         Thread.currentThread().interrupt();
       }
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setWorkerHeartbeatInterval(java.time.Duration.ofSeconds(1)).build(),
+          WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.getDefaultInstance(),
+          TestWorkflowImpl.class, FailingWorkflowImpl.class,
+          BlockingWorkflowImpl.class, CacheTestWorkflowImpl.class);
     }
   }
 }
