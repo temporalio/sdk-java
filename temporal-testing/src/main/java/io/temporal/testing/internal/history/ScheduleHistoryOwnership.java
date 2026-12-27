@@ -13,11 +13,11 @@ import java.util.*;
 /** Schedule executions are accepted only through an exact attempt-owned, quiescent schedule. */
 final class ScheduleHistoryOwnership {
   private final String attempt;
-  private final Map<String, Owned> schedules = new LinkedHashMap<>();
+  private final Map<List<String>, Owned> schedules = new LinkedHashMap<>();
 
   private static final class Owned {
     final CreateScheduleRequest create;
-    final Set<String> actions = new LinkedHashSet<>();
+    final Set<ScheduleActionResult> actions = new LinkedHashSet<>();
     final Set<WorkflowExecution> executions = new LinkedHashSet<>();
     long actionCount;
     boolean finalSnapshot;
@@ -39,12 +39,12 @@ final class ScheduleHistoryOwnership {
     }
   }
 
-  private static String key(String namespace, String id) {
+  private static List<String> key(String namespace, String id) {
     if (namespace.isEmpty() || id.isEmpty()) {
       throw new IllegalArgumentException(
           "Schedule ownership requires exact namespace and schedule ID.");
     }
-    return namespace + "\n" + id;
+    return Arrays.asList(namespace, id);
   }
 
   synchronized void created(String observed, CreateScheduleRequest request) {
@@ -52,7 +52,7 @@ final class ScheduleHistoryOwnership {
     if (request.getRequestId().isEmpty()) {
       throw new IllegalArgumentException("Successful schedule creation requires its request ID.");
     }
-    String key = key(request.getNamespace(), request.getScheduleId());
+    List<String> key = key(request.getNamespace(), request.getScheduleId());
     if (schedules.containsKey(key)) {
       throw new IllegalArgumentException("Repeated schedule ownership/generation is ambiguous.");
     }
@@ -106,14 +106,7 @@ final class ScheduleHistoryOwnership {
       if (execution.getWorkflowId().isEmpty() || execution.getRunId().isEmpty()) {
         throw new IllegalArgumentException("Schedule action lacks concrete workflow/run IDs.");
       }
-      owned.actions.add(
-          action.getScheduleTime().toString()
-              + "\n"
-              + action.getActualTime().toString()
-              + "\n"
-              + execution.getWorkflowId()
-              + "\n"
-              + execution.getRunId());
+      owned.actions.add(action.toBuilder().clearStartWorkflowStatus().build());
       owned.executions.add(execution);
     }
     owned.actionCount = response.getInfo().getActionCount();

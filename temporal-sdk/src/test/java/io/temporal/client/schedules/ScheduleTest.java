@@ -122,6 +122,7 @@ public class ScheduleTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void scheduleArgumentsRoundTripTransferTypes() {
     ScheduleClient client =
         ScheduleClient.newInstance(
@@ -274,6 +275,7 @@ public class ScheduleTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void triggerScheduleNoPolicy() {
     ScheduleClient client = createScheduleClient();
     // Create schedule
@@ -288,6 +290,7 @@ public class ScheduleTest {
   }
 
   @Test(timeout = 30000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void backfillSchedules() {
     Instant backfillTime = Instant.ofEpochSecond(100000);
     ScheduleClient client = createScheduleClient();
@@ -330,6 +333,7 @@ public class ScheduleTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void describeSchedules() {
     ScheduleClient client = createScheduleClient();
     // Create schedule
@@ -552,6 +556,7 @@ public class ScheduleTest {
   @CloudTestExclusionNote(
       "Cloud CI does not provision the custom search attribute used by this test.")
   @Category(RequiresCloudProvisioning.class)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void listSchedules() {
     ScheduleClient client = createScheduleClient();
     // Create the schedule
