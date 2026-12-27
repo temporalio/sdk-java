@@ -106,6 +106,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void eventGroupIdsAreUsedVerbatim() {
     List<HistoryEvent> events = labelIdHistory();
 
@@ -169,6 +170,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void eventGroupLabelsConvertToPayloadsAsJsonStrings() {
     List<HistoryEvent> events = labelPayloadHistory();
 
@@ -216,6 +218,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void commandsInAnEventGroupScopeCarryItsMarker() {
     List<HistoryEvent> events = scopeHistory();
 
@@ -255,6 +258,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nestingEventGroupScopesComposesCorrectly() {
     List<HistoryEvent> events = nestedScopesHistory();
 
@@ -296,6 +300,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void reenteringAnEventGroupInstanceNestsCorrectly() {
     List<HistoryEvent> events = reenteredScopeHistory();
 
@@ -336,6 +341,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void anEventGroupInstanceCanBeScopedConcurrentlyFromTwoBranches() {
     List<HistoryEvent> events = concurrentScopesHistory();
 
@@ -408,6 +414,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void aTaskStartedInsideAScopeKeepsItAfterTheScopeExits() {
     List<HistoryEvent> events = scopeKeptAfterExitHistory();
 
@@ -455,6 +462,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void aTaskCreatedOutsideAScopeDoesNotInheritItWhenResumedInside() {
     List<HistoryEvent> events = scopeNotInheritedHistory();
 
@@ -498,6 +506,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void anEventGroupScopeUnwindsCleanlyWhenItsBodyThrows() {
     List<HistoryEvent> events = scopeUnwindsHistory();
 
@@ -545,6 +554,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void implicitScopeOnStaticallyDeclaredSignalHandlerExistsAndComposesAppropriately() {
     List<HistoryEvent> events = staticSignalHistory();
     long signalEventId = signaledEventId(events, "mySignal");
@@ -606,6 +616,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void implicitScopeOnRuntimeRegisteredSignalHandlerExistsAndComposesAppropriately()
       throws InterruptedException {
     List<HistoryEvent> events = runtimeSignalHistory();
@@ -678,6 +689,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void aSignalBufferedBeforeRuntimeRegistrationKeepsItsOriginalImplicitMarker() {
     List<HistoryEvent> events = bufferedSignalHistory();
 
@@ -733,6 +745,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void aCatchAllSignalHandlerCarriesTheSignaledEventsMarker() {
     List<HistoryEvent> events = catchAllSignalHistory();
 
@@ -776,6 +789,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void implicitScopeOnStaticallyDeclaredUpdateHandlerExistsAndComposesAppropriately() {
     List<HistoryEvent> events = staticUpdateHistory();
     String updateId = acceptedUpdateId(events, "myUpdate");
@@ -837,6 +851,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void implicitScopeOnRuntimeRegisteredUpdateHandlerExistsAndComposesAppropriately()
       throws InterruptedException {
     List<HistoryEvent> events = runtimeUpdateHistory();
@@ -909,6 +924,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void aCatchAllUpdateHandlerCarriesTheUpdateId() throws InterruptedException {
     List<HistoryEvent> events = catchAllUpdateHistory();
 
@@ -960,6 +976,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void markersDedupeByIdWhetherScopedOrDirectlyAttached() {
     List<HistoryEvent> events = aggregationHistory();
 
@@ -1062,6 +1079,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void timerCommandsCarryMarkers() {
     List<HistoryEvent> events = timerCommandHistory();
 
@@ -1071,6 +1089,7 @@ public class EventGroupsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void timerCancellationCommandsCarryTheTimersMarkers() {
     List<HistoryEvent> events = timerCommandHistory();
 
@@ -1116,6 +1135,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void waitConditionsWithTimeoutsCarryMarkersToTheirTimers() {
     List<HistoryEvent> events = awaitHistory();
 
@@ -1148,6 +1168,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void activityCommandsCarryMarkers() {
     List<HistoryEvent> events = activityCommandHistory();
 
@@ -1159,6 +1180,7 @@ public class EventGroupsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void activityCancellationCommandsCarryTheActivitysMarkers() {
     List<HistoryEvent> events = activityCommandHistory();
 
@@ -1223,6 +1245,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void localActivityCommandsCarryMarkers() {
     List<HistoryEvent> events = localActivityCommandHistory();
 
@@ -1265,6 +1288,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void localActivityRetryBackoffTimerCarriesTheLasMarkers() {
     List<HistoryEvent> events = localActivityBackoffHistory();
 
@@ -1328,6 +1352,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void childWorkflowCommandsCarryMarkers() {
     List<HistoryEvent> events = childCommandHistory();
 
@@ -1336,6 +1361,7 @@ public class EventGroupsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void childWorkflowCancellationCommandsCarryTheChildWorkflowsMarkers() {
     List<HistoryEvent> events = childCommandHistory();
 
@@ -1422,6 +1448,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void signalExternalWorkflowCommandsCarryMarkers() {
     List<HistoryEvent> events = signalCommandHistory();
 
@@ -1430,6 +1457,7 @@ public class EventGroupsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void signalChildWorkflowCommandsCarryMarkers() {
     List<HistoryEvent> events = signalCommandHistory();
 
@@ -1509,6 +1537,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancelExternalWorkflowCommandsCarryMarkers() {
     List<HistoryEvent> events = cancelExternalCommandHistory();
 
@@ -1557,6 +1586,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void modifyWorkflowPropertiesCommandsCarryMarkers() {
     List<HistoryEvent> events = upsertMemoCommandHistory();
 
@@ -1599,6 +1629,7 @@ public class EventGroupsTest {
       "Cloud CI does not provision the custom search attributes required by this test.")
   @Category(RequiresCloudProvisioning.class)
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void upsertSearchAttributeCommandsCarryMarkers() {
     List<HistoryEvent> events = upsertSearchAttributesCommandHistory();
 
@@ -1639,6 +1670,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void versionCommandsCarryTheAmbientScope() {
     List<HistoryEvent> events = versionCommandHistory();
 
@@ -1682,6 +1714,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void sideEffectCommandsCarryTheAmbientScope() {
     List<HistoryEvent> events = sideEffectCommandHistory();
 
@@ -1720,6 +1753,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void mutableSideEffectCommandsCarryTheAmbientScope() {
     List<HistoryEvent> events = mutableSideEffectCommandHistory();
 
@@ -1761,6 +1795,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void continueAsNewCarriesBothDirectlyAttachedAndAmbientMarkers() {
     List<HistoryEvent> events = continueAsNewCommandHistory();
 
@@ -1805,6 +1840,7 @@ public class EventGroupsTest {
   // ////////////////////////////////////////////////////////////////////////////////////////////////
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void shortFormContinueAsNewCarriesAmbientMarkersOnly() {
     List<HistoryEvent> events = continueAsNewShortFormCommandHistory();
 
@@ -2116,6 +2152,16 @@ public class EventGroupsTest {
       promise.get();
     } catch (CanceledFailure | ActivityFailure | ChildWorkflowFailure expected) {
       // The cancelled command's failure is the point of the test.
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setEnableUpsertVersionSearchAttributes(true).build(),
+          LabelIdWorkflowImpl.class, LabelPayloadWorkflowImpl.class, ScopeWorkflowImpl.class, NestedScopesWorkflowImpl.class, ReenteredScopeWorkflowImpl.class, ConcurrentScopesWorkflowImpl.class, ScopeKeptAfterExitWorkflowImpl.class, ScopeNotInheritedWorkflowImpl.class, ScopeUnwindsWorkflowImpl.class, StaticSignalWorkflowImpl.class, RuntimeSignalWorkflowImpl.class, BufferedSignalWorkflowImpl.class, CatchAllSignalWorkflowImpl.class, StaticUpdateWorkflowImpl.class, RuntimeUpdateWorkflowImpl.class, CatchAllUpdateWorkflowImpl.class, AggregationWorkflowImpl.class, TimerCommandWorkflowImpl.class, AwaitWorkflowImpl.class, ActivityCommandWorkflowImpl.class, LocalActivityCommandWorkflowImpl.class, LocalActivityBackoffCommandWorkflowImpl.class, ChildCommandWorkflowImpl.class, ChildWorkflowImpl.class, ChildWorkflowSleep5sImpl.class, SignalCommandWorkflowImpl.class, ChildWorkflowWaitForSignalsImpl.class, CancelExternalCommandWorkflowImpl.class, UpsertMemoCommandWorkflowImpl.class, UpsertSearchAttributesCommandWorkflowImpl.class, VersionCommandWorkflowImpl.class, SideEffectCommandWorkflowImpl.class, MutableSideEffectCommandWorkflowImpl.class, ContinueAsNewCommandWorkflowImpl.class, ContinueAsNewShortFormCommandWorkflowImpl.class);
     }
   }
 }
