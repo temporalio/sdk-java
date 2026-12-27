@@ -29,6 +29,7 @@ public class CleanWorkerShutdownInvalidatesWorkflowCacheTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testShutdownHeartBeatingActivity() throws InterruptedException {
     TestWorkflows.NoArgsWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);
@@ -54,6 +55,14 @@ public class CleanWorkerShutdownInvalidatesWorkflowCacheTest {
         }
         throw e;
       }
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      STARTED.clearSignal(); WORKFLOW_THREAD_DESTROYED.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }
