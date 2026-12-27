@@ -19,9 +19,11 @@ final class ScheduleHistoryOwnership {
     final CreateScheduleRequest create;
     final Set<ScheduleActionResult> actions = new LinkedHashSet<>();
     final Set<WorkflowExecution> executions = new LinkedHashSet<>();
+    final Set<String> outstandingMutations = new LinkedHashSet<>();
     long actionCount;
     boolean finalSnapshot;
     boolean deleted;
+    String quiescence;
 
     Owned(CreateScheduleRequest create) {
       this.create = create;
@@ -56,9 +58,6 @@ final class ScheduleHistoryOwnership {
     if (schedules.containsKey(key)) {
       throw new IllegalArgumentException("Repeated schedule ownership/generation is ambiguous.");
     }
-    if (!request.getSchedule().getState().getPaused()) {
-      throw new IllegalArgumentException("Schedule capture requires original paused schedules.");
-    }
     schedules.put(key, new Owned(request));
   }
 
@@ -68,20 +67,16 @@ final class ScheduleHistoryOwnership {
 
   synchronized void patched(String observed, PatchScheduleRequest request) {
     checkAttempt(observed);
-    if (!owns(request.getNamespace(), request.getScheduleId())
-        || !request.getPatch().getUnpause().isEmpty()) {
-      throw new IllegalArgumentException(
-          "Unowned/unpaused schedule mutation is outside capture scope.");
+    if (!owns(request.getNamespace(), request.getScheduleId())) {
+      throw new IllegalArgumentException("Unowned schedule mutation is outside capture scope.");
     }
     schedules.get(key(request.getNamespace(), request.getScheduleId())).finalSnapshot = false;
   }
 
   synchronized void updated(String observed, UpdateScheduleRequest request) {
     checkAttempt(observed);
-    if (!owns(request.getNamespace(), request.getScheduleId())
-        || !request.getSchedule().getState().getPaused()) {
-      throw new IllegalArgumentException(
-          "Unowned/unpaused schedule update is outside capture scope.");
+    if (!owns(request.getNamespace(), request.getScheduleId())) {
+      throw new IllegalArgumentException("Unowned schedule update is outside capture scope.");
     }
     schedules.get(key(request.getNamespace(), request.getScheduleId())).finalSnapshot = false;
   }
@@ -97,10 +92,6 @@ final class ScheduleHistoryOwnership {
       throw new IllegalArgumentException(
           "Unowned or stale schedule description cannot supply roots.");
     }
-    if (!response.getSchedule().getState().getPaused()) {
-      throw new IllegalArgumentException(
-          "Unpaused schedules have no bounded final action snapshot.");
-    }
     for (ScheduleActionResult action : response.getInfo().getRecentActionsList()) {
       WorkflowExecution execution = action.getStartWorkflowResult();
       if (execution.getWorkflowId().isEmpty() || execution.getRunId().isEmpty()) {
@@ -114,22 +105,67 @@ final class ScheduleHistoryOwnership {
       throw new IllegalArgumentException("Schedule action count regressed or ownership changed.");
     }
     if (finalSnapshot) {
-      if (response.getInfo().getBufferSize() != 0 || owned.actionCount != owned.actions.size()) {
+      String quiescence = quiescence(response);
+      if (quiescence == null
+          || response.getInfo().getBufferSize() != 0
+          || !owned.outstandingMutations.isEmpty()
+          || owned.actionCount != owned.actions.size()) {
         throw new IllegalArgumentException(
-            "Incomplete schedule action accounting; capture is blocked.");
+            "Schedule is non-quiescent, has outstanding mutations/buffer, or action accounting is incomplete.");
       }
       owned.finalSnapshot = true;
+      owned.quiescence = quiescence;
     }
   }
 
   synchronized void deleted(String observed, DeleteScheduleRequest request) {
     checkAttempt(observed);
     Owned owned = schedules.get(key(request.getNamespace(), request.getScheduleId()));
-    if (owned == null || !owned.finalSnapshot) {
+    if (owned == null || !owned.finalSnapshot || !owned.outstandingMutations.isEmpty()) {
       throw new IllegalArgumentException(
           "Schedule deletion lacks an owned complete prior snapshot.");
     }
     owned.deleted = true;
+  }
+
+  synchronized boolean mutationStarted(String observed, String namespace, String id, String token) {
+    checkAttempt(observed);
+    Owned owned = schedules.get(key(namespace, id));
+    if (owned == null || owned.deleted) {
+      return false;
+    }
+    owned.finalSnapshot = false;
+    if (!owned.outstandingMutations.add(token)) {
+      throw new IllegalArgumentException("Duplicate schedule mutation token.");
+    }
+    return true;
+  }
+
+  synchronized void mutationFinished(String observed, String namespace, String id, String token) {
+    checkAttempt(observed);
+    Owned owned = schedules.get(key(namespace, id));
+    if (owned == null || !owned.outstandingMutations.remove(token)) {
+      throw new IllegalArgumentException(
+          "Schedule mutation has no matching attempt-owned request.");
+    }
+  }
+
+  private static String quiescence(DescribeScheduleResponse response) {
+    if (response.getSchedule().getState().getPaused()) {
+      return "paused";
+    }
+    if (response.getSchedule().getState().getLimitedActions()
+        && response.getSchedule().getState().getRemainingActions() == 0) {
+      return "explicit_limited_actions_exhausted";
+    }
+    io.temporal.api.schedule.v1.ScheduleSpec spec = response.getSchedule().getSpec();
+    if (spec.getCalendarCount() == 0
+        && spec.getStructuredCalendarCount() == 0
+        && spec.getIntervalCount() == 0
+        && spec.getCronStringCount() == 0) {
+      return "empty_execution_spec";
+    }
+    return null;
   }
 
   synchronized List<DescribeScheduleRequest> pendingSnapshots() {
@@ -158,6 +194,8 @@ final class ScheduleHistoryOwnership {
       item.put("schedule_id", owned.create.getScheduleId());
       item.put("create_request_id", owned.create.getRequestId());
       item.put("action_count", owned.actionCount);
+      item.put("final_quiescence", owned.quiescence);
+      item.put("outstanding_mutations", owned.outstandingMutations.size());
       List<Map<String, String>> runs = new ArrayList<>();
       for (WorkflowExecution execution : owned.executions) {
         Map<String, String> run = new LinkedHashMap<>();

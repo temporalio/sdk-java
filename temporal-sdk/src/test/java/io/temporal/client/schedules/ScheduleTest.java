@@ -218,6 +218,7 @@ public class ScheduleTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void limitedActionSchedule() {
     ScheduleClient client = createScheduleClient();
     // Create schedule
@@ -450,6 +451,7 @@ public class ScheduleTest {
   @CloudTestExclusionNote(
       "Cloud CI does not provision the custom search attribute used by this test.")
   @Category(RequiresCloudProvisioning.class)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void updateSchedules() {
     ScheduleClient client = createScheduleClient();
     // Create the schedule

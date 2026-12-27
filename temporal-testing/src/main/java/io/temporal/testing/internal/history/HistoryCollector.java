@@ -338,12 +338,28 @@ public final class HistoryCollector implements ClientInterceptor {
         next.newCall(method, callOptions)) {
       private Message request;
       private String requestAttempt;
+      private final String mutationToken = UUID.randomUUID().toString();
+      private boolean trackedMutation;
 
       @Override
       public void sendMessage(ReqT message) {
         if (active && message instanceof Message) {
           request = (Message) message;
           requestAttempt = captureAttempt;
+          if (schedules != null
+              && (request instanceof PatchScheduleRequest
+                  || request instanceof UpdateScheduleRequest)) {
+            try {
+              trackedMutation =
+                  schedules.mutationStarted(
+                      requestAttempt,
+                      text(request, "namespace"),
+                      text(request, "schedule_id"),
+                      mutationToken);
+            } catch (RuntimeException error) {
+              scheduleFailure = error.toString();
+            }
+          }
           if (schedules != null && request instanceof DeleteScheduleRequest) {
             DeleteScheduleRequest delete = (DeleteScheduleRequest) request;
             try {
@@ -392,6 +408,17 @@ public final class HistoryCollector implements ClientInterceptor {
                     && response != null) {
                   try {
                     observe(method.getBareMethodName(), request, response);
+                  } catch (RuntimeException error) {
+                    scheduleFailure = error.toString();
+                  }
+                }
+                if (active && Objects.equals(requestAttempt, captureAttempt) && trackedMutation) {
+                  try {
+                    schedules.mutationFinished(
+                        requestAttempt,
+                        text(request, "namespace"),
+                        text(request, "schedule_id"),
+                        mutationToken);
                   } catch (RuntimeException error) {
                     scheduleFailure = error.toString();
                   }

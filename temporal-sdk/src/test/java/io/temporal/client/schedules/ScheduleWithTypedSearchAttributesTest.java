@@ -137,6 +137,7 @@ public class ScheduleWithTypedSearchAttributesTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void updateExternalSchedule() {
     // Create schedule using raw GRPC api to simulate one created from a different SDK
     io.temporal.api.common.v1.SearchAttributes searchAttributes =
@@ -240,6 +241,13 @@ public class ScheduleWithTypedSearchAttributesTest {
     @Override
     public String execute() {
       return null;
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithOwnedSchedules {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(QuickWorkflowImpl.class);
     }
   }
 }
