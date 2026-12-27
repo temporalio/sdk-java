@@ -105,7 +105,7 @@ public final class HistoryCollector implements ClientInterceptor {
 
   public void begin(Description description, boolean external, WorkflowServiceStubsOptions options)
       throws Exception {
-    ExportHistory annotation = description.getAnnotation(ExportHistory.class);
+    ExportHistory annotation = exportAnnotation(description);
     if (annotation == null) {
       return;
     }
@@ -115,6 +115,31 @@ public final class HistoryCollector implements ClientInterceptor {
         description.getClassName() + "#" + description.getMethodName(),
         external,
         options);
+  }
+
+  static ExportHistory exportAnnotation(Description description) {
+    ExportHistory direct = description.getAnnotation(ExportHistory.class);
+    if (direct != null
+        || description.getTestClass() == null
+        || description.getMethodName() == null) {
+      return direct;
+    }
+    ExportHistory result = null;
+    String identity = description.getMethodName();
+    for (Method method : description.getTestClass().getMethods()) {
+      ExportHistory candidate = method.getAnnotation(ExportHistory.class);
+      if (candidate != null
+          && (identity.equals(method.getName())
+              || identity.startsWith(method.getName() + "(")
+              || identity.startsWith(method.getName() + "["))) {
+        if (result != null) {
+          throw new IllegalArgumentException(
+              "Ambiguous annotated parameterized test: " + description);
+        }
+        result = candidate;
+      }
+    }
+    return result;
   }
 
   public void begin(

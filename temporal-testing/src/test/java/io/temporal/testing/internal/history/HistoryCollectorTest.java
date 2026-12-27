@@ -25,6 +25,44 @@ import org.junit.runners.model.Statement;
 
 class HistoryCollectorTest {
   @Test
+  void parameterizedDescriptionsResolveTheOriginalMethodAnnotation() {
+    Description parameter =
+        Description.createTestDescription(
+            ParameterizedExportFixture.class, "workflow(true, false) [2]");
+    assertNotNull(HistoryCollector.exportAnnotation(parameter));
+    assertNull(
+        HistoryCollector.exportAnnotation(
+            Description.createTestDescription(
+                ParameterizedExportFixture.class, "workflowOther[0]")));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            HistoryCollector.exportAnnotation(
+                Description.createTestDescription(
+                    AmbiguousParameterizedExportFixture.class, "workflow[0]")));
+  }
+
+  public static class ExportFixtureFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return null;
+    }
+  }
+
+  public static class ParameterizedExportFixture {
+    @ExportHistory(ExportFixtureFactory.class)
+    public void workflow(boolean first, boolean second) {}
+  }
+
+  public static class AmbiguousParameterizedExportFixture {
+    @ExportHistory(ExportFixtureFactory.class)
+    public void workflow(boolean first) {}
+
+    @ExportHistory(ExportFixtureFactory.class)
+    public void workflow(String first) {}
+  }
+
+  @Test
   void sourceValidationIncludesContributedAndNamedTestSuites() {
     java.util.List<String> paths =
         HistoryCollector.replaySourcePaths(
