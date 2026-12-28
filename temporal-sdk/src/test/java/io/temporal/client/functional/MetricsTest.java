@@ -87,6 +87,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testSynchronousStartAndGetResult() throws InterruptedException {
     QuicklyCompletingWorkflow quicklyCompletingWorkflow =
         testWorkflowRule
@@ -118,6 +119,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testAsynchronousStartAndGetResult() throws InterruptedException, ExecutionException {
     QuicklyCompletingWorkflow quicklyCompletingWorkflow =
         testWorkflowRule
@@ -180,6 +182,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowSuccess() {
     String result =
         testWorkflowRule
@@ -197,6 +200,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowFailure() {
     try {
       testWorkflowRule
@@ -216,6 +220,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowCancel() {
     WorkflowStub stub =
         WorkflowStub.fromTyped(
@@ -240,6 +245,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowContinueAsNew() {
     String result =
         testWorkflowRule
@@ -261,6 +267,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testUnhandledCommand() throws Exception {
     // We're going to have a local activity send a signal to cause unhandled command
     String workflowId = UUID.randomUUID().toString();
@@ -301,6 +308,7 @@ public class MetricsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testLongRequestMetricsHaveConsistentTagKeysForUpdates() throws Exception {
     UpdatableWorkflow workflow =
         testWorkflowRule
@@ -483,5 +491,11 @@ public class MetricsTest {
   public static class StandaloneMetricsActivityImpl implements StandaloneMetricsActivity {
     @Override
     public void run() {}
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(QuicklyCompletingWorkflowImpl.class, MultiScenarioWorkflowImpl.class, UpdatableWorkflowImpl.class);
+    }
   }
 }
