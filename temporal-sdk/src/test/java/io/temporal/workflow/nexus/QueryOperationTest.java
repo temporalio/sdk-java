@@ -81,6 +81,7 @@ public class QueryOperationTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void queryOperationReturnsResult() {
     String targetWorkflowId = startCounterWorkflow();
     bumpCounter(targetWorkflowId, BUMPS);
@@ -105,6 +106,7 @@ public class QueryOperationTest {
    * case in {@link SignalOperationLinkingTest}.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void queryOperationCapturesResponseLink() {
     String targetWorkflowId = startCounterWorkflow();
     bumpCounter(targetWorkflowId, BUMPS);
@@ -127,6 +129,7 @@ public class QueryOperationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void queryOnUnknownWorkflowFailsOperation() {
     QueryCallerWorkflow caller =
         testWorkflowRule.newWorkflowStubTimeoutOptions(
@@ -138,6 +141,7 @@ public class QueryOperationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void queryOnUnknownRunFailsOperation() {
     String targetWorkflowId = startCounterWorkflow();
     QueryCallerWorkflow caller =
@@ -154,6 +158,7 @@ public class QueryOperationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failedQueryFailsOperation() {
     String targetWorkflowId = startCounterWorkflow();
     QueryCallerWorkflow caller =
@@ -168,6 +173,7 @@ public class QueryOperationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void rejectedQueryFailsOperation() {
     // The reject condition is NOT_OPEN, so querying a workflow that has already closed is rejected
     // and must surface as an operation failure.
@@ -395,6 +401,23 @@ public class QueryOperationTest {
 
     public boolean isFail() {
       return fail;
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      io.temporal.workflow.NexusServiceOptions nexus =
+          io.temporal.workflow.NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+            .setQueryRejectCondition(io.temporal.api.enums.v1.QueryRejectCondition.QUERY_REJECT_CONDITION_NOT_OPEN).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexus)
+              .setNexusServiceOptions(java.util.Collections.singletonMap("TestNexusQueryService", nexus)).build(),
+          QueryCallerWorkflowImpl.class, CounterWorkflowImpl.class);
     }
   }
 }
