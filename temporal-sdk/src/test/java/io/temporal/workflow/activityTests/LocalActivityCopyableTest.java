@@ -83,6 +83,7 @@ public class LocalActivityCopyableTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void schedulingSnapshotAndActivityMutationAreIsolated() {
     assertEquals("1:2", run("snapshot"));
     assertEquals(Collections.singletonList(1), activities.inputs);
@@ -90,11 +91,13 @@ public class LocalActivityCopyableTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void eachLocalRetryReceivesAFreshSnapshot() throws Exception {
     assertRetries("localRetry", false);
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void eachTimerBackedRetryReceivesAFreshSnapshot() throws Exception {
     assertRetries("timerRetry", true);
   }
@@ -118,6 +121,7 @@ public class LocalActivityCopyableTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void outputMutationIsIsolatedAndReplayDeserializesTheSnapshot() throws Exception {
     CopyWorkflow workflow = rule.newWorkflowStub(CopyWorkflow.class);
     assertEquals("7:7:8", workflow.execute("output", includeMarkerArguments));
@@ -129,18 +133,21 @@ public class LocalActivityCopyableTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void mixedArgumentsUseFullSerialization() {
     assertEquals("1:1", run("mixed"));
     assertConversions(1, 1);
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void regularActivitiesAndSideEffectsStillUseSerialization() {
     assertEquals("1:6", run("regular"));
     assertConversions(2, 2);
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void dynamicInputAndIncompatibleUntypedOutputAreSupported() {
     assertEquals("1:1", run("dynamic"));
     assertConversions(includeMarkerArguments ? 1 : 0, 0);
@@ -150,6 +157,7 @@ public class LocalActivityCopyableTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void dynamicFallbackUsesTheSchedulingSnapshotAndMissingArgumentDefaults() {
     assertEquals("1:1", run("dynamicFallback"));
     assertConversions(1, 0);
@@ -157,11 +165,13 @@ public class LocalActivityCopyableTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void dynamicGenericInputHonorsTheRequestedType() {
     assertEquals("1", run("dynamicGeneric"));
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void pojoGenericInputHonorsTheDeclaredType() {
     assertEquals("1", run("pojoGeneric"));
   }
@@ -406,6 +416,17 @@ public class LocalActivityCopyableTest {
         plainReads.incrementAndGet();
       }
       return super.fromData(content, valueClass, valueType);
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder()
+            .setNamespace("UnitTest")
+            .setDataConverter(DefaultDataConverter.newDefaultInstance()
+                .withPayloadConverterOverrides(new CountingConverter())).build(), io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), CopyWorkflowImpl.class);
     }
   }
 }

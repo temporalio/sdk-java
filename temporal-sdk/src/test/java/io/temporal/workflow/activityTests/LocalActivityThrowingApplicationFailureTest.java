@@ -49,6 +49,7 @@ public class LocalActivityThrowingApplicationFailureTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void retryable() {
     String name = testName.getMethodName();
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
@@ -64,6 +65,7 @@ public class LocalActivityThrowingApplicationFailureTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nonRetryable() {
     String name = testName.getMethodName();
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
@@ -97,6 +99,14 @@ public class LocalActivityThrowingApplicationFailureTest {
     public String execute(String testName, boolean retryable) {
       activity1.execute(testName, retryable);
       return testName;
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(), io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), LocalActivityThrowsErrorWorkflow.class);
     }
   }
 }
