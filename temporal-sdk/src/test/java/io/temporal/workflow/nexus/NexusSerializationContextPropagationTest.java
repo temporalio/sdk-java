@@ -103,6 +103,7 @@ public class NexusSerializationContextPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void workflowStartedByHandlerUsesNexusContextForResult() {
     String input = "workflow-" + RUN_ID;
     Assert.assertEquals("hello " + input, newCaller().execute("startWorkflow", input));
@@ -164,6 +165,7 @@ public class NexusSerializationContextPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void continuedAsNewRunKeepsNexusContext() {
     String input = "can-" + RUN_ID;
     Assert.assertEquals("hello " + input, newCaller().execute("startWorkflow", input));
@@ -205,6 +207,7 @@ public class NexusSerializationContextPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void updateSentByHandlerUsesNexusContextForResult() {
     String input = "update-" + RUN_ID;
     UpdateTargetWorkflow target =
@@ -256,6 +259,7 @@ public class NexusSerializationContextPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void activityStartedByHandlerUsesNexusContextForResult() throws Exception {
     String input = "activity-" + RUN_ID;
     String expected = describe("startActivity");
@@ -330,6 +334,7 @@ public class NexusSerializationContextPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void heartbeatTimeoutDetailsUseNexusContext() throws Exception {
     String input = "stall-" + RUN_ID;
     StallingActivityImpl.release = new CountDownLatch(1);
@@ -350,6 +355,7 @@ public class NexusSerializationContextPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void asyncCompletedActivityUsesForwardedNexusContext() throws Exception {
     String input = "async-" + RUN_ID;
     AsyncActivityImpl.pending = new CompletableFuture<>();
@@ -706,6 +712,23 @@ public class NexusSerializationContextPropagationTest {
         Thread.currentThread().interrupt();
       }
       return "hello " + input;
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      NexusServiceOptions nexus = NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setDataConverter(CODEC.dataConverter()).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexus).setNexusServiceOptions(
+                  Collections.singletonMap("ContextService", nexus)).build(),
+          CallerWorkflowImpl.class, BackingWorkflowImpl.class, UpdateTargetWorkflowImpl.class);
     }
   }
 }
