@@ -14,6 +14,7 @@ import com.google.protobuf.*;
 import com.google.protobuf.util.JsonFormat;
 import com.google.protobuf.util.Timestamps;
 import io.grpc.*;
+import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
 import io.nexusrpc.Header;
 import io.temporal.api.command.v1.ContinueAsNewWorkflowExecutionCommandAttributes;
@@ -48,6 +49,7 @@ import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testserver.TestServer;
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.*;
@@ -2258,7 +2260,8 @@ public final class TestWorkflowService extends WorkflowServiceGrpc.WorkflowServi
 
   /**
    * Creates an out-of-process rather than in-process server, and does not set up a client. Useful,
-   * for example, if you want to use the test service from other SDKs.
+   * for example, if you want to use the test service from other SDKs. Listens on {@link
+   * TestServer#DEFAULT_IP} only.
    *
    * @param port the port to listen on
    * @deprecated use {@link TestServer#createPortBoundServer(int, boolean)} instead and pass {@code
@@ -2282,7 +2285,9 @@ public final class TestWorkflowService extends WorkflowServiceGrpc.WorkflowServi
     nexusEndpointStore = new TestNexusEndpointStoreImpl();
     try {
       ServerBuilder<?> serverBuilder =
-          Grpc.newServerBuilderForPort(port, InsecureServerCredentials.create());
+          NettyServerBuilder.forAddress(
+              new InetSocketAddress(TestServer.DEFAULT_IP, port),
+              InsecureServerCredentials.create());
       GRPCServerHelper.registerServicesAndHealthChecks(
           Collections.singletonList(this), serverBuilder);
       outOfProcessServer = serverBuilder.build().start();

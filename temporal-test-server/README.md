@@ -24,7 +24,13 @@ From the root of the java-sdk repo:
 ```
 This will give you a native executable `build/graal/temporal-test-server`. The
 executable requires a single argument: the port number on which it should
-listen.
+listen. It also accepts these flags:
+
+- `--enable-time-skipping`: start with time skipping enabled.
+- `--ip <address>`: the address to listen on. The default is `127.0.0.1`, so
+  only processes on the same machine can connect. The server has no
+  authentication; pass `--ip 0.0.0.0` only where other hosts must reach it, such
+  as inside a Docker container.
 
 ## To run the test server as a native-image through Gradle
 
