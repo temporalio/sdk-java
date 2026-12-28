@@ -32,6 +32,7 @@ public class UpdateContinueAsNewInHandlerTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void continueAsNewInUpdateHandler() {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -90,5 +91,15 @@ public class UpdateContinueAsNewInHandlerTest {
 
     @Override
     public void completeValidator() {}
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.newBuilder().setFailWorkflowExceptionTypes(UnsupportedContinueAsNewRequest.class).build(),
+          TestUpdateWorkflowImpl.class);
+    }
   }
 }

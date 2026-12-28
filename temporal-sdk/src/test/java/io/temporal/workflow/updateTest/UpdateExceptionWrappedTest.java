@@ -32,6 +32,7 @@ public class UpdateExceptionWrappedTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testUpdateStart() {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -92,5 +93,13 @@ public class UpdateExceptionWrappedTest {
 
     @Override
     public void completeValidator() {}
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestUpdateWorkflowImpl.class);
+    }
   }
 }

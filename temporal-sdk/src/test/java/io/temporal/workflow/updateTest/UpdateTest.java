@@ -35,9 +35,6 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import io.temporal.testing.internal.history.ExportHistory;
-import io.temporal.testing.internal.history.ReplayFactory;
-import io.temporal.testing.internal.history.ReplaySessions;
 
 public class UpdateTest {
 
@@ -51,7 +48,6 @@ public class UpdateTest {
           .setActivityImplementations(new ActivityImpl())
           .build();
 
-  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUpdate() {
     String workflowId = UUID.randomUUID().toString();
@@ -110,6 +106,7 @@ public class UpdateTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testUpdateIntercepted() {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient =
@@ -144,7 +141,6 @@ public class UpdateTest {
     assertEquals("Execute-Hello Update Execute-Hello Update 2", result);
   }
 
-  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUpdateUntyped() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -196,7 +192,6 @@ public class UpdateTest {
     assertEquals("Execute-Hello Execute-World", workflowStub.getResult(String.class));
   }
 
-  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncTypedUpdate() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -255,7 +250,6 @@ public class UpdateTest {
   }
 
   @Test
-  @ExportHistory(HistoryReplayFactory.class)
   public void testUpdateResets() {
     assumeTrue(
         "Test Server doesn't support reset workflow", SDKTestWorkflowRule.useExternalService);
@@ -307,7 +301,6 @@ public class UpdateTest {
     assertEquals("Execute-Hello Update Execute-Hello Update 2", workflow.execute());
   }
 
-  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUpdateHandleNotReturnedUntilCompleteWhenAsked()
       throws ExecutionException, InterruptedException {
@@ -461,10 +454,11 @@ public class UpdateTest {
     }
   }
 
-  public static class HistoryReplayFactory implements ReplayFactory {
-    @Override
-    public Session create() {
-      return ReplaySessions.defaults(TestUpdateWorkflowImpl.class, TestWaitingUpdate.class);
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestUpdateWorkflowImpl.class, TestWaitingUpdate.class);
     }
   }
 }

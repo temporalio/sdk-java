@@ -32,6 +32,7 @@ public class UpdateWithSignalAndQueryTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testUpdateWithSignal() {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -72,6 +73,7 @@ public class UpdateWithSignalAndQueryTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testSpeculativeUpdateWithSignal() {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -152,6 +154,14 @@ public class UpdateWithSignalAndQueryTest {
     @Override
     public void complete() {
       promise.complete(null);
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestUpdateWithSignalWorkflowImpl.class);
     }
   }
 }

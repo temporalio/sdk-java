@@ -55,6 +55,7 @@ public class RunningWorkflowQueryReplaysDontSpamLogTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void queriedWorkflowFailureDoesntProduceAdditionalLogsWhenWorkflowIsNotCompleted() {
     assumeTrue("This test is flaky on the Test Server", SDKTestWorkflowRule.useExternalService);
 
@@ -120,6 +121,14 @@ public class RunningWorkflowQueryReplaysDontSpamLogTest {
     @Override
     public void mySignal(String value) {
       exit = true;
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      workflowCodeExecutionCount.set(0);
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(LogAndKeepRunningWorkflow.class);
     }
   }
 }
