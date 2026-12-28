@@ -866,6 +866,12 @@ final class WorkflowWorker implements SuspendableWorker {
                         // would be rejected and the workflow terminated by the server, so fail it
                         // proactively rather than sending doomed pages.
                         taskFailedCause = requestTooLargeCause;
+                        // The cached run is ahead of the history, which never gets these commands.
+                        cache.invalidate(
+                            workflowExecution,
+                            workflowTypeScope,
+                            "Workflow task completion exceeded the command size limit",
+                            null);
                         RespondWorkflowTaskFailedRequest.Builder taskFailedBuilder =
                             RespondWorkflowTaskFailedRequest.newBuilder()
                                 .setFailure(

@@ -70,6 +70,7 @@ import io.temporal.internal.payload.storage.TestStorageDriver;
 import io.temporal.internal.replay.ReplayWorkflow;
 import io.temporal.internal.replay.ReplayWorkflowFactory;
 import io.temporal.internal.replay.ReplayWorkflowTaskHandler;
+import io.temporal.internal.replay.WorkflowRunTaskHandler;
 import io.temporal.payload.context.NexusSerializationContext;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.PayloadCache;
@@ -744,6 +745,32 @@ public class WorkflowWorkerTest {
   }
 
   @Test
+  public void aRunIsEvictedWhenItsCompletionExceedsTheSizeLimit() throws Exception {
+    runOneTask(
+        null,
+        completionSizeLimit(ONE_MEGABYTE),
+        oversizedCompletion(),
+        blockingStub ->
+            verify(blockingStub)
+                .respondWorkflowTaskFailed(any(RespondWorkflowTaskFailedRequest.class)));
+
+    assertEquals(0, taskCache.size());
+  }
+
+  @Test
+  public void aRunStaysCachedWhenItsCompletionIsWithinTheSizeLimit() throws Exception {
+    runOneTask(
+        null,
+        completionSizeLimit(ONE_MEGABYTE),
+        smallCompletion(),
+        blockingStub ->
+            verify(blockingStub)
+                .respondWorkflowTaskCompleted(any(RespondWorkflowTaskCompletedRequest.class)));
+
+    assertEquals(1, taskCache.size());
+  }
+
+  @Test
   public void aCompletionOverThePayloadErrorLimitFailsTheTaskRetryably() throws Exception {
     NamespaceCapabilities capabilities = payloadErrorLimits();
     ArgumentCaptor<RespondWorkflowTaskFailedRequest> sent =
@@ -940,6 +967,9 @@ public class WorkflowWorkerTest {
         WORKFLOW_TYPE, taskCompleted, null, null, null, false, null, null);
   }
 
+  /** The cache of the worker that {@link #runOneTask} ran. */
+  private WorkflowExecutorCache taskCache;
+
   /** Runs a single workflow task through a worker wired to {@code driver}, then verifies. */
   private void runOneTask(
       TestStorageDriver driver,
@@ -1006,7 +1036,7 @@ public class WorkflowWorkerTest {
         new RootScopeBuilder()
             .reporter(reporter)
             .reportEvery(com.uber.m3.util.Duration.ofMillis(1));
-    WorkflowExecutorCache cache = new WorkflowExecutorCache(10, runLockManager, metricsScope);
+    taskCache = new WorkflowExecutorCache(10, runLockManager, metricsScope);
     WorkflowTaskHandler taskHandler = mock(WorkflowTaskHandler.class);
     when(taskHandler.isAnyTypeSupported()).thenReturn(true);
 
@@ -1039,7 +1069,7 @@ public class WorkflowWorkerTest {
                 .setStorageCancellation(storageCancellation)
                 .build(),
             runLockManager,
-            cache,
+            taskCache,
             taskHandler,
             mock(EagerActivityDispatcher.class),
             3,
@@ -1082,6 +1112,8 @@ public class WorkflowWorkerTest {
         .thenAnswer(
             (Answer<WorkflowTaskHandler.Result>)
                 invocation -> {
+                  taskCache.addToCache(
+                      pollResponse.getWorkflowExecution(), mock(WorkflowRunTaskHandler.class));
                   handled.countDown();
                   return handlerResult;
                 });

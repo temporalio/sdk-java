@@ -106,6 +106,9 @@ to docs, or any other relevant information.
 - **Experimental**: Clients and workers with external storage configured no longer hang on a
   message with thousands of payloads queued behind slower store or retrieve calls. Until now these
   could overflow the stack, and the operation never completed.
+- A workflow is now evicted from the worker's cache when its workflow task fails because the
+  commands exceed the namespace's completion size limit. Until now the worker kept workflow state
+  that was ahead of the workflow's history.
 
 ## [1.42.0] - 2026-12-08
 
