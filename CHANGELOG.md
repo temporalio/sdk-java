@@ -93,6 +93,8 @@ to docs, or any other relevant information.
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
   one of `staticSummary` or `staticDetails` set. Unset fields now remain `null`.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.
+- The worker no longer reports workflow closure or end-to-end latency metrics when it fails the
+  workflow task due to commands exceeding the namespace's completion size limit.
 - **Experimental**: External storage for workflow-side signal-with-start now selects drivers
   using the destination workflow's namespace, ID, and type instead of the calling workflow.
 - **Experimental**: External storage now stores the Event Group labels of a child workflow start
