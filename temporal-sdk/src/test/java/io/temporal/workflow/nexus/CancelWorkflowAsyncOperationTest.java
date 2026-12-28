@@ -57,6 +57,7 @@ public class CancelWorkflowAsyncOperationTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancelAsyncOperationWaitCompleted() {
     // Cancel before command is sent
     runCancelBeforeSentTest(NexusOperationCancellationType.WAIT_COMPLETED);
@@ -79,6 +80,7 @@ public class CancelWorkflowAsyncOperationTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancelAsyncOperationWaitRequested() {
     // Cancel before command is sent
     runCancelBeforeSentTest(NexusOperationCancellationType.WAIT_REQUESTED);
@@ -106,6 +108,7 @@ public class CancelWorkflowAsyncOperationTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancelAsyncOperationTryCancel() {
     // Cancel before command is sent
     runCancelBeforeSentTest(NexusOperationCancellationType.TRY_CANCEL);
@@ -136,6 +139,7 @@ public class CancelWorkflowAsyncOperationTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancelAsyncOperationAbandon() {
     // Cancel before command is sent
     runCancelBeforeSentTest(NexusOperationCancellationType.ABANDON);
@@ -183,6 +187,7 @@ public class CancelWorkflowAsyncOperationTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testCancelAsyncOperation() {
     WorkflowStub stub = testWorkflowRule.newUntypedWorkflowStub("TestWorkflow1");
     stub.start("cancel-replay-test");
@@ -322,6 +327,16 @@ public class CancelWorkflowAsyncOperationTest extends BaseNexusTest {
                               .setWorkflowId("test-" + details.getRequestId())
                               .build())
                   ::execute);
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      opStarted.clearSignal(); handlerFinished.clearSignal();
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService", TestCancelNexusOperationWorkflow.class, TestNexusCancellationType.class, WaitForCancelWorkflow.class);
     }
   }
 }

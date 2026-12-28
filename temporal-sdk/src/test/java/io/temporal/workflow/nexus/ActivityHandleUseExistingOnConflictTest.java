@@ -53,6 +53,7 @@ public class ActivityHandleUseExistingOnConflictTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testOnConflictUseExisting() throws Exception {
     // The in-process test server does not implement the StartActivityExecution RPC.
     assumeTrue(SDKTestWorkflowRule.useExternalService);
@@ -168,6 +169,16 @@ public class ActivityHandleUseExistingOnConflictTest {
                       .setIdConflictPolicy(
                           ActivityIdConflictPolicy.ACTIVITY_ID_CONFLICT_POLICY_USE_EXISTING)
                       .build()));
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }

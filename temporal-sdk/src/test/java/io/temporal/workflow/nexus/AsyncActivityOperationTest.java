@@ -38,6 +38,7 @@ public class AsyncActivityOperationTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testActivityOperationEndToEnd() {
     // The in-process test-server does not implement the StartActivityExecution RPC; the
     // standalone-activity Nexus path requires a real server. Unit-only token assertions stay
@@ -103,6 +104,16 @@ public class AsyncActivityOperationTest {
                       .setId("act-" + Nexus.getOperationContext().getInfo().getRequestId())
                       .setStartToCloseTimeout(Duration.ofSeconds(10))
                       .build()));
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }
