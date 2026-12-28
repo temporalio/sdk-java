@@ -28,14 +28,24 @@ class ActiveThreadReportingExecutor implements WorkflowThreadExecutor {
   public Future<?> submit(@Nonnull Runnable task) {
     return workflowThreadPool.submit(
         () -> {
-          int tasksCount = tasksInFlight.incrementAndGet();
-          metricsScope.gauge(MetricsType.WORKFLOW_ACTIVE_THREAD_COUNT).update(tasksCount);
+          tasksInFlight.incrementAndGet();
+          reportTasksInFlight();
           try {
             task.run();
           } finally {
-            tasksCount = tasksInFlight.decrementAndGet();
-            metricsScope.gauge(MetricsType.WORKFLOW_ACTIVE_THREAD_COUNT).update(tasksCount);
+            tasksInFlight.decrementAndGet();
+            reportTasksInFlight();
           }
         });
+  }
+
+  private void reportTasksInFlight() {
+    int tasksCount;
+    // Another thread can change the count and report it before this update takes effect, so report
+    // again until the count is unchanged. Otherwise the gauge could be left at an outdated value.
+    do {
+      tasksCount = tasksInFlight.get();
+      metricsScope.gauge(MetricsType.WORKFLOW_ACTIVE_THREAD_COUNT).update(tasksCount);
+    } while (tasksCount != tasksInFlight.get());
   }
 }
