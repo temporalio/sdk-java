@@ -36,6 +36,7 @@ public class NexusOperationMetadataTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testOperationSummary() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -73,6 +74,15 @@ public class NexusOperationMetadataTest {
     @OperationImpl
     public OperationHandler<String, String> operation() {
       return OperationHandler.sync((context, details, input) -> input);
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }

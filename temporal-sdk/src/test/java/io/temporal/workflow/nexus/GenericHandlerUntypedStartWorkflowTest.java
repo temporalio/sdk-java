@@ -33,6 +33,7 @@ public class GenericHandlerUntypedStartWorkflowTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void untypedStartWorkflowTest() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -75,6 +76,15 @@ public class GenericHandlerUntypedStartWorkflowTest {
                   "generic-handler-untyped-" + info.getService() + "-" + info.getOperation())
               .build(),
           input);
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusServiceUntyped", TestNexus.class, TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
     }
   }
 }

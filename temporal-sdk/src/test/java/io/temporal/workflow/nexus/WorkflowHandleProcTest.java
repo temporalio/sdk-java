@@ -36,6 +36,7 @@ public class WorkflowHandleProcTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void handleTests() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -157,6 +158,15 @@ public class WorkflowHandleProcTest {
                 return null;
             }
           });
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusServiceProc", TestNexus.class, TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
     }
   }
 }
