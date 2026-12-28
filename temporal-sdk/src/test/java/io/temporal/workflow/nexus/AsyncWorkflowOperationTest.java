@@ -40,6 +40,7 @@ public class AsyncWorkflowOperationTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowOperation() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -160,6 +161,15 @@ public class AsyncWorkflowOperationTest extends BaseNexusTest {
                               .setWorkflowId(WORKFLOW_ID_PREFIX + details.getRequestId())
                               .build())
                   ::execute);
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class, TestOperationWorkflow.class);
     }
   }
 }
