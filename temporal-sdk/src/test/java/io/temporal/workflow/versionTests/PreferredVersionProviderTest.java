@@ -56,6 +56,7 @@ public class PreferredVersionProviderTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void providerReceivesGetVersionInputAndIsNotCalledOnReplay() {
     TestWorkflowReturnString workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflowReturnString.class);
@@ -121,6 +122,22 @@ public class PreferredVersionProviderTest {
       Workflow.sleep(Duration.ofMillis(1));
       assertEquals(version, Workflow.getVersion(CHANGE_ID, Workflow.DEFAULT_VERSION, 1));
       return version == Workflow.DEFAULT_VERSION ? "old" : "new";
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      providerCalls.set(0); providerInput.set(null);
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder()
+            .setStickyQueueScheduleToStartTimeout(Duration.ZERO)
+            .setPreferredVersionProvider((input) -> {
+              providerCalls.incrementAndGet();
+              providerInput.set(input);
+              return VersionPreference.of(Workflow.DEFAULT_VERSION);
+            }).build(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), TestPreferredVersionWorkflow.class);
     }
   }
 }
