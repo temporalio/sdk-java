@@ -130,6 +130,7 @@ public class NexusOperationTest {
    *                                                                                                                StartWorkflow:TestOtherWorkflow  -follow>  RunWorkflow:TestOtherWorkflow
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testNexusOperation() {
     MockSpan span = mockTracer.buildSpan("ClientFunction").start();
 
@@ -180,5 +181,28 @@ public class NexusOperationTest {
     MockSpan otherWorkflowRunSpan = spansHelper.getByParentSpan(startOtherWorkflowSpan).get(0);
     assertEquals(startOtherWorkflowSpan.context().spanId(), otherWorkflowRunSpan.parentId());
     assertEquals("RunWorkflow:TestOtherWorkflow", otherWorkflowRunSpan.operationName());
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      io.opentracing.Tracer replayTracer = new io.opentracing.mock.MockTracer(
+          new io.opentracing.util.ThreadLocalScopeManager(), io.opentracing.mock.MockTracer.Propagator.TEXT_MAP);
+      io.temporal.workflow.NexusServiceOptions nexusOptions =
+          io.temporal.workflow.NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      io.temporal.opentracing.OpenTracingOptions replayOptions =
+          io.temporal.opentracing.OpenTracingOptions.newBuilder().setTracer(replayTracer).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setInterceptors(new io.temporal.opentracing.OpenTracingClientInterceptor(replayOptions))
+              .validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerFactoryOptions.newBuilder()
+              .setWorkerInterceptors(new io.temporal.opentracing.OpenTracingWorkerInterceptor(replayOptions))
+              .validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexusOptions)
+              .setNexusServiceOptions(java.util.Collections.singletonMap("TestNexusService", nexusOptions)).build(), WorkflowImpl.class, OtherWorkflowImpl.class);
+    }
   }
 }
