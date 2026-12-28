@@ -77,6 +77,7 @@ public class SignalWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void signalWithStart() {
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
     TestWorkflow workflow =
@@ -126,6 +127,26 @@ public class SignalWithStartTest {
       MockSpan workflowRunSpan = workflowRunSpans.get(0);
       assertEquals(workflowStartSpan.context().spanId(), workflowRunSpan.parentId());
       assertEquals("RunWorkflow:TestWorkflow", workflowRunSpan.operationName());
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      mockTracer.reset();
+      io.opentracing.Tracer replayTracer = mockTracer;
+      OpenTracingOptions replayOptions = OpenTracingOptions.newBuilder()
+          .setTracer(replayTracer).setEncodeHeaders(true).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+          .setDataConverter(new io.temporal.common.converter.CodecDataConverter(
+              io.temporal.common.converter.DefaultDataConverter.STANDARD_INSTANCE,
+              java.util.Collections.singletonList(new HeaderCodecTest.CountingCodec())))
+              .setInterceptors(new io.temporal.opentracing.OpenTracingClientInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerFactoryOptions.newBuilder()
+              .setWorkerInterceptors(new io.temporal.opentracing.OpenTracingWorkerInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          WorkflowImpl.class);
     }
   }
 }

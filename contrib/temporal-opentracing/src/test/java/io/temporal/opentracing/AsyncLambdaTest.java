@@ -82,6 +82,7 @@ public class AsyncLambdaTest {
    * And async invocation of lambda doesn't create its own child or following spans
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void asyncLambdaCorrectSpanStructureAndBaggagePropagation() {
     Span span = mockTracer.buildSpan("ClientFunction").start();
 
@@ -121,5 +122,22 @@ public class AsyncLambdaTest {
         "Lambda shouldn't create any new spans, it should carry an existing span",
         0,
         spansHelper.getByParentSpan(workflowRunSpan).size());
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      mockTracer.reset();
+      io.opentracing.Tracer replayTracer = mockTracer;
+      OpenTracingOptions replayOptions = OpenTracingOptions.newBuilder()
+          .setTracer(replayTracer).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setInterceptors(new io.temporal.opentracing.OpenTracingClientInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerFactoryOptions.newBuilder()
+              .setWorkerInterceptors(new io.temporal.opentracing.OpenTracingWorkerInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          WorkflowImpl.class);
+    }
   }
 }

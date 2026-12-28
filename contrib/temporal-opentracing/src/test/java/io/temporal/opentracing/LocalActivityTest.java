@@ -97,6 +97,7 @@ public class LocalActivityTest {
    *                                       StartActivity:Activity -follow> RunActivity:Activity
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivity() {
     MockSpan span = mockTracer.buildSpan("ClientFunction").start();
 
@@ -134,5 +135,22 @@ public class LocalActivityTest {
     MockSpan activityFailRunSpan = activityRunSpans.get(0);
     assertEquals(activityStartSpan.context().spanId(), activityFailRunSpan.parentId());
     assertEquals("RunActivity:Activity", activityFailRunSpan.operationName());
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      io.opentracing.Tracer replayTracer = new io.opentracing.mock.MockTracer(
+          new io.opentracing.util.ThreadLocalScopeManager(), io.opentracing.mock.MockTracer.Propagator.TEXT_MAP);
+      OpenTracingOptions replayOptions = OpenTracingOptions.newBuilder()
+          .setTracer(replayTracer).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setInterceptors(new io.temporal.opentracing.OpenTracingClientInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerFactoryOptions.newBuilder()
+              .setWorkerInterceptors(new io.temporal.opentracing.OpenTracingWorkerInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          WorkflowImpl.class);
+    }
   }
 }

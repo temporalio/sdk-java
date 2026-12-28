@@ -99,6 +99,7 @@ public class JaegerTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void trivialTest() {
     Span span = tracer.buildSpan("ClientFunction").start();
 
@@ -118,5 +119,24 @@ public class JaegerTest {
     List<JaegerSpan> reportedSpans = reporter.getSpans();
     assertNotNull(reportedSpans);
     assertTrue(reportedSpans.size() > 1);
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      io.opentracing.Tracer replayTracer =
+          new io.jaegertracing.internal.JaegerTracer.Builder("temporal-test")
+              .withReporter(new io.jaegertracing.internal.reporters.InMemoryReporter())
+              .withSampler(new io.jaegertracing.internal.samplers.ConstSampler(true)).build();
+      OpenTracingOptions replayOptions = OpenTracingOptions.newBuilder()
+          .setTracer(replayTracer).setSpanContextCodec(io.temporal.opentracing.OpenTracingSpanContextCodec.TEXT_MAP_CODEC).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setInterceptors(new io.temporal.opentracing.OpenTracingClientInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerFactoryOptions.newBuilder()
+              .setWorkerInterceptors(new io.temporal.opentracing.OpenTracingWorkerInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          WorkflowImpl.class);
+    }
   }
 }
