@@ -33,6 +33,7 @@ public class ChildLivesLongerThanParentTest {
   private static final Signal timerFired = new Signal();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testAbandonChild() throws InterruptedException {
     testWorkflowRule
         .getWorkflowClient()
@@ -66,6 +67,14 @@ public class ChildLivesLongerThanParentTest {
     public void execute() {
       Workflow.sleep(SLEEPING_BY);
       timerFired.signal();
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      timerFired.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(
+          TestWorkflowImpl.class, ChildWorkflowWithTimerImpl.class);
     }
   }
 }

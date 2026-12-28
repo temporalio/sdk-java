@@ -28,6 +28,7 @@ public class ContinueAsNewTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void repeatedFailure() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()
@@ -93,6 +94,15 @@ public class ContinueAsNewTest {
               ContinueAsNewOptions.newBuilder(input.getOptions()).setTaskQueue("").build(),
               input.getArgs(),
               input.getHeader()));
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          WorkerFactoryOptions.newBuilder().setWorkerInterceptors(new StripsTqFromCanInterceptor()).build(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          TestWorkflow.class);
     }
   }
 }
