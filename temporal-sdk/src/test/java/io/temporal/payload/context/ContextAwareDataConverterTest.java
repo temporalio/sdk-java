@@ -151,6 +151,7 @@ public class ContextAwareDataConverterTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void workflowActivitySerializationContext() {
     WorkflowClient client = getWorkflowClient();
 
@@ -231,6 +232,7 @@ public class ContextAwareDataConverterTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void localActivitySerializationContext() {
     WorkflowClient client = getWorkflowClient();
 
@@ -541,6 +543,17 @@ public class ContextAwareDataConverterTest {
     public enum Operation {
       Encode,
       Decode
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setDataConverter(new TracingDataConverter(GlobalDataConverter.get(), TAG_WORKER)).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), HelloWorkflowImpl.class);
     }
   }
 }

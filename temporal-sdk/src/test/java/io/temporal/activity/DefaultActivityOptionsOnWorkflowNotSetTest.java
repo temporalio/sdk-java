@@ -32,6 +32,7 @@ public class DefaultActivityOptionsOnWorkflowNotSetTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testDefaultActivityOptionsNotSetTest() {
     TestWorkflowReturnMap workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflowReturnMap.class);
@@ -95,6 +96,16 @@ public class DefaultActivityOptionsOnWorkflowNotSetTest {
       result.put("LocalActivity1", localActivities.localActivity1());
       result.put("LocalActivity2", localActivities.localActivity2());
       return result;
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), TestSetNullActivityOptionsWorkflowImpl.class);
     }
   }
 }
