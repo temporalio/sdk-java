@@ -48,6 +48,7 @@ public class ChildWorkflowStartFailureTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void childWorkflowAlreadyExists() throws InterruptedException {
     ParentWorkflowSpawningChildWithASpecificId workflow =
         testWorkflowRule.newWorkflowStub(ParentWorkflowSpawningChildWithASpecificId.class);
@@ -94,6 +95,13 @@ public class ChildWorkflowStartFailureTest {
         CHILD_EXECUTED.signal();
       }
       Workflow.sleep(Duration.ofHours(1));
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      CHILD_EXECUTED.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(ParentWorkflowSpawningChildWithASpecificIdImpl.class, TestChildWorkflowImpl.class);
     }
   }
 }

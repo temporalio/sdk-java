@@ -26,6 +26,7 @@ public class WorkflowAwaitWithDurationCancellationTest {
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void awaitWithDurationCancellation() throws InterruptedException {
     workflowStarted.clearSignal();
     TestWorkflows.TestWorkflow1 workflow =
@@ -64,6 +65,13 @@ public class WorkflowAwaitWithDurationCancellationTest {
       workflowStarted.signal();
       Workflow.await(Duration.ofHours(1), () -> false);
       return "success";
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      workflowStarted.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(AwaitingWorkflow.class);
     }
   }
 }
