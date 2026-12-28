@@ -32,6 +32,7 @@ public class BinaryChecksumSetWhenTaskCompletedTest {
 
   @Test
   @SuppressWarnings("deprecation")
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testBinaryChecksumSetWhenTaskCompleted() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
     WorkflowExecution execution =
@@ -70,6 +71,17 @@ public class BinaryChecksumSetWhenTaskCompletedTest {
                   .build());
       testActivities.activity();
       return "done";
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder().setBuildId(BINARY_CHECKSUM).build(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), SimpleTestWorkflow.class);
     }
   }
 }

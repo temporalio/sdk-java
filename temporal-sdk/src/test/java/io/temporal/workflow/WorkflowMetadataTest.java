@@ -36,6 +36,7 @@ public class WorkflowMetadataTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testGetMetadata() {
     TestWorkflowWithMetadata workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflowWithMetadata.class);
@@ -159,5 +160,18 @@ public class WorkflowMetadataTest {
 
     @Override
     public void updateWithDescription(String value) {}
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest").setDataConverter(
+              new CodecDataConverter(DefaultDataConverter.newDefaultInstance(),
+                  Collections.singletonList(new CodecDataConverterTest.PrefixPayloadCodec()), true)).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), TestWorkflowWithMetadataImpl.class);
+    }
   }
 }

@@ -52,6 +52,7 @@ public class ExceptionPropagationTest {
    * exception chain without the wrappers.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testExceptionPropagation() {
     TestWorkflowStringArg client =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflowStringArg.class);
@@ -171,6 +172,17 @@ public class ExceptionPropagationTest {
         fnf.initCause(e);
         throw Workflow.wrap(fnf);
       }
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.newBuilder()
+              .setFailWorkflowExceptionTypes(NumberFormatException.class, FileNotFoundException.class).build(),
+          ThrowingChild.class, TestExceptionPropagationImpl.class);
     }
   }
 }
