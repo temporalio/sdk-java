@@ -39,6 +39,7 @@ public class ActivityCancellationEventReplayTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void workflowShouldObserveNonReplayingStateIfActivityWasCancelled()
       throws InterruptedException {
     TestWorkflows.NoArgsWorkflow wf =
@@ -91,6 +92,16 @@ public class ActivityCancellationEventReplayTest {
           throw new RuntimeException(e);
         }
       }
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      activityStarted.clearSignal(); ReplayFlagReportingWorkflow.firstTimeExecutingThisCode.set(true); ReplayFlagReportingWorkflow.wasReplayingEqTrueOnFirstExecution = null;
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), ReplayFlagReportingWorkflow.class);
     }
   }
 }

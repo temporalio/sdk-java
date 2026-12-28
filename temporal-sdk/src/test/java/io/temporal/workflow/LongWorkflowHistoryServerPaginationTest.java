@@ -31,6 +31,7 @@ public class LongWorkflowHistoryServerPaginationTest {
           .build();
 
   @Test(timeout = 30_000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void longWorkflowTriggeringServerPaginationCanFinish() throws InterruptedException {
     RetryOptions workflowRetryOptions =
         RetryOptions.newBuilder()
@@ -90,6 +91,16 @@ public class LongWorkflowHistoryServerPaginationTest {
       Workflow.sleep(Duration.ofSeconds(3));
 
       return "success";
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      ACTIVITIES_COMPLETED.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), TestLongHistoryWorkflow.class);
     }
   }
 }

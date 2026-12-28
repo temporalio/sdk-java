@@ -117,6 +117,7 @@ public class ActivityCancellationTokenIntegrationTest {
 
   @Test
   @SuppressWarnings("deprecation")
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void activityObservesCancellationWithoutHeartbeat() {
     TestCancellationWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestCancellationWorkflow.class);
@@ -256,6 +257,26 @@ public class ActivityCancellationTokenIntegrationTest {
       } catch (TimeoutException e) {
         throw new RuntimeException(e);
       }
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      io.temporal.workflow.NexusServiceOptions nexus =
+          io.temporal.workflow.NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setWorkerHeartbeatInterval(Duration.ofSeconds(1)).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder().setDeploymentOptions(
+              WorkerDeploymentOptions.newBuilder().setVersion(
+                  new WorkerDeploymentVersion("test-deployment", "test-build-id")).build()).build(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexus).setNexusServiceOptions(
+                  java.util.Collections.singletonMap("TestNexusService1", nexus)).build(),
+          TestCancellationWorkflowImpl.class);
     }
   }
 }

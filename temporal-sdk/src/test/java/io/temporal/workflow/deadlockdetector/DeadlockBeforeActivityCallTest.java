@@ -49,6 +49,7 @@ public class DeadlockBeforeActivityCallTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testDeadlockDetectedBeforeAnActivityCall() throws InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     TestWorkflows.NoArgsWorkflow workflow =
@@ -92,6 +93,16 @@ public class DeadlockBeforeActivityCallTest {
       } finally {
         WORKFLOW_CODE_COMPLETED.signal();
       }
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      EXCEPTION_CAUGHT_IN_WORKFLOW_CODE.set(null); WORKFLOW_CODE_COMPLETED.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), WorkflowImplementationOptions.newBuilder().setFailWorkflowExceptionTypes(Throwable.class).build(), TestDeadlockWorkflowWithActivityAfterDeadlock.class);
     }
   }
 }
