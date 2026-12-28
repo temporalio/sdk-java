@@ -29,6 +29,7 @@ public class LocalActivityWorkerOnlyTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void verifyThatLocalActivitiesAreExecuted() {
     LocalActivityWorkflow localActivityWorkflow =
         testWorkflowRule.newWorkflowStub(LocalActivityWorkflow.class);
@@ -36,6 +37,7 @@ public class LocalActivityWorkerOnlyTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void verifyThatNormalActivitiesAreTimedOut() {
     NoArgsWorkflow activityWorkflow = testWorkflowRule.newWorkflowStub(NoArgsWorkflow.class);
     WorkflowFailedException workflowFailedException =
@@ -79,6 +81,16 @@ public class LocalActivityWorkerOnlyTest {
                   .setScheduleToCloseTimeout(Duration.ofSeconds(1))
                   .build());
       activity.execute();
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder().setLocalActivityWorkerOnly(true).build(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), ActivityWorkflowImpl.class, LocalActivityWorkflowImpl.class);
     }
   }
 }

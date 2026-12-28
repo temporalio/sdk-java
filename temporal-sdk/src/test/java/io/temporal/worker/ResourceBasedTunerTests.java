@@ -48,6 +48,7 @@ public class ResourceBasedTunerTests {
           .build();
 
   @Test(timeout = 300 * 1000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void canRunWithResourceBasedTuner() throws InterruptedException {
     ResourceTunerWorkflow workflow = testWorkflowRule.newWorkflowStub(ResourceTunerWorkflow.class);
     workflow.execute(5, 5, 1000);
@@ -86,6 +87,7 @@ public class ResourceBasedTunerTests {
   }
 
   @Test(timeout = 30 * 1000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void canShutdownInTheMiddle() throws InterruptedException {
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
     ResourceTunerWorkflow workflow =
@@ -193,5 +195,17 @@ public class ResourceBasedTunerTests {
         testWorkflowRule.getTaskQueue(),
         "namespace",
         testWorkflowRule.getWorkflowClient().getOptions().getNamespace());
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder().setWorkerTuner(
+          ResourceBasedTuner.newBuilder().setControllerOptions(
+              ResourceBasedControllerOptions.newBuilder(0.7, 0.7).build()).build()).build(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), ResourceTunerWorkflowImpl.class);
+    }
   }
 }

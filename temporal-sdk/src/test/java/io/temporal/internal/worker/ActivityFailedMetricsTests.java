@@ -155,6 +155,7 @@ public class ActivityFailedMetricsTests {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void activityFailureMetricBenignApplicationError() {
     reporter.assertNoMetric(
         MetricsType.ACTIVITY_EXEC_FAILED_COUNTER,
@@ -225,6 +226,7 @@ public class ActivityFailedMetricsTests {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void localActivityFailureMetricBenignApplicationError() {
     reporter.assertNoMetric(
         MetricsType.LOCAL_ACTIVITY_EXEC_FAILED_COUNTER,
@@ -292,5 +294,15 @@ public class ActivityFailedMetricsTests {
     // Verify log levels
     assertEquals(1, countLogMessages("Local activity failure.", Level.WARN));
     assertEquals(1, countLogMessages("Local activity failure.", Level.DEBUG));
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), ActivityWorkflowImpl.class, LocalActivityWorkflowImpl.class);
+    }
   }
 }
