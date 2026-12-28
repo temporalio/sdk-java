@@ -73,6 +73,7 @@ public class StandaloneNexusBackingWorkflowTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancelPropagatesToBackingWorkflow() throws Exception {
     Endpoint endpoint = testWorkflowRule.getNexusEndpoint();
     UntypedNexusServiceClient svc =
@@ -121,6 +122,7 @@ public class StandaloneNexusBackingWorkflowTest {
    * </ul>
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void linkForwardedToBackingWorkflowCallback() throws Exception {
     Endpoint endpoint = testWorkflowRule.getNexusEndpoint();
     UntypedNexusServiceClient svc =
@@ -242,6 +244,15 @@ public class StandaloneNexusBackingWorkflowTest {
                               .setWorkflowId("cancel-target-" + details.getRequestId())
                               .build())
                   ::execute);
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      capturedWorkflowId.set(null);
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "CancelTargetNexusService", CancelTargetWorkflowImpl.class);
     }
   }
 }

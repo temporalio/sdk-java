@@ -75,6 +75,7 @@ public class StandaloneNexusSignalLinkingTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void linksFlowBothDirectionsForSanoTriggeredSignal() throws Exception {
     Endpoint endpoint = testWorkflowRule.getNexusEndpoint();
     UntypedNexusServiceClient svc =
@@ -211,6 +212,15 @@ public class StandaloneNexusSignalLinkingTest {
     @Override
     public void ping(String msg) {
       received = msg;
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "SanoSignalingNexusService", SanoSignalCalleeWorkflowImpl.class);
     }
   }
 }
