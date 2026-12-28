@@ -22,6 +22,7 @@ public class BadSideEffectTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testBadSideEffect() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -41,6 +42,16 @@ public class BadSideEffectTest {
             return null;
           });
       return "";
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.newBuilder().setFailWorkflowExceptionTypes(Error.class).build(),
+          TestSideEffectWorkflowImpl.class);
     }
   }
 }
