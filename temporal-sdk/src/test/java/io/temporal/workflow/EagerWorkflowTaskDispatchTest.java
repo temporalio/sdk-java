@@ -173,6 +173,7 @@ public class EagerWorkflowTaskDispatchTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(Worker2HistoryReplayFactory.class)
   public void testNoEagerWorkflowTaskIfWorkerHasNoWorkflowsRegistered() {
     WorkerFactory workerFactory1 = setupWorkerFactory("worker1", false, true);
     setupWorkerFactory("worker2", true, true);
@@ -206,6 +207,7 @@ public class EagerWorkflowTaskDispatchTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(Worker2HistoryReplayFactory.class)
   public void testNoEagerWorkflowTaskIfWorkerIsNotStarted() {
     WorkerFactory workerFactory1 = setupWorkerFactory("worker1", true, false);
     setupWorkerFactory("worker2", true, true);
@@ -265,6 +267,7 @@ public class EagerWorkflowTaskDispatchTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testNoEagerWFTIfDisabledOnWorkflowOptions() {
     WorkerFactory workerFactory = setupWorkerFactory("worker1", true, true);
 
@@ -283,6 +286,7 @@ public class EagerWorkflowTaskDispatchTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(VersionedHistoryReplayFactory.class)
   public void testDeploymentOptionsArePropagatedForVersionedWorker() {
     io.temporal.worker.WorkerDeploymentOptions deploymentOptions =
         io.temporal.worker.WorkerDeploymentOptions.newBuilder()
@@ -317,6 +321,7 @@ public class EagerWorkflowTaskDispatchTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(UnversionedHistoryReplayFactory.class)
   public void testDeploymentOptionsArePropagatedForUnversionedWorker() {
     io.temporal.worker.WorkerDeploymentOptions deploymentOptions =
         io.temporal.worker.WorkerDeploymentOptions.newBuilder()
@@ -350,6 +355,7 @@ public class EagerWorkflowTaskDispatchTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testNoDeploymentOptionsWhenWorkerHasNone() {
     WorkerFactory workerFactory = setupWorkerFactory("worker1", true, true, null);
 
@@ -422,6 +428,40 @@ public class EagerWorkflowTaskDispatchTest {
         }
         super.sendMessage(message);
       }
+    }
+  }
+
+
+  private static io.temporal.testing.internal.history.ReplayFactory.Session replayLiteralWorker(
+      String identity, io.temporal.worker.WorkerDeploymentOptions deployment) {
+    return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+        io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+            .setIdentity(identity).build(),
+        WorkerFactoryOptions.getDefaultInstance(),
+        WorkerOptions.newBuilder().setWorkerTuner(new CompositeTuner(
+            new CountingSlotSupplier<WorkflowSlotInfo>(100),
+            new CountingSlotSupplier<ActivitySlotInfo>(100),
+            new CountingSlotSupplier<LocalActivitySlotInfo>(100),
+            new CountingSlotSupplier<NexusSlotInfo>(100))).setDeploymentOptions(deployment).build(),
+        WorkflowImplementationOptions.getDefaultInstance(), EagerWorkflowTaskWorkflowImpl.class);
+  }
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() { return replayLiteralWorker("worker1", null); }
+  }
+  public static class Worker2HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() { return replayLiteralWorker("worker2", null); }
+  }
+  public static class VersionedHistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return replayLiteralWorker("worker1", io.temporal.worker.WorkerDeploymentOptions.newBuilder()
+          .setUseVersioning(true).setVersion(new WorkerDeploymentVersion("my-deployment", "build-id-123"))
+          .setDefaultVersioningBehavior(VersioningBehavior.PINNED).build());
+    }
+  }
+  public static class UnversionedHistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return replayLiteralWorker("worker1", io.temporal.worker.WorkerDeploymentOptions.newBuilder()
+          .setUseVersioning(false).setVersion(new WorkerDeploymentVersion("my-deployment", "build-id-456")).build());
     }
   }
 }
