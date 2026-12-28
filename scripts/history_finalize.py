@@ -12,6 +12,41 @@ import xml.etree.ElementTree as ET
 import history_corpus
 
 
+def no_case_evidence(quarantine, outcomes, capture_session):
+    if quarantine.name != capture_session or not outcomes:
+        raise ValueError("Empty capture requires its exact runner-owned session directory and outcomes")
+    if any(quarantine.rglob("history.json")) or any(quarantine.rglob("history.pb")):
+        raise ValueError("Empty capture contains unindexed history bytes")
+    reports = {}
+    evidence = []
+    for path in sorted((quarantine / "reports").glob("*.json")):
+        report = json.loads(path.read_text())
+        if not isinstance(report, dict):
+            raise ValueError("Empty capture report must be an object")
+        identity = report.get("test_id")
+        if not isinstance(identity, str) or identity not in outcomes or identity in reports:
+            raise ValueError("Empty capture has unmatched or ambiguous report identity")
+        counters = [report.get(key) for key in (
+            "root_runs", "observed_executions", "omitted_without_completed_task", "histories")]
+        if any(type(value) is not int or value < 0 for value in counters):
+            raise ValueError("Empty capture report lacks non-negative execution counters")
+        roots, observed, omitted, histories = counters
+        if histories != 0 or observed != omitted or roots > observed:
+            raise ValueError("Empty capture is not fully accounted for by completed-task omissions")
+        revision = report.get("source_revision")
+        if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("Empty capture report lacks immutable source identity")
+        reports[identity] = report
+        evidence.append({
+            **report,
+            "report": str(path.relative_to(quarantine)),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        })
+    if set(reports) != set(outcomes):
+        raise ValueError("Empty capture requires a report for every exact passing instance")
+    return evidence
+
+
 def finalize(quarantine, junit, destination, exit_code, capture_session):
     if not isinstance(capture_session, str) or not re.fullmatch(
             r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", capture_session):
@@ -46,7 +81,13 @@ def finalize(quarantine, junit, destination, exit_code, capture_session):
                 raise ValueError("Duplicate/ambiguous runner identity: " + identity)
             outcomes[identity] = "pass"
         evidence.append({"junit": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
-    selected = history_corpus.cases(quarantine)
+    empty_evidence = []
+    if any(quarantine.rglob("manifest.json")):
+        selected = history_corpus.cases(quarantine)
+    else:
+        # A passing test can observe runs without a completed workflow task; it exports no case.
+        empty_evidence = no_case_evidence(quarantine, outcomes, capture_session)
+        selected = []
     approved = []
     for case, manifest in selected:
         if manifest.get("publication_policy") != "requires_exact_host_outcome":
@@ -79,6 +120,7 @@ def finalize(quarantine, junit, destination, exit_code, capture_session):
         "policy": "Exact instance identity; all final suites passing; no failed/skipped/ambiguous promotion",
         "junit_evidence": evidence, "promoted_cases": records,
         "instance_counts": dict(collections.Counter(outcomes.values())),
+        "no_case_capture_evidence": empty_evidence,
     }
     (destination / "host-finalization.json").write_text(json.dumps(receipt, indent=2) + "\n")
     return receipt

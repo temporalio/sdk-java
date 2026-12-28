@@ -26,6 +26,15 @@ Promotion copies original files byte-for-byte and writes a
 Old attempts, duplicate identities, missing results, corrupted bytes, and
 failed/skipped/ambiguous outcomes remain quarantined. They are not whitelisted.
 
+A passing attempt can legitimately contain no replay cases: it may start no
+workflow, or every observed run may lack a completed workflow task. Finalization
+then requires an exact-session directory and an immutable-source capture report
+for every exact passing instance. Every report must declare zero histories,
+with all observed executions accounted for as completed-task omissions.
+Missing or inconsistent reports and orphan history files are rejected.
+The resulting receipt records the hashed reports and an empty `promoted_cases`
+list; no workflow history is invented, and no replay success is claimed.
+
 Example, after preparing the immutable source recipe and starting its real
 local server:
 

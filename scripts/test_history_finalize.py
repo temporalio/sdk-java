@@ -39,6 +39,74 @@ class HostFinalizationTest(unittest.TestCase):
                 self.assertEqual((target / name).read_bytes(), value)
                 self.assertEqual((case / name).read_bytes(), value)
 
+    def empty_fixture(self, root, observed=1):
+        quarantine = root / "quarantine" / self.SESSION
+        reports = quarantine / "reports"
+        reports.mkdir(parents=True)
+        report = {
+            "source_revision": "a" * 40, "test_id": "example.Test#test",
+            "root_runs": observed, "observed_executions": observed,
+            "omitted_without_completed_task": observed, "histories": 0,
+        }
+        path = reports / "capture.json"
+        path.write_text(json.dumps(report))
+        junit = root / "junit"
+        junit.mkdir()
+        suite = ET.Element("testsuite", tests="1", failures="0", errors="0", skipped="0")
+        ET.SubElement(suite, "testcase", classname="example.Test", name="test")
+        ET.ElementTree(suite).write(junit / "TEST-example.Test.xml")
+        return quarantine, junit, path, report
+
+    def test_accounted_empty_capture_finalizes_without_inventing_a_case(self):
+        for observed in [0, 1, 3]:
+            with self.subTest(observed=observed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                quarantine, junit, path, _ = self.empty_fixture(root, observed)
+                original = path.read_bytes()
+                receipt = history_finalize.finalize(
+                    quarantine, junit, root / "published", 0, self.SESSION)
+                self.assertEqual(receipt["promoted_cases"], [])
+                self.assertEqual(receipt["instance_counts"], {"pass": 1})
+                self.assertEqual(receipt["no_case_capture_evidence"][0]["observed_executions"], observed)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(list((root / "published").rglob("manifest.json")), [])
+
+    def test_unknown_or_inconsistent_empty_capture_never_finalizes(self):
+        for mismatch in ["missing_report", "identity", "duplicate", "histories", "omissions",
+                         "negative", "missing_counter", "boolean_counter", "source", "old_session",
+                         "orphan_json", "orphan_protobuf"]:
+            with self.subTest(mismatch=mismatch), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                quarantine, junit, path, report = self.empty_fixture(root)
+                if mismatch == "identity":
+                    report["test_id"] = "example.Test#other"
+                elif mismatch == "histories":
+                    report["histories"] = 1
+                elif mismatch == "omissions":
+                    report["omitted_without_completed_task"] = 0
+                elif mismatch == "negative":
+                    report["root_runs"] = -1
+                elif mismatch == "missing_counter":
+                    report.pop("observed_executions")
+                elif mismatch == "boolean_counter":
+                    report["root_runs"] = True
+                elif mismatch == "source":
+                    report["source_revision"] = "mutable-branch"
+                path.write_text(json.dumps(report))
+                if mismatch == "missing_report":
+                    path.unlink()
+                elif mismatch == "duplicate":
+                    (path.parent / "duplicate.json").write_bytes(path.read_bytes())
+                elif mismatch == "old_session":
+                    replacement = quarantine.with_name("22222222-2222-4222-8222-222222222222")
+                    quarantine.rename(replacement)
+                    quarantine = replacement
+                elif mismatch in {"orphan_json", "orphan_protobuf"}:
+                    (quarantine / ("history.json" if mismatch == "orphan_json" else "history.pb")).write_bytes(b"orphan")
+                with self.assertRaises(ValueError):
+                    history_finalize.finalize(quarantine, junit, root / "published", 0, self.SESSION)
+                self.assertFalse((root / "published").exists())
+
     def test_failed_skipped_cleanup_and_duplicate_outcomes_never_promote(self):
         for outcome in ["runner", "failure", "skipped", "cleanup", "duplicate", "missing_xml"]:
             with self.subTest(outcome=outcome), tempfile.TemporaryDirectory() as temporary:
