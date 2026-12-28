@@ -109,6 +109,10 @@ to docs, or any other relevant information.
 - A workflow is now evicted from the worker's cache when its workflow task fails because the
   commands exceed the namespace's completion size limit. Until now the worker kept workflow state
   that was ahead of the workflow's history.
+- The worker now reports only the first failed attempt of a workflow task whose commands exceed the
+  namespace's completion size limit, or whose payloads external storage failed to store, and leaves
+  later attempts to time out. Until now it reported every attempt, so the task was retried in a
+  tight loop.
 
 ## [1.42.0] - 2026-12-08
 

@@ -181,7 +181,7 @@ public class WorkflowWorkerExternalStorageFailureTest {
   }
 
   @Test
-  public void aStorageFailureIsReportedOnEveryAttemptNotJustTheFirst() throws Exception {
+  public void aStoreFailingOnALaterAttemptIsCountedAndRetriedAfterATimeout() throws Exception {
     String workflowId = "extstore-wft-retry-" + UUID.randomUUID();
     String input = "wft-retry-" + UUID.randomUUID();
     driver.failStoresContaining("echo: " + input, 2);
@@ -194,17 +194,15 @@ public class WorkflowWorkerExternalStorageFailureTest {
                 WorkflowOptions.newBuilder()
                     .setTaskQueue(testWorkflowRule.getTaskQueue())
                     .setWorkflowId(workflowId)
+                    // A failure on a later attempt isn't reported, so the task has to time out.
+                    .setWorkflowTaskTimeout(Duration.ofSeconds(1))
                     .build());
     WorkflowClient.start(workflow::execute, input);
 
     awaitEvent(workflowId, EventType.EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED);
 
     Assert.assertEquals("expected two injected store failures", 2, driver.injectedFailures.get());
-    Assert.assertTrue(
-        "a reported failure must not leave a workflow task timeout in history",
-        testWorkflowRule
-            .getHistoryEvents(workflowId, EventType.EVENT_TYPE_WORKFLOW_TASK_TIMED_OUT)
-            .isEmpty());
+    awaitCounter(MetricsType.WORKFLOW_TASK_EXECUTION_FAILURE_COUNTER, storageFailureTags(), 2);
   }
 
   private void awaitEvent(String workflowId, EventType eventType) throws InterruptedException {

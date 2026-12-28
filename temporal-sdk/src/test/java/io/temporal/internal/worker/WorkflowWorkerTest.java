@@ -758,6 +758,39 @@ public class WorkflowWorkerTest {
   }
 
   @Test
+  public void aLaterAttemptOverTheSizeLimitIsLeftToTimeOut() throws Exception {
+    runOneTask(
+        null,
+        completionSizeLimit(ONE_MEGABYTE),
+        oversizedCompletion(),
+        CancellationToken.none(),
+        2,
+        blockingStub -> {},
+        WorkflowWorkerTest::assertNothingReported);
+
+    assertEquals(0, taskCache.size());
+    assertTaskFailureCounted(MetricsTag.TASK_FAILURE_VALUE_REQUEST_TOO_LARGE);
+  }
+
+  @Test
+  public void aLaterAttemptThatCannotBeStoredIsLeftToTimeOut() throws Exception {
+    TestStorageDriver driver = TestStorageDriver.create().failStores(1);
+
+    runOneTask(
+        driver,
+        new NamespaceCapabilities(),
+        oversizedCompletion(),
+        CancellationToken.none(),
+        2,
+        blockingStub -> {},
+        WorkflowWorkerTest::assertNothingReported);
+
+    assertEquals(1, driver.injectedFailures.get());
+    assertEquals(0, taskCache.size());
+    assertTaskFailureCounted(MetricsTag.TASK_FAILURE_VALUE_EXTERNAL_STORAGE_ERROR);
+  }
+
+  @Test
   public void aRunStaysCachedWhenItsCompletionIsWithinTheSizeLimit() throws Exception {
     runOneTask(
         null,
@@ -886,6 +919,27 @@ public class WorkflowWorkerTest {
     assertEquals(
         WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_WORKFLOW_WORKER_UNHANDLED_FAILURE,
         sent.getValue().getCause());
+  }
+
+  private static void assertNothingReported(
+      WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub) {
+    verify(blockingStub, never())
+        .respondWorkflowTaskCompleted(any(RespondWorkflowTaskCompletedRequest.class));
+    verify(blockingStub, never())
+        .respondWorkflowTaskFailed(any(RespondWorkflowTaskFailedRequest.class));
+  }
+
+  private void assertTaskFailureCounted(String failureType) {
+    reporter.assertCounter(
+        MetricsType.WORKFLOW_TASK_EXECUTION_FAILURE_COUNTER,
+        ImmutableMap.of(
+            "worker_type",
+            "WorkflowWorker",
+            "workflow_type",
+            WORKFLOW_TYPE,
+            MetricsTag.TASK_FAILURE_TYPE,
+            failureType),
+        1);
   }
 
   // The payload limit validator logs the violation, so the worker must not log it again.
