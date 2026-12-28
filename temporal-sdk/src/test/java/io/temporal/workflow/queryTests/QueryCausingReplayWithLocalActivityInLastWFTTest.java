@@ -13,6 +13,7 @@ import io.temporal.workflow.shared.TestActivities.VariousTestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 // Covers a very specific scenario where
 // 1. the last completed workflow task has local activity markers
@@ -31,6 +32,7 @@ public class QueryCausingReplayWithLocalActivityInLastWFTTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivityAndQuery() {
     TestWorkflows.TestWorkflowWithQuery workflowStub =
@@ -68,6 +70,13 @@ public class QueryCausingReplayWithLocalActivityInLastWFTTest {
     @Override
     public String query() {
       return message;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivityAndQueryWorkflow.class);
     }
   }
 }

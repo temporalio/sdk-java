@@ -13,6 +13,9 @@ import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ExternalWorkflowCancelTest {
   @Rule
@@ -22,6 +25,7 @@ public class ExternalWorkflowCancelTest {
           .setUseTimeskipping(false)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void cancelExternalWorkflow() {
     TestWorkflows.TestWorkflow1 cancellable =
@@ -56,6 +60,14 @@ public class ExternalWorkflowCancelTest {
       TestWorkflows.TestWorkflow1 target =
           Workflow.newExternalWorkflowStub(TestWorkflows.TestWorkflow1.class, targetWorkflowId);
       ExternalWorkflowStub.fromTyped(target).cancel();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          CancellableWorkflowImpl.class, CancelExternalWorkflowImpl.class);
     }
   }
 }

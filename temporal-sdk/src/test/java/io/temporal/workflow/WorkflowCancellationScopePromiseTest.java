@@ -8,6 +8,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowCancellationScopePromiseTest {
 
@@ -15,6 +16,7 @@ public class WorkflowCancellationScopePromiseTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestCancellationScopePromise.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowCancellationScopePromise() {
     WorkflowStub client = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow1");
@@ -35,6 +37,13 @@ public class WorkflowCancellationScopePromiseTest {
       Promise<String> cancellationRequest = CancellationScope.current().getCancellationRequest();
       cancellationRequest.get();
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestCancellationScopePromise.class);
     }
   }
 }

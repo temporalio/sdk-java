@@ -24,6 +24,7 @@ public class ListWorkflowExecutionsInterceptorTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void listExecutions_isIntercepted() {
     assumeTrue(
         "Test Server doesn't support listWorkflowExecutions endpoint yet",
@@ -66,5 +67,11 @@ public class ListWorkflowExecutionsInterceptorTest {
         workflowClient.listExecutions(query).collect(java.util.stream.Collectors.toList());
     assertFalse(result.isEmpty());
     assertEquals(1, intercepted.get());
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestWorkflows.DoNothingNoArgsWorkflow.class);
+    }
   }
 }

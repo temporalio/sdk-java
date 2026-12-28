@@ -79,6 +79,7 @@ public class WorkflowIdSignedPayloadsTest {
   @Rule public TestName testName = new TestName();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testSimpleWorkflowWithAnActivity() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -98,6 +99,7 @@ public class WorkflowIdSignedPayloadsTest {
   }
 
   @Test(timeout = 30_000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testSimpleWorkflowWithMemo() throws InterruptedException {
     assumeTrue(
         "skipping as test server does not support list", SDKTestWorkflowRule.useExternalService);
@@ -168,6 +170,7 @@ public class WorkflowIdSignedPayloadsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testDynamicWorkflow() {
     WorkflowOptions options =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue());
@@ -459,6 +462,21 @@ public class WorkflowIdSignedPayloadsTest {
         // This payload is not encoded by this codec
         return originalPayload;
       }
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setDataConverter(codecDataConverter)
+              .setContextPropagators(Collections.singletonList(new HeaderContext())).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          SimpleWorkflowWithAnActivity.class, TestWorkflowWithCronScheduleImpl.class,
+          DynamicWorkflowImpl.class, WorkflowWithQuery.class);
     }
   }
 }

@@ -21,6 +21,9 @@ import io.temporal.testserver.functional.common.TestWorkflows;
 import java.util.*;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class IncorrectStartWorkflowSearchAttributesTest {
   private static final String DEFAULT_KEY_INTEGER = "CustomIntField";
@@ -32,6 +35,7 @@ public class IncorrectStartWorkflowSearchAttributesTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(DummyWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @SuppressWarnings("deprecation")
   @Test
   public void searchAttributeIsNotRegistered() {
@@ -70,6 +74,7 @@ public class IncorrectStartWorkflowSearchAttributesTest {
         historyException.getStatus().getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @SuppressWarnings("deprecation")
   @Test
   public void searchAttributeIsIncorrectValueType() {
@@ -112,5 +117,12 @@ public class IncorrectStartWorkflowSearchAttributesTest {
   public static class DummyWorkflow implements TestWorkflows.PrimitiveWorkflow {
     @Override
     public void execute() {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(DummyWorkflow.class);
+    }
   }
 }

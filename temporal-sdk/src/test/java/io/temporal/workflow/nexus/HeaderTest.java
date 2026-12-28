@@ -27,6 +27,7 @@ public class HeaderTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testOperationHeaders() {
     TestWorkflow workflowStub = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow.class);
     Map<String, String> headers = workflowStub.execute(testWorkflowRule.getTaskQueue());
@@ -62,6 +63,15 @@ public class HeaderTest {
     @OperationImpl
     public OperationHandler<Void, Map<String, String>> operation() {
       return OperationHandler.sync((context, details, input) -> context.getHeaders());
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService", TestNexus.class);
     }
   }
 }

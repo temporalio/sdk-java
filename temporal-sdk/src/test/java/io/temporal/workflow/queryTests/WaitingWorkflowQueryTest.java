@@ -24,6 +24,7 @@ public class WaitingWorkflowQueryTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void query() throws ExecutionException, InterruptedException {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()
@@ -56,6 +57,14 @@ public class WaitingWorkflowQueryTest {
     @Override
     public String query() {
       return queryResult;
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      QUERY_READY.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestLocalActivityAndQueryWorkflow.class);
     }
   }
 }

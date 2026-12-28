@@ -58,6 +58,7 @@ public class DirectQueryReplaysDontSpamLogWithWorkflowExecutionExceptionsTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void queriedWorkflowFailureDoesntProduceAdditionalLogs() {
     TestWorkflows.TestWorkflowWithQuery testWorkflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflowWithQuery.class);
@@ -79,6 +80,7 @@ public class DirectQueryReplaysDontSpamLogWithWorkflowExecutionExceptionsTest {
   @CloudTestExclusionNote(
       "Uses an exact replay count that is not stable when queries run against Cloud.")
   @Category(NeedsCloudAdaptation.class)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void queriedWorkflowFailureDoesntProduceAdditionalLogsWhenWorkflowIsNotCompleted() {
     assumeTrue("This test is flaky on the Test Server", SDKTestWorkflowRule.useExternalService);
 
@@ -179,6 +181,14 @@ public class DirectQueryReplaysDontSpamLogWithWorkflowExecutionExceptionsTest {
     @Override
     public String query() {
       return null;
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      workflowCodeExecutionCount.set(0);
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestWorkflowNonRetryableFlag.class, LogAndKeepRunningWorkflow.class);
     }
   }
 }

@@ -8,6 +8,9 @@ import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityHeartbeatSentOnFailureTest {
 
@@ -19,6 +22,7 @@ public class ActivityHeartbeatSentOnFailureTest {
           .build();
 
   /** Tests that the last Activity#heartbeat value is sent if the activity fails. */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void activityHeartbeatSentOnFailure() {
     TestWorkflows.NoArgsWorkflow workflow =
@@ -56,6 +60,13 @@ public class ActivityHeartbeatSentOnFailureTest {
       Activity.getExecutionContext().heartbeat("2");
       Activity.getExecutionContext().heartbeat("3");
       throw new RuntimeException("simulated failure");
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

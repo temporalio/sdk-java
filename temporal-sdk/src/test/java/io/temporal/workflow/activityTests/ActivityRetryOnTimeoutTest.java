@@ -30,6 +30,7 @@ public class ActivityRetryOnTimeoutTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testActivityRetryOnTimeout() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -81,6 +82,13 @@ public class ActivityRetryOnTimeoutTest {
         }
         throw e;
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestActivityRetryOnTimeout.class);
     }
   }
 }

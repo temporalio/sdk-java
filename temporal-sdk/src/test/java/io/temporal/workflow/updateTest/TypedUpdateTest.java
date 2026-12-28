@@ -13,6 +13,9 @@ import java.util.concurrent.ExecutionException;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class TypedUpdateTest {
 
@@ -24,6 +27,7 @@ public class TypedUpdateTest {
               TestMultiArgWorkflowUpdateFunctions.TestMultiArgUpdateWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTypedStubSync() {
     String workflowId = UUID.randomUUID().toString();
@@ -57,6 +61,7 @@ public class TypedUpdateTest {
     assertEquals("procinputinput2input23input234input2345input23456", workflow.execute());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTypedAsync() throws ExecutionException, InterruptedException {
     String workflowId = UUID.randomUUID().toString();
@@ -125,5 +130,13 @@ public class TypedUpdateTest {
 
     workflow.complete();
     assertEquals("procinputinput2input23input234input2345input23456", workflow.execute());
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestMultiArgWorkflowUpdateFunctions.TestMultiArgUpdateWorkflowImpl.class);
+    }
   }
 }

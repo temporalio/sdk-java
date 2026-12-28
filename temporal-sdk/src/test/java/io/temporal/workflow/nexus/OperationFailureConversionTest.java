@@ -35,6 +35,7 @@ public class OperationFailureConversionTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nexusOperationApplicationFailureNonRetryableFailureConversion() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -52,6 +53,7 @@ public class OperationFailureConversionTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nexusOperationApplicationFailureFailureConversion() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -67,6 +69,7 @@ public class OperationFailureConversionTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nexusOperationWorkflowNotFoundFailureConversion() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -129,6 +132,14 @@ public class OperationFailureConversionTest {
             Assert.fail();
             return "fail";
           });
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }

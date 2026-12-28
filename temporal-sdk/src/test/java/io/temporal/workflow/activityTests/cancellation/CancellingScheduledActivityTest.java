@@ -30,6 +30,7 @@ public class CancellingScheduledActivityTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testActivityCancellationBeforeActivityIsPickedUp() {
     TestWorkflow workflow = testWorkflowRule.newWorkflowStub(TestWorkflow.class);
     WorkflowStub.fromTyped(workflow).start("input");
@@ -79,6 +80,16 @@ public class CancellingScheduledActivityTest {
     @Override
     public void signal() {
       this.signaled = true;
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), TestCancellationWorkflow.class);
     }
   }
 }

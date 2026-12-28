@@ -11,6 +11,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class NonSerializableExceptionInActivityWorkflowTest {
 
@@ -24,6 +25,7 @@ public class NonSerializableExceptionInActivityWorkflowTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testNonSerializableExceptionInActivity() {
     TestWorkflow1 workflowStub =
@@ -57,6 +59,13 @@ public class NonSerializableExceptionInActivityWorkflowTest {
         return e.getCause().getMessage();
       }
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestNonSerializableExceptionInActivityWorkflow.class);
     }
   }
 }

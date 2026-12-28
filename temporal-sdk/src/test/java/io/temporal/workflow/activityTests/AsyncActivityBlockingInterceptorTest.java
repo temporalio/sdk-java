@@ -47,6 +47,7 @@ public class AsyncActivityBlockingInterceptorTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void asyncActivityAllowsInterceptorToBlockBeforeAndAfterScheduling() {
     List<SdkFlag> savedInitialFlags = WorkflowStateMachines.initialFlags;
     List<SdkFlag> flags = new ArrayList<>(savedInitialFlags);
@@ -69,6 +70,7 @@ public class AsyncActivityBlockingInterceptorTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancellationWhileInterceptorWaitsDoesNotScheduleActivity() {
     List<SdkFlag> savedInitialFlags = WorkflowStateMachines.initialFlags;
     List<SdkFlag> flags = new ArrayList<>(savedInitialFlags);
@@ -182,6 +184,16 @@ public class AsyncActivityBlockingInterceptorTest {
       ActivityOutput<R> output = super.executeActivity(input);
       Workflow.sleep(Duration.ofSeconds(1));
       return output;
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          WorkerFactoryOptions.newBuilder().setWorkerInterceptors(new BlockingActivityInterceptor()).build(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), TestWorkflowImpl.class, CancelBeforeSchedulingWorkflowImpl.class);
     }
   }
 }

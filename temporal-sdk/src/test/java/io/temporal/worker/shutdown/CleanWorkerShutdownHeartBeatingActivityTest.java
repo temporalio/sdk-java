@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class CleanWorkerShutdownHeartBeatingActivityTest {
 
@@ -44,6 +45,7 @@ public class CleanWorkerShutdownHeartBeatingActivityTest {
    * Tests that Activity#heartbeat throws ActivityWorkerShutdownException after {@link
    * WorkerFactory#shutdown()} is closed.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testShutdownHeartBeatingActivity() throws ExecutionException, InterruptedException {
     TestWorkflowReturnString workflow =
@@ -108,6 +110,13 @@ public class CleanWorkerShutdownHeartBeatingActivityTest {
       }
       fail();
       return "completed";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

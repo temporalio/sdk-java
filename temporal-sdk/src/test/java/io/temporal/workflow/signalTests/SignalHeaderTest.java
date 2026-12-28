@@ -60,6 +60,7 @@ public class SignalHeaderTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void headerIsPropagatedToInboundSignalHandler() {
     TestSignalWorkflow workflow = testWorkflowRule.newWorkflowStub(TestSignalWorkflow.class);
     WorkflowStub stub = WorkflowStub.fromTyped(workflow);
@@ -129,6 +130,21 @@ public class SignalHeaderTest {
           super.handleSignal(input);
         }
       };
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      RECEIVED_HEADER.set(null);
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setInterceptors(new SignalHeaderClientInterceptor()).validateAndBuildWithDefaults(),
+          WorkerFactoryOptions.newBuilder().setWorkerInterceptors(new SignalHeaderWorkerInterceptor())
+              .validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          TestSignalWorkflowImpl.class);
     }
   }
 }

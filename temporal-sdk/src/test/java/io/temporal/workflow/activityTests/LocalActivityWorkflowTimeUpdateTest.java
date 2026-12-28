@@ -31,6 +31,7 @@ public class LocalActivityWorkflowTimeUpdateTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivityWorkflowTimeUpdate() {
     long serverTimestampOnStart =
         testWorkflowRule.isUseExternalService()
@@ -80,6 +81,13 @@ public class LocalActivityWorkflowTimeUpdateTest {
       localActivities.sleepActivity(ACTIVITY_SLEEPING_TIME, 1);
       workflowTaskTimeMs = Workflow.currentTimeMillis();
       return workflowTaskTimeMs;
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(LocalActivityWorkflowTimeUpdateWorkflowImpl.class);
     }
   }
 }

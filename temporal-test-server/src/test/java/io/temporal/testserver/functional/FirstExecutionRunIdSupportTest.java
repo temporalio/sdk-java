@@ -21,6 +21,9 @@ import javax.annotation.Nullable;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class FirstExecutionRunIdSupportTest {
   private static final String BAD_RUN_ID = UUID.randomUUID().toString();
@@ -31,6 +34,7 @@ public class FirstExecutionRunIdSupportTest {
           .setWorkflowTypes(WaitingWorkflow.class, ContinueAsNewWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void requestCancelWorkflowExecutionUsesFirstExecutionRunId() {
     WorkflowHandle handle = startWorkflow("cancel-first-execution-" + UUID.randomUUID());
@@ -70,6 +74,7 @@ public class FirstExecutionRunIdSupportTest {
     Assert.assertTrue(failure.getCause() instanceof CanceledFailure);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void terminateWorkflowExecutionUsesFirstExecutionRunId() {
     WorkflowHandle handle = startWorkflow("terminate-first-execution-" + UUID.randomUUID());
@@ -112,6 +117,7 @@ public class FirstExecutionRunIdSupportTest {
     Assert.assertTrue(failure.getCause() instanceof TerminatedFailure);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void requestCancelWorkflowExecutionUsesFirstExecutionRunIdAfterContinueAsNew() {
     ContinueAsNewWorkflowHandle handle =
@@ -147,6 +153,7 @@ public class FirstExecutionRunIdSupportTest {
     Assert.assertTrue(failure.getCause() instanceof CanceledFailure);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void terminateWorkflowExecutionUsesFirstExecutionRunIdAfterContinueAsNew() {
     ContinueAsNewWorkflowHandle handle =
@@ -316,6 +323,13 @@ public class FirstExecutionRunIdSupportTest {
         Workflow.continueAsNew(false);
       }
       Workflow.await(() -> false);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(WaitingWorkflow.class, ContinueAsNewWorkflowImpl.class);
     }
   }
 }

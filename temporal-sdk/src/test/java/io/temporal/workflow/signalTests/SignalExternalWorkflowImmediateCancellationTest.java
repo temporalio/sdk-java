@@ -15,6 +15,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SignalExternalWorkflowImmediateCancellationTest {
 
@@ -24,6 +25,7 @@ public class SignalExternalWorkflowImmediateCancellationTest {
           .setWorkflowTypes(TestSignalExternalWorkflowImmediateCancellation.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalExternalWorkflowImmediateCancellation() {
     WorkflowOptions options =
@@ -62,6 +64,13 @@ public class SignalExternalWorkflowImmediateCancellationTest {
         // expected
       }
       return "result";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalExternalWorkflowImmediateCancellation.class);
     }
   }
 }

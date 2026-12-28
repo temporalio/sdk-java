@@ -25,6 +25,9 @@ import java.util.List;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class WorkflowStreamTest {
   private static final DataConverter DC = DefaultDataConverter.STANDARD_INSTANCE;
@@ -54,6 +57,7 @@ public class WorkflowStreamTest {
     return testWorkflowRule.getWorkflowClient().newUntypedWorkflowStub(execution.getWorkflowId());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testExternalPublishAndOffsetQuery() {
     WorkflowStub stub = startHostWorkflow();
@@ -74,6 +78,7 @@ public class WorkflowStreamTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPublisherDedup() {
     WorkflowStub stub = startHostWorkflow();
@@ -104,6 +109,7 @@ public class WorkflowStreamTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPollReturnsItemsWithTopicFilter() {
     WorkflowStub stub = startHostWorkflow();
@@ -134,6 +140,7 @@ public class WorkflowStreamTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTruncate() {
     WorkflowStub stub = startHostWorkflow();
@@ -184,6 +191,7 @@ public class WorkflowStreamTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testStreamConstructedInWorkflowInit() {
     InitHostWorkflow workflow =
@@ -210,6 +218,7 @@ public class WorkflowStreamTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowPublishUsesConfiguredConverters() {
     ByteOnlyPublishWorkflow workflow =
@@ -316,6 +325,16 @@ public class WorkflowStreamTest {
       } catch (DataConverterException e) {
         return true;
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+              StreamHostWorkflowImpl.class,
+              ByteOnlyPublishWorkflowImpl.class,
+              InitHostWorkflowImpl.class);
     }
   }
 }

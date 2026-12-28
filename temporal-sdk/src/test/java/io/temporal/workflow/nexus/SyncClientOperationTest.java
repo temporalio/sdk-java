@@ -44,6 +44,7 @@ public class SyncClientOperationTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void syncClientOperationSuccess() {
     TestUpdatedWorkflow workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestUpdatedWorkflow.class);
@@ -77,6 +78,7 @@ public class SyncClientOperationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void syncClientOperationFail() {
     TestUpdatedWorkflow workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestUpdatedWorkflow.class);
@@ -153,6 +155,15 @@ public class SyncClientOperationTest {
                 .newWorkflowStub(TestUpdatedWorkflow.class, id)
                 .update("Update from operation");
           });
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }

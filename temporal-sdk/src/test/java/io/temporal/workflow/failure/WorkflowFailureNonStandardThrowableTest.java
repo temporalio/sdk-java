@@ -16,6 +16,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestName;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
+import io.temporal.worker.WorkerFactoryOptions;
 
 /** https://github.com/temporalio/sdk-java/issues/744 */
 public class WorkflowFailureNonStandardThrowableTest {
@@ -36,6 +40,7 @@ public class WorkflowFailureNonStandardThrowableTest {
               TestWorkflowNonStandardThrowable.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void nonStandardThrowable() {
     TestWorkflow1 workflowStub =
@@ -104,6 +109,18 @@ public class WorkflowFailureNonStandardThrowableTest {
       @SuppressWarnings("unchecked")
       T toRethrow = (T) e;
       throw toRethrow;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.withOptions(
+          WorkerFactoryOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.newBuilder()
+              .setFailWorkflowExceptionTypes(NonStandardThrowable.class)
+              .build(),
+          TestWorkflowNonStandardThrowable.class);
     }
   }
 }

@@ -7,6 +7,7 @@ import io.temporal.workflow.shared.TestNoArgsWorkflowFuncParent;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class GetAttemptFromWorkflowInfoTest {
 
@@ -17,6 +18,7 @@ public class GetAttemptFromWorkflowInfoTest {
               TestNoArgsWorkflowFuncParent.class, TestAttemptReturningWorkflowFunc.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testGetAttemptFromWorkflowInfo() {
     String workflowId = "testGetAttemptWorkflow";
@@ -44,6 +46,15 @@ public class GetAttemptFromWorkflowInfoTest {
     public int func() {
       WorkflowInfo wi = Workflow.getInfo();
       return wi.getAttempt();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestNoArgsWorkflowFuncParent.class,
+          TestAttemptReturningWorkflowFunc.class);
     }
   }
 }

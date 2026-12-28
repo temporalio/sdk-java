@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AsyncActivityCompleteWithErrorTest {
   private final AsyncActivityWithManualCompletion activities =
@@ -99,6 +100,7 @@ public class AsyncActivityCompleteWithErrorTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void verifyActivityCompletionClientCompleteExceptionally() {
     String taskQueue = testWorkflowRule.getTaskQueue();
@@ -108,5 +110,12 @@ public class AsyncActivityCompleteWithErrorTest {
     Assert.assertNull(activities.postReturnHeartbeatFailure.get());
     Assert.assertTrue(activities.postReturnHeartbeatSucceeded.get());
     Assert.assertFalse(activities.postReturnTokenCanceled.get());
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
   }
 }

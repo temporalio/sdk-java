@@ -11,12 +11,14 @@ import io.temporal.workflow.shared.TestWorkflows;
 import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class TerminateTest {
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void terminationOfNonExistentWorkflow() {
     TestWorkflows.TestWorkflow1 workflow =
@@ -27,6 +29,7 @@ public class TerminateTest {
     assertThrows(WorkflowNotFoundException.class, () -> untyped.terminate("termination"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void doubleTermination() {
     TestWorkflows.TestWorkflow1 workflow =
@@ -37,6 +40,7 @@ public class TerminateTest {
     assertThrows(WorkflowNotFoundException.class, () -> untyped.terminate("termination"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void absentReasonIsAllowed() {
     TestWorkflows.TestWorkflow1 workflow =
@@ -52,6 +56,13 @@ public class TerminateTest {
     public String execute(String input) {
       Workflow.await(() -> false);
       return "success";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
     }
   }
 }

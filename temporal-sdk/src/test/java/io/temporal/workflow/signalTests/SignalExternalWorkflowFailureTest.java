@@ -36,6 +36,7 @@ public class SignalExternalWorkflowFailureTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testSignalExternalWorkflowFailure() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()
@@ -138,6 +139,14 @@ public class SignalExternalWorkflowFailureTest {
         }
       }
       return "Success!";
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestSignalExternalWorkflowFailure.class, WorkflowWithSignalImpl.class, SignalingWorkflowImpl.class);
     }
   }
 }

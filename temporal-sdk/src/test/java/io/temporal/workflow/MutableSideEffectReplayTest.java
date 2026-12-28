@@ -22,6 +22,9 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class MutableSideEffectReplayTest {
   @Rule
@@ -30,6 +33,7 @@ public class MutableSideEffectReplayTest {
           .setWorkflowTypes(SkippedMutableSideEffectWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void skippedMutableSideEffectSurvivesFullReplay() throws Exception {
     List<SdkFlag> savedInitialFlags = WorkflowStateMachines.initialFlags;
@@ -44,6 +48,7 @@ public class MutableSideEffectReplayTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void changedValueAfterTwoRecoveredSkipsSurvivesFullReplay() throws Exception {
     List<SdkFlag> savedInitialFlags = WorkflowStateMachines.initialFlags;
@@ -78,6 +83,7 @@ public class MutableSideEffectReplayTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void replayHistoryWrittenWithoutEviction() throws Exception {
     assertFalse(
@@ -89,6 +95,7 @@ public class MutableSideEffectReplayTest {
         history.getWorkflowExecution().getWorkflowId(), "mutableSideEffectCommandlessTasks");
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void replayHistoryWrittenBeforeFix() throws Exception {
     // Captured on the unmodified SDK, with both commandless tasks executed from the sticky cache.
@@ -96,6 +103,7 @@ public class MutableSideEffectReplayTest {
         "mutableSideEffectCommandlessTasks.json", SkippedMutableSideEffectWorkflowImpl.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void replayPreservesClockAfterSkippedMutableSideEffect() throws Exception {
     // This test-server history has controlled, monotonic task timestamps to distinguish callback
@@ -108,6 +116,7 @@ public class MutableSideEffectReplayTest {
         "mutableSideEffectCallbackTime.json", ClockSensitiveWorkflowImpl.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void replayUsesOriginalClockWhenRecoveryFlagIsAlreadyPresent() throws Exception {
     // With the flag present from the start, the skipped continuation must run at its original
@@ -117,6 +126,7 @@ public class MutableSideEffectReplayTest {
         ClockSensitiveWorkflowImpl.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void laterFlagDoesNotRetimeEarlierSkippedCall() throws Exception {
     // The second signal makes an unchanged call, but the earlier skipped continuation has already
@@ -132,6 +142,7 @@ public class MutableSideEffectReplayTest {
         ClockSensitiveWorkflowImpl.INTERMEDIATE_TASK_TIME, LateOptInWorkflowImpl.lateCallTime);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void recoveryDoesNotHideAnExtraTimerCommand() throws Exception {
     RuntimeException error =
@@ -144,6 +155,7 @@ public class MutableSideEffectReplayTest {
     assertTrue(error.getMessage(), error.getMessage().contains("[TMPRL1100]"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void recoveryDoesNotIgnoreARecordedMutableSideEffectMarker() throws Exception {
     RuntimeException error =
@@ -345,5 +357,12 @@ public class MutableSideEffectReplayTest {
 
     @Override
     public void poke() {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(SkippedMutableSideEffectWorkflowImpl.class);
+    }
   }
 }

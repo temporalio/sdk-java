@@ -46,6 +46,7 @@ public class GenericHandlerSignalDeduplicationTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void secondSignalRejected() {
     String targetId = "double-signal-" + UUID.randomUUID();
     CountSignalsWorkflow target =
@@ -66,6 +67,7 @@ public class GenericHandlerSignalDeduplicationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void signalDedupedAcrossHandlerRetry() {
     // The in-memory test server does not dedupe signals on request ID.
     assumeTrue(SDKTestWorkflowRule.useExternalService);
@@ -214,6 +216,15 @@ public class GenericHandlerSignalDeduplicationTest {
             HandlerException.RetryBehavior.RETRYABLE);
       }
       return TemporalOperationResult.sync("signaled-" + targetId);
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService", CallerWorkflowImpl.class, CountSignalsWorkflowImpl.class);
     }
   }
 }

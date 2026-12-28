@@ -10,6 +10,9 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityInfoTest {
   public static class SerializedActivityInfo {
@@ -58,6 +61,7 @@ public class ActivityInfoTest {
           .setActivityImplementations(new ActivityInfoActivityImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void getActivityInfo() {
     ActivityInfoWorkflow workflow = testWorkflowRule.newWorkflowStub(ActivityInfoWorkflow.class);
@@ -83,6 +87,7 @@ public class ActivityInfoTest {
     Assert.assertTrue(info.hasRetryOptions);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void getLocalActivityInfo() {
     ActivityInfoWorkflow workflow = testWorkflowRule.newWorkflowStub(ActivityInfoWorkflow.class);
@@ -171,6 +176,13 @@ public class ActivityInfoTest {
         }
       }
       return serialized;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ActivityInfoWorkflowImpl.class);
     }
   }
 }

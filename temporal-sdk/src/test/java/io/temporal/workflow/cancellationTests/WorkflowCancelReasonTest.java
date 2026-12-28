@@ -19,6 +19,7 @@ import io.temporal.workflow.WorkflowMethod;
 import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowCancelReasonTest {
 
@@ -32,6 +33,7 @@ public class WorkflowCancelReasonTest {
               CascadingCancelWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCancellationReasonFromClient() {
     String workflowId = "client-cancel-" + UUID.randomUUID();
@@ -58,6 +60,7 @@ public class WorkflowCancelReasonTest {
     assertEquals(expectedResult(reason), workflow.getRecordedReason());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCancellationReasonFromCommand() {
     String targetWorkflowId = "command-cancel-" + UUID.randomUUID();
@@ -86,6 +89,7 @@ public class WorkflowCancelReasonTest {
     assertEquals(expectedResult(reason), targetWorkflow.getRecordedReason());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCancellationReasonAbsent() {
     String workflowId = "client-cancel-null-" + UUID.randomUUID();
@@ -111,6 +115,7 @@ public class WorkflowCancelReasonTest {
     assertEquals(expectedResult(""), workflow.getRecordedReason());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCancellationReasonDerivedFromContext() {
     String targetWorkflowId = "context-derived-" + UUID.randomUUID();
@@ -209,6 +214,16 @@ public class WorkflowCancelReasonTest {
       ExternalWorkflowStub externalWorkflow = Workflow.newUntypedExternalWorkflowStub(workflowId);
       CancellationScope.current().getCancellationRequest().get();
       externalWorkflow.cancel();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          CancellationAwareWorkflow.class,
+          CancelExternalWorkflowImpl.class,
+          CascadingCancelWorkflowImpl.class);
     }
   }
 }

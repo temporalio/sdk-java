@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UpdateTestTimeoutTest {
 
@@ -26,6 +27,7 @@ public class UpdateTestTimeoutTest {
           .setWorkflowTypes(UpdateTestTimeoutTest.BlockingWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void closeWorkflowWhileUpdateIsRunning() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -47,6 +49,7 @@ public class UpdateTestTimeoutTest {
     assertEquals("complete", workflowStub.getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 70_000)
   public void LongRunningWorkflowUpdateId() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -67,6 +70,7 @@ public class UpdateTestTimeoutTest {
     assertEquals("complete", workflowStub.getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void WorkflowUpdateGetResultAsyncTimeout() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -103,6 +107,7 @@ public class UpdateTestTimeoutTest {
     assertEquals("complete", workflowStub.getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void WorkflowUpdateGetResultTimeout() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -176,6 +181,13 @@ public class UpdateTestTimeoutTest {
     @Override
     public void complete() {
       promise.complete(null);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(BlockingWorkflowImpl.class);
     }
   }
 }

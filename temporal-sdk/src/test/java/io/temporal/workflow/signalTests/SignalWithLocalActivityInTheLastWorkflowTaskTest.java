@@ -13,6 +13,7 @@ import junitparams.Parameters;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import io.temporal.testing.internal.history.*;
 
 @RunWith(JUnitParamsRunner.class)
 public class SignalWithLocalActivityInTheLastWorkflowTaskTest {
@@ -23,6 +24,7 @@ public class SignalWithLocalActivityInTheLastWorkflowTaskTest {
           .setActivityImplementations(new TestActivities.TestActivitiesImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   @Parameters({"true, true", "false, true", "true, false", "false, false"})
   public void testSignalWithLocalActivityInTheLastWorkflowTask(
@@ -74,6 +76,13 @@ public class SignalWithLocalActivityInTheLastWorkflowTaskTest {
       }
       finish = true;
       activities.sleepActivity(1000, 0);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalWorkflowImpl.class);
     }
   }
 }

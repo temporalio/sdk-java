@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class GetResultsTimeoutTest {
   @Rule
@@ -28,6 +29,7 @@ public class GetResultsTimeoutTest {
           .setWorkflowTypes(TestWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testGetResults() {
     TestWorkflows.NoArgsWorkflow workflow =
@@ -49,6 +51,7 @@ public class GetResultsTimeoutTest {
         elapsedSeconds >= 1 && elapsedSeconds <= 3);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testGetResultAsync() {
     TestWorkflows.NoArgsWorkflow workflow =
@@ -75,6 +78,13 @@ public class GetResultsTimeoutTest {
     @Override
     public void execute() {
       Workflow.sleep(Duration.ofSeconds(10));
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

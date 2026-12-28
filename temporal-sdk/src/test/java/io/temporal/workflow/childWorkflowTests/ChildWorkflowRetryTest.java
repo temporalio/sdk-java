@@ -76,6 +76,7 @@ public class ChildWorkflowRetryTest {
   @CloudTestExclusionNote(
       "Requires a workflow client interceptor in addition to envconfig client options.")
   @Category(NeedsCloudAdaptation.class)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowRetry() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()
@@ -134,6 +135,16 @@ public class ChildWorkflowRetryTest {
       ITestChild child = Workflow.newChildWorkflowStub(ITestChild.class, options);
 
       return child.execute(taskQueue, 0);
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(), WorkflowImplementationOptions.newBuilder().setFailWorkflowExceptionTypes(UnsupportedOperationException.class).build(), TestChildWorkflowRetryWorkflow.class, AngryChild.class);
     }
   }
 }

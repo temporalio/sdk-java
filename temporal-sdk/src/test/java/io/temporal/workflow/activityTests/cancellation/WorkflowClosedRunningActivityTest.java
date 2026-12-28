@@ -22,6 +22,7 @@ import org.junit.*;
 import org.junit.experimental.categories.Category;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
+import io.temporal.testing.internal.history.*;
 
 /**
  * Covers behavior and observable effects of an activity when the initiating workflow gets cancelled
@@ -56,6 +57,7 @@ public class WorkflowClosedRunningActivityTest {
     activityCancelled.clearSignal();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   @CloudTestExclusionNote(
       "Cloud cancellation timing can surface a shutdown exception before activity-not-found.")
@@ -144,6 +146,13 @@ public class WorkflowClosedRunningActivityTest {
     @Override
     public String execute(String input) {
       return activity.activity1(input);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestCancellationWorkflow.class);
     }
   }
 }

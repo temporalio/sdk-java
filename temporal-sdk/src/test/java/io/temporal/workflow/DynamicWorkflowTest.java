@@ -82,6 +82,7 @@ public class DynamicWorkflowTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testDynamicWorkflow() {
     TestWorkflowEnvironment testEnvironment = testWorkflowRule.getTestEnvironment();
     testEnvironment
@@ -102,6 +103,7 @@ public class DynamicWorkflowTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testDynamicWorkflowFactory() {
     testWorkflowRule.addWorkflowImplementationFactory(
         DynamicWorkflowImpl.class, DynamicWorkflowImpl::new);
@@ -116,6 +118,7 @@ public class DynamicWorkflowTest {
   }
 
   @Test(expected = WorkflowFailedException.class)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testDynamicWorkflowFailure() {
     TestWorkflowEnvironment testEnvironment = testWorkflowRule.getTestEnvironment();
     testEnvironment
@@ -133,6 +136,7 @@ public class DynamicWorkflowTest {
   }
 
   @Test(expected = WorkflowFailedException.class)
+  @io.temporal.testing.internal.history.ExportHistory(FailureHistoryReplayFactory.class)
   public void testDynamicWorkflowFailureTypes() {
     TestWorkflowEnvironment testEnvironment = testWorkflowRule.getTestEnvironment();
     testEnvironment
@@ -151,6 +155,7 @@ public class DynamicWorkflowTest {
   }
 
   @Test(expected = WorkflowFailedException.class)
+  @io.temporal.testing.internal.history.ExportHistory(FailureHistoryReplayFactory.class)
   public void testDynamicWorkflowFactoryFailureTypes() {
     TestWorkflowEnvironment testEnvironment = testWorkflowRule.getTestEnvironment();
     testEnvironment
@@ -167,5 +172,20 @@ public class DynamicWorkflowTest {
     WorkflowStub workflow = testWorkflowRule.newUntypedWorkflowStub("workflowFoo");
     workflow.start();
     workflow.getResult(String.class);
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(DynamicWorkflowImpl.class);
+    }
+  }
+  public static class FailureHistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.newBuilder().setFailWorkflowExceptionTypes(NullPointerException.class).build(),
+          FailingDynamicWorkflowImpl.class);
+    }
   }
 }

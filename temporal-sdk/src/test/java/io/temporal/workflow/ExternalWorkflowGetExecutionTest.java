@@ -8,6 +8,7 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ExternalWorkflowGetExecutionTest {
 
@@ -17,6 +18,7 @@ public class ExternalWorkflowGetExecutionTest {
           .setWorkflowTypes(ParentWorkflowImpl.class, ChildWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testGetExecutionFromExternalWorkflowStub() {
     ParentWorkflow client =
@@ -52,6 +54,13 @@ public class ExternalWorkflowGetExecutionTest {
       String parentId = Workflow.getInfo().getParentWorkflowId().get();
       ParentWorkflow parent = Workflow.newExternalWorkflowStub(ParentWorkflow.class, parentId);
       return Workflow.getWorkflowExecution(parent).get().getWorkflowId();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ParentWorkflowImpl.class, ChildWorkflowImpl.class);
     }
   }
 }

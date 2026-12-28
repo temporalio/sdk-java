@@ -10,6 +10,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UntypedChildStubWorkflowAsyncInvokeTest {
 
@@ -20,6 +21,7 @@ public class UntypedChildStubWorkflowAsyncInvokeTest {
               TestUntypedChildStubWorkflowAsyncInvoke.class, TestMultiArgWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUntypedChildStubWorkflowAsyncInvoke() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStub200sTimeoutOptions(TestWorkflow1.class);
@@ -74,6 +76,15 @@ public class UntypedChildStubWorkflowAsyncInvokeTest {
           Workflow.newUntypedChildWorkflowStub("Test5ArgWorkflowProc", workflowOptions);
       Async.procedure(stubP5::<Void>execute, Void.class, "1", 2, 3, 4, 5).get();
       return null;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestUntypedChildStubWorkflowAsyncInvoke.class,
+          io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
     }
   }
 }

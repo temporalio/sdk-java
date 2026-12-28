@@ -15,6 +15,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UntypedActivityRetryTest {
 
@@ -27,6 +28,7 @@ public class UntypedActivityRetryTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUntypedActivityRetry() {
     TestWorkflow1 workflowStub =
@@ -64,6 +66,13 @@ public class UntypedActivityRetryTest {
       ActivityStub activities = Workflow.newUntypedActivityStub(options);
       activities.execute("ThrowIO", Void.class);
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestUntypedActivityRetry.class);
     }
   }
 }

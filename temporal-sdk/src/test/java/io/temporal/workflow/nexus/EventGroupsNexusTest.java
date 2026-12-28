@@ -58,6 +58,7 @@ public class EventGroupsNexusTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nexusOperationCommandsCarryMarkers() {
     List<HistoryEvent> events = nexusCommandHistory();
 
@@ -69,6 +70,7 @@ public class EventGroupsNexusTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nexusOperationCancellationCommandsCarryTheNexusOperationsMarkers() {
     List<HistoryEvent> events = nexusCommandHistory();
 
@@ -237,5 +239,15 @@ public class EventGroupsNexusTest extends BaseNexusTest {
       }
     }
     assertEquals(new HashSet<>(Arrays.asList(ids)), actual);
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService", NexusCommandWorkflowImpl.class, NexusOperationWorkflowImpl.class, NexusOperationSleep5sWorkflowImpl.class);
+    }
   }
 }

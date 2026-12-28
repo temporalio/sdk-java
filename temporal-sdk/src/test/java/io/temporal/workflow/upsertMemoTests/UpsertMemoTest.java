@@ -16,6 +16,9 @@ import java.util.Map;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class UpsertMemoTest {
 
@@ -29,6 +32,7 @@ public class UpsertMemoTest {
           .setWorkflowTypes(TestWorkflow1Impl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void upsertMemo() {
     TestWorkflow1 workflowStub =
@@ -93,6 +97,15 @@ public class UpsertMemoTest {
   private static class OutboundCallsInterceptor extends WorkflowOutboundCallsInterceptorBase {
     public OutboundCallsInterceptor(WorkflowOutboundCallsInterceptor next) {
       super(next);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.withFactoryOptions(
+          WorkerFactoryOptions.newBuilder().setWorkerInterceptors(new WorkerInterceptor()).build(),
+          TestWorkflow1Impl.class);
     }
   }
 }

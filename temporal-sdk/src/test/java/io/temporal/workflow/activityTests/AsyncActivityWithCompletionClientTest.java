@@ -14,6 +14,7 @@ import org.junit.After;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AsyncActivityWithCompletionClientTest {
   private static final CompletionClientActivitiesImpl completionClientActivitiesImpl =
@@ -31,6 +32,7 @@ public class AsyncActivityWithCompletionClientTest {
     completionClientActivitiesImpl.close();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncActivity() {
     completionClientActivitiesImpl.activity1AsyncCompletionTokenCanceled.set(false);
@@ -58,6 +60,13 @@ public class AsyncActivityWithCompletionClientTest {
       Promise<String> a1 = Async.function(completionClientActivities::activity1, "1");
       assertEquals("1", a1.get());
       return "workflow";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncActivityWorkflowImpl.class);
     }
   }
 }

@@ -15,6 +15,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ChildWorkflowExecutionPromiseHandlerTest {
 
@@ -25,6 +26,7 @@ public class ChildWorkflowExecutionPromiseHandlerTest {
           .build();
 
   /** Tests that handler of the WorkflowExecution promise is executed in a workflow thread. */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildWorkflowExecutionPromiseHandler() {
     WorkflowClient workflowStub = testWorkflowRule.getWorkflowClient();
@@ -65,6 +67,14 @@ public class ChildWorkflowExecutionPromiseHandlerTest {
             return null;
           });
       return result.get();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestNamedChild.class, TestChildWorkflowExecutionPromiseHandler.class);
     }
   }
 }

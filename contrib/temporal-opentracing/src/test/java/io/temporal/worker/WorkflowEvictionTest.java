@@ -62,6 +62,7 @@ public class WorkflowEvictionTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void workflowEvicted() {
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
     SignalWithStartTest.TestWorkflow workflow =
@@ -99,5 +100,24 @@ public class WorkflowEvictionTest {
     assertEquals("RunWorkflow:TestWorkflow", workflowRunSpan.operationName());
     assertEquals(true, workflowRunSpan.tags().get(StandardTagNames.EVICTED));
     assertNull(workflowRunSpan.tags().get(Tags.ERROR.getKey()));
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      mockTracer.reset();
+      io.opentracing.Tracer replayTracer = mockTracer;
+      io.temporal.opentracing.OpenTracingOptions replayOptions =
+          io.temporal.opentracing.OpenTracingOptions.newBuilder().setTracer(replayTracer).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setInterceptors(new io.temporal.opentracing.OpenTracingClientInterceptor(replayOptions))
+              .validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerFactoryOptions.newBuilder()
+              .setWorkerInterceptors(new io.temporal.opentracing.OpenTracingWorkerInterceptor(replayOptions))
+              .validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), SleepingWorkflowImpl.class);
+    }
   }
 }

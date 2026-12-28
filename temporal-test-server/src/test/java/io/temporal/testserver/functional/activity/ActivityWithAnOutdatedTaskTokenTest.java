@@ -14,6 +14,9 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityWithAnOutdatedTaskTokenTest {
   private static final int START_TO_CLOSE_TIMEOUT_S = 3;
@@ -41,6 +44,7 @@ public class ActivityWithAnOutdatedTaskTokenTest {
           .setActivityImplementations(new TestActivity())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAnActivityWithOutdatedTaskTokenCantCompleteAnExecution() {
     String result =
@@ -83,6 +87,13 @@ public class ActivityWithAnOutdatedTaskTokenTest {
       TestActivities.ActivityReturnsString activities =
           Workflow.newActivityStub(TestActivities.ActivityReturnsString.class, options);
       return activities.execute();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflow.class);
     }
   }
 }

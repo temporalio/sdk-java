@@ -60,6 +60,7 @@ public class CancelActivityAsyncOperationTest extends BaseNexusTest {
   }
 
   @Test(timeout = 60_000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testDefaultActivityCancel() {
     // Standalone-activity Nexus path requires a real Temporal server; the in-process test server
     // does not implement StartActivityExecution.
@@ -82,6 +83,7 @@ public class CancelActivityAsyncOperationTest extends BaseNexusTest {
   }
 
   @Test(timeout = 60_000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testOverriddenActivityCancel() {
     // Same constraint as testDefaultActivityCancel.
     assumeTrue(SDKTestWorkflowRule.useExternalService);
@@ -265,6 +267,22 @@ public class CancelActivityAsyncOperationTest extends BaseNexusTest {
           // startToCloseTimeout.
         }
       };
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      cancelled.set(false); customCancelInfo.set(null);
+      NexusServiceOptions nexus = NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      java.util.Map<String, NexusServiceOptions> services = new java.util.HashMap<>();
+      services.put("DefaultCancelNexusService", nexus); services.put("OverrideCancelNexusService", nexus);
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexus).setNexusServiceOptions(services).build(),
+          DefaultCancelNexus.class, OverriddenCancelNexus.class);
     }
   }
 }

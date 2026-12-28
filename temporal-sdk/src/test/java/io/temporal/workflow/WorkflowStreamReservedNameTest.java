@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 /**
  * Verifies that the {@code __temporal_workflow_stream_} sub-namespace is permitted for signal,
@@ -25,6 +26,7 @@ public class WorkflowStreamReservedNameTest {
           .setWorkflowTypes(TestStreamReservedNameWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testIsWorkflowStreamReservedName() {
     Assert.assertTrue(
@@ -39,6 +41,7 @@ public class WorkflowStreamReservedNameTest {
     Assert.assertFalse(InternalUtils.isWorkflowStreamReservedName("events"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testWorkflowStreamReservedNamesAreHandled() {
     TestStreamReservedNameWorkflow workflow =
@@ -118,6 +121,13 @@ public class WorkflowStreamReservedNameTest {
     @Override
     public void finish() {
       finished = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestStreamReservedNameWorkflowImpl.class);
     }
   }
 }

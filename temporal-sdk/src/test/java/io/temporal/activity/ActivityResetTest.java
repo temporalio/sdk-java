@@ -19,6 +19,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityResetTest {
 
@@ -29,6 +32,7 @@ public class ActivityResetTest {
           .setActivityImplementations(new HeartBeatingActivityImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void activityReset() {
     assumeTrue(
@@ -108,6 +112,13 @@ public class ActivityResetTest {
           throw new RuntimeException(e);
         }
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

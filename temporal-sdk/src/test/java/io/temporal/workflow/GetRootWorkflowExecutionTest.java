@@ -8,6 +8,7 @@ import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class GetRootWorkflowExecutionTest {
   private static final TestActivities.VariousTestActivities activitiesImpl =
@@ -20,6 +21,7 @@ public class GetRootWorkflowExecutionTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void getRootWorkflowExecution() {
     TestWorkflows.TestWorkflowReturnString workflowStub =
@@ -41,6 +43,13 @@ public class GetRootWorkflowExecutionTest {
             Workflow.newChildWorkflowStub(TestWorkflows.TestWorkflowReturnString.class).execute();
       }
       return result;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

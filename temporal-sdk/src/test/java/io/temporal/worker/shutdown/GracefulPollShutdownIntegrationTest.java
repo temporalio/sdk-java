@@ -40,6 +40,7 @@ public class GracefulPollShutdownIntegrationTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void shutdownDuringActiveTimerActivityWorkflows() throws Exception {
     assumeTrue(
         "Requires real server with graceful poll shutdown support",
@@ -144,5 +145,15 @@ public class GracefulPollShutdownIntegrationTest {
   public static class NoopActivityImpl implements NoopActivity {
     @Override
     public void noop() {}
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), LoopWorkflowImpl.class);
+    }
   }
 }

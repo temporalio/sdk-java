@@ -27,6 +27,7 @@ public class NexusOperationInfoTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testOperationHeaders() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -55,6 +56,14 @@ public class NexusOperationInfoTest {
             NexusOperationInfo info = Nexus.getOperationContext().getInfo();
             return info.getNamespace() + ":" + info.getTaskQueue() + ":" + info.getEndpoint();
           });
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }

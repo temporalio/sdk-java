@@ -35,6 +35,7 @@ public class EventGroupsCodecTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void labelIsCodecEncodedAndIdIsNot() {
     LabelPayloadWorkflow workflow =
         testWorkflowRule.newWorkflowStubTimeoutOptions(LabelPayloadWorkflow.class);
@@ -99,6 +100,19 @@ public class EventGroupsCodecTest {
       Workflow.sleep(
           Duration.ofMillis(1),
           TimerOptions.newBuilder().setSummary("activity-b").addEventGroups(b).build());
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest").setDataConverter(
+              new CodecDataConverter(DefaultDataConverter.STANDARD_INSTANCE,
+                  Collections.singletonList(new CodecDataConverterTest.PrefixPayloadCodec()))).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), LabelPayloadWorkflowImpl.class);
     }
   }
 }

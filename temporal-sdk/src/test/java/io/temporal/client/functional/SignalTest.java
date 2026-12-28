@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SignalTest {
 
@@ -26,6 +27,7 @@ public class SignalTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(QuickWorkflowWithSignalImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void signalNonExistentWorkflow() {
     TestWorkflows.TestSignaledWorkflow workflow =
@@ -35,6 +37,7 @@ public class SignalTest {
     assertThrows(WorkflowNotFoundException.class, () -> workflow.signal("some-value"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void signalCompletedWorkflow() {
     TestWorkflows.TestSignaledWorkflow workflow =
@@ -47,6 +50,7 @@ public class SignalTest {
     assertThrows(WorkflowNotFoundException.class, () -> workflow.signal("some-value"));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 50000)
   public void signalWithStartWithDelay() {
     WorkflowOptions workflowOptions =
@@ -85,5 +89,12 @@ public class SignalTest {
 
     @Override
     public void signal(String arg) {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(QuickWorkflowWithSignalImpl.class);
+    }
   }
 }

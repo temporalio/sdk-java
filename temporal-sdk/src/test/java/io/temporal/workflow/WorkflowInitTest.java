@@ -9,6 +9,9 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class WorkflowInitTest {
 
@@ -16,6 +19,7 @@ public class WorkflowInitTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestInitWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testInit() {
     TestWorkflow1 workflowStub =
@@ -24,6 +28,7 @@ public class WorkflowInitTest {
     assertEquals(testWorkflowRule.getTaskQueue(), result);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testInitThrowApplicationFailure() {
     TestWorkflow1 workflowStub =
@@ -52,6 +57,13 @@ public class WorkflowInitTest {
         throw new IllegalArgumentException("Unexpected taskQueue: " + taskQueue);
       }
       return taskQueue;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestInitWorkflow.class);
     }
   }
 }

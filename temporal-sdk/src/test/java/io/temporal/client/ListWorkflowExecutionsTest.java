@@ -10,6 +10,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ListWorkflowExecutionsTest {
   @Rule
@@ -18,6 +21,7 @@ public class ListWorkflowExecutionsTest {
           .setWorkflowTypes(TestWorkflows.DoNothingNoArgsWorkflow.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void listWorkflowExecutions_returnsAllExecutions() throws InterruptedException {
     final int EXECUTIONS_COUNT = 30;
@@ -50,6 +54,7 @@ public class ListWorkflowExecutionsTest {
         workflowIds.size());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void listWorkflowExecutions_returnsAllExecutions_pagination() throws InterruptedException {
     final int EXECUTIONS_COUNT = 30;
@@ -86,5 +91,13 @@ public class ListWorkflowExecutionsTest {
         "Each of the returned workflowIds should be different",
         EXECUTIONS_COUNT,
         workflowIds.size());
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestWorkflows.DoNothingNoArgsWorkflow.class);
+    }
   }
 }

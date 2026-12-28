@@ -14,6 +14,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityRetryAnnotatedTest {
 
@@ -26,6 +27,7 @@ public class ActivityRetryAnnotatedTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityRetryAnnotated() {
     TestWorkflow1 workflowStub =
@@ -62,6 +64,13 @@ public class ActivityRetryAnnotatedTest {
     public String execute(String taskQueue) {
       activities.throwIOAnnotated();
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestActivityRetryAnnotated.class);
     }
   }
 }

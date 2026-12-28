@@ -13,6 +13,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityApplicationNoSpecifiedRetryTest {
 
@@ -25,6 +26,7 @@ public class ActivityApplicationNoSpecifiedRetryTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityApplicationNoSpecifiedRetry() {
     TestWorkflow1 workflowStub =
@@ -59,6 +61,13 @@ public class ActivityApplicationNoSpecifiedRetryTest {
       activities = Workflow.newActivityStub(VariousTestActivities.class, options);
       activities.throwApplicationFailureThreeTimes();
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestActivityApplicationNoSpecifiedRetry.class);
     }
   }
 }

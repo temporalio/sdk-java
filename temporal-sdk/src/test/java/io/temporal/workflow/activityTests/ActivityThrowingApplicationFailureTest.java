@@ -32,6 +32,7 @@ public class ActivityThrowingApplicationFailureTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void activityThrowsError() {
     String name = testName.getMethodName();
     TestWorkflow4 workflow = testWorkflowRule.newWorkflowStub(TestWorkflow4.class);
@@ -47,6 +48,7 @@ public class ActivityThrowingApplicationFailureTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void activityThrowsNonRetryableError() {
     String name = testName.getMethodName();
     TestWorkflow4 workflow = testWorkflowRule.newWorkflowStub(TestWorkflow4.class);
@@ -81,6 +83,14 @@ public class ActivityThrowingApplicationFailureTest {
     public String execute(String testName, boolean retryable) {
       activity.execute(testName, retryable);
       return testName;
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(), io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), io.temporal.worker.WorkerOptions.getDefaultInstance(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), ActivityThrowsErrorWorkflow.class);
     }
   }
 }

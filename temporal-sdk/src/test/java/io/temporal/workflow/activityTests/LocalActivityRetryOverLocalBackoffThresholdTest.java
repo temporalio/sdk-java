@@ -35,6 +35,7 @@ public class LocalActivityRetryOverLocalBackoffThresholdTest {
       SDKTestWorkflowRule.newBuilder().setDoNotStart(true).build();
 
   @Test(timeout = 20_000)
+  @io.temporal.testing.internal.history.ExportHistory(ThresholdReplayFactory.class)
   public void localActivityRetryOverTheThreshold() {
     Worker worker = testWorkflowRule.getWorker();
     ControlledActivityImpl controlledActivity =
@@ -101,6 +102,7 @@ public class LocalActivityRetryOverLocalBackoffThresholdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(TimeoutsReplayFactory.class)
   public void repeatedTimeoutsDoNotBuildAnUnboundedFailureChain() {
     Worker worker = testWorkflowRule.getWorker();
     ControlledActivityImpl activity =
@@ -196,6 +198,20 @@ public class LocalActivityRetryOverLocalBackoffThresholdTest {
       TestActivities.NoArgsReturnsStringActivity activity =
           Workflow.newLocalActivityStub(TestActivities.NoArgsReturnsStringActivity.class, options);
       return activity.execute();
+    }
+  }
+
+  public static class ThresholdReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
+  public static class TimeoutsReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TimingOutWorkflowImpl.class);
     }
   }
 }

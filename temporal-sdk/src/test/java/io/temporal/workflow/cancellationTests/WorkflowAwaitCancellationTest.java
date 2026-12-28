@@ -16,12 +16,16 @@ import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class WorkflowAwaitCancellationTest {
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void awaitCancellation() {
     TestWorkflows.TestWorkflow1 workflow =
@@ -59,6 +63,13 @@ public class WorkflowAwaitCancellationTest {
     public String execute(String input) {
       Workflow.await(() -> false);
       return "success";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
     }
   }
 }

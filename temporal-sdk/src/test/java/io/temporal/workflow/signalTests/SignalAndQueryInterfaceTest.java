@@ -11,6 +11,7 @@ import io.temporal.workflow.shared.TestWorkflows.SignalQueryBase;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class SignalAndQueryInterfaceTest {
 
@@ -18,6 +19,7 @@ public class SignalAndQueryInterfaceTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(SignalQueryWorkflowAImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalAndQueryInterface() {
     SignalQueryWorkflowA stub =
@@ -59,6 +61,13 @@ public class SignalAndQueryInterfaceTest {
     public String execute() {
       Workflow.await(() -> signal != null);
       return signal;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(SignalQueryWorkflowAImpl.class);
     }
   }
 }

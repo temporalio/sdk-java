@@ -20,6 +20,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityApplicationFailureNonRetryableTest {
 
@@ -34,6 +35,7 @@ public class ActivityApplicationFailureNonRetryableTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityApplicationFailureNonRetryable_workflowMethod() {
     TestWorkflow1 workflowStub =
@@ -44,6 +46,7 @@ public class ActivityApplicationFailureNonRetryableTest {
             WorkflowException.class, () -> workflowStub.execute(testWorkflowRule.getTaskQueue())));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityApplicationFailureNonRetryable_signal() {
     TestSignaledWorkflow workflow =
@@ -117,6 +120,15 @@ public class ActivityApplicationFailureNonRetryableTest {
     @Override
     public void signal(String arg) {
       activities.throwIO();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          ActivityCalledFromWorkflowMethodWorkflowImpl.class,
+          ActivityCalledFromSignalMethodWorkflowImpl.class);
     }
   }
 }

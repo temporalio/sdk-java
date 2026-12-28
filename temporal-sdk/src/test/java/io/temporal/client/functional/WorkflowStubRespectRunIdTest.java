@@ -11,12 +11,14 @@ import io.temporal.workflow.WorkflowMethod;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowStubRespectRunIdTest {
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void terminateFollowFirstRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
@@ -48,6 +50,7 @@ public class WorkflowStubRespectRunIdTest {
         () -> untyped.getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void cancelFollowFirstRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
@@ -81,6 +84,7 @@ public class WorkflowStubRespectRunIdTest {
         EventType.EVENT_TYPE_WORKFLOW_EXECUTION_CANCEL_REQUESTED);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void signalRespectRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
@@ -136,6 +140,7 @@ public class WorkflowStubRespectRunIdTest {
         "ContinueAsNew event was not observed for workflowId: " + execution.getWorkflowId());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void queryRespectRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
@@ -186,6 +191,13 @@ public class WorkflowStubRespectRunIdTest {
     @Override
     public String getRunId() {
       return Workflow.getInfo().getRunId();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
     }
   }
 }

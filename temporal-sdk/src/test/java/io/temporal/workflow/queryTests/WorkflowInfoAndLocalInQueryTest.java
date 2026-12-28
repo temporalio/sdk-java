@@ -12,6 +12,7 @@ import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowInfoAndLocalInQueryTest {
 
@@ -19,6 +20,7 @@ public class WorkflowInfoAndLocalInQueryTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void queryReturnsInfoAndLocal() {
     TestWorkflows.TestWorkflowWithQuery workflowStub =
@@ -44,6 +46,13 @@ public class WorkflowInfoAndLocalInQueryTest {
     public String query() {
       WorkflowInfo info = Workflow.getInfo();
       return "attempt=" + info.getAttempt() + " local=" + local.get();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflow.class);
     }
   }
 }

@@ -4,6 +4,9 @@ import io.temporal.testing.internal.SDKTestWorkflowRule;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class PolymorphicStartTest {
 
@@ -13,6 +16,7 @@ public class PolymorphicStartTest {
           .setWorkflowTypes(WorkflowAImpl.class, WorkflowBImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testPolymorphicStart() {
     WorkflowBase[] stubs =
@@ -46,6 +50,13 @@ public class PolymorphicStartTest {
     @Override
     public String execute(String arg) {
       return "WorkflowAImpl" + arg;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(WorkflowAImpl.class, WorkflowBImpl.class);
     }
   }
 }

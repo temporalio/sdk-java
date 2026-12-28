@@ -13,6 +13,9 @@ import java.util.concurrent.ExecutionException;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class GenericParametersWorkflowTest {
 
@@ -26,6 +29,7 @@ public class GenericParametersWorkflowTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testGenericParametersWorkflow() throws ExecutionException, InterruptedException {
     GenericParametersWorkflow workflowStub =
@@ -123,6 +127,7 @@ public class GenericParametersWorkflowTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testMissingGenericParameter() {
     WorkflowStub untypedStub =
@@ -147,6 +152,14 @@ public class GenericParametersWorkflowTest {
             "Generic parameter should not be present", "GenericParameterError");
       }
       return name;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          GenericParametersWorkflowImpl.class, MissingGenericParametersWorkflowImpl.class);
     }
   }
 }

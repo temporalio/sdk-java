@@ -155,6 +155,7 @@ public class WorkflowFailedMetricsTests {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void runtimeExceptionWorkflowFailedMetric() {
     reporter.assertNoMetric(MetricsType.WORKFLOW_FAILED_COUNTER, getWorkflowTags("TestWorkflow"));
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
@@ -173,6 +174,7 @@ public class WorkflowFailedMetricsTests {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void applicationFailureWorkflowFailedMetric() {
     reporter.assertNoMetric(MetricsType.WORKFLOW_FAILED_COUNTER, getWorkflowTags("TestWorkflow"));
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
@@ -191,6 +193,7 @@ public class WorkflowFailedMetricsTests {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void workflowFailureMetricBenignApplicationError() {
     reporter.assertNoMetric(
         MetricsType.WORKFLOW_FAILED_COUNTER, getWorkflowTags("ApplicationFailureWorkflow"));
@@ -253,5 +256,15 @@ public class WorkflowFailedMetricsTests {
                 MetricsType.WORKFLOW_FAILED_COUNTER,
                 getWorkflowTags("ApplicationFailureWorkflow"),
                 1));
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(), WorkflowImplementationOptions.newBuilder().setFailWorkflowExceptionTypes(NonDeterministicException.class, IllegalArgumentException.class).build(), NonDeterministicWorkflowImpl.class, WorkflowExceptionImpl.class, ApplicationFailureWorkflowImpl.class);
+    }
   }
 }

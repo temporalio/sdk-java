@@ -94,6 +94,7 @@ public class OperationInputDeserializationErrorPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void handlerExceptionKeepsItsErrorType() {
     HandlerException handlerFailure = executeAndGetHandlerException(HANDLER_EXCEPTION);
 
@@ -107,6 +108,7 @@ public class OperationInputDeserializationErrorPropagationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nonRetryableApplicationFailureBecomesNonRetryableInternal() {
     HandlerException handlerFailure =
         executeAndGetHandlerException(NON_RETRYABLE_APPLICATION_FAILURE);
@@ -128,11 +130,13 @@ public class OperationInputDeserializationErrorPropagationTest {
   }
 
   @Test(timeout = 30000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void retryableApplicationFailureIsRetried() {
     assertRetriedUntilTimeout(RETRYABLE_APPLICATION_FAILURE);
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void nonRetryablePayloadValidationErrorBecomesNonRetryableBadRequest() {
     HandlerException handlerFailure =
         executeAndGetHandlerException(NON_RETRYABLE_PAYLOAD_VALIDATION_ERROR);
@@ -163,6 +167,7 @@ public class OperationInputDeserializationErrorPropagationTest {
    * so a retryable one keeps being retried.
    */
   @Test(timeout = 30000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void retryablePayloadValidationErrorIsRetried() {
     assertRetriedUntilTimeout(RETRYABLE_PAYLOAD_VALIDATION_ERROR);
   }
@@ -172,6 +177,7 @@ public class OperationInputDeserializationErrorPropagationTest {
    * reported as a non-retryable BAD_REQUEST the way undeserializable input is.
    */
   @Test(timeout = 30000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void codecFailureIsRetried() {
     assertRetriedUntilTimeout(CODEC_FAILURE);
   }
@@ -304,6 +310,24 @@ public class OperationInputDeserializationErrorPropagationTest {
         default:
           throw new IllegalStateException("unknown failure mode: " + mode);
       }
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      deserializeAttempts.set(0); operationInvocations.set(0);
+      NexusServiceOptions nexus = NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setDataConverter(new PoisonInputDataConverter()).build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexus)
+              .setNexusServiceOptions(Collections.singletonMap("PoisonInputService", nexus)).build(),
+          TestNexus.class);
     }
   }
 }

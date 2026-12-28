@@ -18,6 +18,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestNamedChild;
 import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class NamedChildTest {
 
@@ -29,6 +30,7 @@ public class NamedChildTest {
           .setWorkflowTypes(TestNamedChild.class, TestChildReExecuteWorkflow.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildAlreadyRunning() {
     WorkflowIdReusePolicyParent client =
@@ -41,6 +43,7 @@ public class NamedChildTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildStartTwice() {
     WorkflowIdReusePolicyParent client =
@@ -53,6 +56,7 @@ public class NamedChildTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildReexecute() {
     WorkflowIdReusePolicyParent client =
@@ -97,6 +101,15 @@ public class NamedChildTest {
       assertEquals(childReExecuteId, Workflow.getWorkflowExecution(child1).get().getWorkflowId());
       assertEquals(childReExecuteId, Workflow.getWorkflowExecution(child2).get().getWorkflowId());
       return r1 + r2;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestWorkflows.TestNamedChild.class,
+          TestChildReExecuteWorkflow.class);
     }
   }
 }

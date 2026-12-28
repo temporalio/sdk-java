@@ -17,6 +17,7 @@ import java.io.IOException;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityRetryWithMaxAttemptsTest {
 
@@ -29,6 +30,7 @@ public class ActivityRetryWithMaxAttemptsTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityRetryWithMaxAttempts() {
     TestWorkflow1 workflowStub =
@@ -87,6 +89,13 @@ public class ActivityRetryWithMaxAttemptsTest {
         }
       }
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestActivityRetryWithMaxAttempts.class);
     }
   }
 }

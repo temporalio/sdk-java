@@ -12,6 +12,7 @@ import java.util.Optional;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ParentWorkflowInfoInChildWorkflowsTest {
 
@@ -22,6 +23,7 @@ public class ParentWorkflowInfoInChildWorkflowsTest {
               TestMultiArgsWorkflowFuncChild.class, TestNoArgsWorkflowFuncParent.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testParentWorkflowInfoInChildWorkflows() {
 
@@ -51,6 +53,15 @@ public class ParentWorkflowInfoInChildWorkflowsTest {
     @Override
     public String update2(String a1, int a2) {
       throw new UnsupportedOperationException();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestMultiArgsWorkflowFuncChild.class,
+          io.temporal.workflow.shared.TestNoArgsWorkflowFuncParent.class);
     }
   }
 }

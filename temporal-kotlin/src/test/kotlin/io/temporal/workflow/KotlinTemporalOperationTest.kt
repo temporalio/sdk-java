@@ -71,11 +71,28 @@ class KotlinTemporalOperationTest {
     }
   }
 
+  @io.temporal.testing.internal.history.ExportHistory(
+    HistoryReplayFactory::class, kotlinCompilerVersion = "1.9.24",
+    kotlinCompilerArguments = ["-language-version", "1.5", "-module-name", "temporal-kotlin_test", "-Xopt-in=kotlin.RequiresOptIn"]
+  )
   @Test
   fun temporalOperationSugar_endToEnd() {
     val client = testWorkflowRule.workflowClient
     val options = WorkflowOptions.newBuilder().setTaskQueue(testWorkflowRule.taskQueue).build()
     val workflowStub = client.newWorkflowStub(CallerWorkflow::class.java, options)
     assertEquals("kotlin-hi", workflowStub.execute("hi"))
+  }
+
+  class HistoryReplayFactory : io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    override fun create(endpoint: String): io.temporal.testing.internal.history.ReplayFactory.Session {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+        io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+          .setDataConverter(DefaultDataConverter(JacksonJsonPayloadConverter(KotlinObjectMapperFactory.new()))).build(),
+        io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+        io.temporal.worker.WorkerOptions.getDefaultInstance(),
+        io.temporal.worker.WorkflowImplementationOptions.newBuilder().setDefaultNexusServiceOptions(io.temporal.workflow.NexusServiceOptions.newBuilder().setEndpoint(endpoint).build()).setNexusServiceOptions(mapOf("KotlinSugarService" to io.temporal.workflow.NexusServiceOptions.newBuilder().setEndpoint(endpoint).build())).build(),
+        CallerWorkflowImpl::class.java
+      )
+    }
   }
 }

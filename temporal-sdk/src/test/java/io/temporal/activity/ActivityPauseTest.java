@@ -17,6 +17,9 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class ActivityPauseTest {
 
@@ -27,6 +30,7 @@ public class ActivityPauseTest {
           .setActivityImplementations(new HeartBeatingActivityImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void activityPause() {
     assumeTrue(
@@ -93,6 +97,13 @@ public class ActivityPauseTest {
           throw new RuntimeException(e);
         }
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

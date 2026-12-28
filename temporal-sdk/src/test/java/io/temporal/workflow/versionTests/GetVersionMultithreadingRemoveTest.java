@@ -42,6 +42,7 @@ public class GetVersionMultithreadingRemoveTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testGetVersionMultithreadingRemoval() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -91,6 +92,16 @@ public class GetVersionMultithreadingRemoveTest {
       }
 
       return "activity" + testActivities.activity1(1);
+    }
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      hasReplayed = false;
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder().setStickyQueueScheduleToStartTimeout(Duration.ZERO).build(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), TestGetVersionWorkflowImpl.class);
     }
   }
 }

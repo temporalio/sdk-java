@@ -15,6 +15,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflowReturnString;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class LocalActivityIsNotRegisteredTest {
   private final VariousTestActivities activitiesImpl = new TestActivitiesImpl();
@@ -26,6 +27,7 @@ public class LocalActivityIsNotRegisteredTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUnregisteredLocalActivityDoesntFailExecution() {
     WorkflowOptions options =
@@ -62,6 +64,13 @@ public class LocalActivityIsNotRegisteredTest {
       localActivities.localActivity1();
       fail();
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

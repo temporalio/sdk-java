@@ -14,12 +14,14 @@ import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UpdateAnnotationTest {
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(WorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUpdateOnlyInterface() {
     // Verify a stub to an interface with only @UpdateMethod can be created.
@@ -63,6 +65,13 @@ public class UpdateAnnotationTest {
     @Override
     public void update() {
       complete = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(WorkflowImpl.class);
     }
   }
 }

@@ -12,6 +12,9 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class SubscribeTest {
   private static final DataConverter DC = DefaultDataConverter.STANDARD_INSTANCE;
@@ -41,6 +44,7 @@ public class SubscribeTest {
     return DC.fromPayload(item.getPayload(), String.class, String.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSubscribeDeliversItemsAndAdvancesOffset() {
     WorkflowStub stub = startHostWorkflow();
@@ -69,6 +73,7 @@ public class SubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTopicHandleSubscribeFilters() {
     WorkflowStub stub = startHostWorkflow();
@@ -89,6 +94,7 @@ public class SubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSubscribeEndsCleanlyOnTerminal() {
     WorkflowStub stub = startHostWorkflow();
@@ -110,6 +116,7 @@ public class SubscribeTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSubscribeFollowsContinueAsNew() {
     WorkflowStub stub = startHostWorkflow();
@@ -140,6 +147,7 @@ public class SubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSubscribeTruncationResetsOffset() {
     WorkflowStub stub = startHostWorkflow();
@@ -174,6 +182,7 @@ public class SubscribeTest {
     stub.getResult(Void.class);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testUnrecoverableErrorSurfacesFromHasNext() {
     try (WorkflowStreamClient streamClient =
@@ -193,6 +202,7 @@ public class SubscribeTest {
     }
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testCloseStopsIteration() {
     WorkflowStub stub = startHostWorkflow();
@@ -203,5 +213,12 @@ public class SubscribeTest {
     }
     stub.signal("finish");
     stub.getResult(Void.class);
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(SubscribeHostWorkflowImpl.class);
+    }
   }
 }

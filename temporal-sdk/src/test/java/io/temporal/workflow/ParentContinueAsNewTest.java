@@ -10,6 +10,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ParentContinueAsNewTest {
 
@@ -20,6 +21,7 @@ public class ParentContinueAsNewTest {
           .build();
 
   /** Reproduction of a bug when a child of continued as new workflow has the same UUID ID. */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testParentContinueAsNew() {
 
@@ -52,6 +54,15 @@ public class ParentContinueAsNewTest {
         self.execute(""); // continue as new
       }
       return "foo";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestParentWorkflowContinueAsNew.class,
+          io.temporal.workflow.shared.TestWorkflows.TestChild.class);
     }
   }
 }

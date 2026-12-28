@@ -14,6 +14,9 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class WorkflowIdReusePolicyTest {
 
@@ -23,6 +26,7 @@ public class WorkflowIdReusePolicyTest {
           .setWorkflowTypes(ForeverWorkflowImpl.class, FailingWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void rejectDuplicateStopsAnotherAfterFailed() {
     String workflowId = "reject-duplicate-1";
@@ -41,6 +45,7 @@ public class WorkflowIdReusePolicyTest {
     Assert.assertThrows(WorkflowExecutionAlreadyStarted.class, () -> startForeverWorkflow(options));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void allowDuplicateAfterFailed() {
     String workflowId = "allow-duplicate-1";
@@ -60,6 +65,7 @@ public class WorkflowIdReusePolicyTest {
     describe(execution2).assertStatus(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void alreadyRunningWorkflowBlocksSecondEvenWithAllowDuplicate() {
     String workflowId = "allow-duplicate-2";
@@ -79,6 +85,7 @@ public class WorkflowIdReusePolicyTest {
     describe(execution1).assertStatus(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   @SuppressWarnings(
       "deprecation") // Test for deprecated WORKFLOW_ID_REUSE_POLICY_TERMINATE_IF_RUNNING
@@ -102,6 +109,7 @@ public class WorkflowIdReusePolicyTest {
     describe(execution2).assertStatus(WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void deduplicateRequestWorkflowStillRunning() {
     String workflowId = "deduplicate-request-1";
@@ -120,6 +128,7 @@ public class WorkflowIdReusePolicyTest {
     describe(execution2).assertExecutionId(execution1);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void deduplicateRequestWorkflowAlreadyCompleted() {
     String workflowId = "deduplicate-request-2";
@@ -138,6 +147,7 @@ public class WorkflowIdReusePolicyTest {
     describe(execution2).assertExecutionId(execution1);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void invalidWorkflowIdReusePolicy() {
     String workflowId = "invalid-workflow-id-reuse-policy";
@@ -206,6 +216,13 @@ public class WorkflowIdReusePolicyTest {
     @Override
     public String execute() {
       throw ApplicationFailure.newNonRetryableFailure("It's done", "someFailure");
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ForeverWorkflowImpl.class, FailingWorkflowImpl.class);
     }
   }
 }

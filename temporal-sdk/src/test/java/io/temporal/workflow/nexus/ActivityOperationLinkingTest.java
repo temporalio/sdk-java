@@ -72,6 +72,7 @@ public class ActivityOperationLinkingTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testTwoActivitiesBothLinkToOperation() {
     String input = "world-" + UUID.randomUUID();
     TestWorkflows.TestWorkflow1 workflowStub =
@@ -191,6 +192,15 @@ public class ActivityOperationLinkingTest {
                     input + "-b");
             return first.getResult() + "|" + second.getResult();
           });
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }

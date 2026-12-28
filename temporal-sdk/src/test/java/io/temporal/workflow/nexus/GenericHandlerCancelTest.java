@@ -49,6 +49,7 @@ public class GenericHandlerCancelTest extends BaseNexusTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void cancelGenericHandlerOperation() {
     WorkflowStub stub = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestCancelWorkflow");
     stub.start(false);
@@ -138,6 +139,15 @@ public class GenericHandlerCancelTest extends BaseNexusTest {
           WorkflowOptions.newBuilder()
               .setWorkflowId("generic-cancel-test-" + info.getService())
               .build());
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      opStarted.clearSignal();
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusCancelService", TestCancelWorkflow.class, WaitForCancelWorkflow.class);
     }
   }
 }

@@ -16,12 +16,16 @@ import io.temporal.workflow.shared.TestWorkflows;
 import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class CancelTest {
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void cancellationOfNonExistentWorkflow() {
     TestWorkflows.TestWorkflow1 workflow =
@@ -32,6 +36,7 @@ public class CancelTest {
     assertThrows(WorkflowNotFoundException.class, untyped::cancel);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void secondCancellationImmediately() {
     TestWorkflows.TestWorkflow1 workflow =
@@ -42,6 +47,7 @@ public class CancelTest {
     untyped.cancel();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void secondCancellationAfterWorkflowIsCancelled() {
     TestWorkflows.TestWorkflow1 workflow =
@@ -65,6 +71,13 @@ public class CancelTest {
     public String execute(String input) {
       Workflow.await(() -> false);
       return "success";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
     }
   }
 }

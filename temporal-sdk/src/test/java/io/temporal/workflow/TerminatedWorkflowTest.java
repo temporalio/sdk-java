@@ -14,6 +14,9 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 /**
  * Tests verifying the correct behavior of the SDK if the workflow is in unsuccessful final states
@@ -23,6 +26,7 @@ public class TerminatedWorkflowTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(NeverEndingWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testShouldReturnQueryResultAfterWorkflowTimeout() {
     // Queries only work if workflow task was started at least once before closing.
@@ -60,6 +64,7 @@ public class TerminatedWorkflowTest {
     Assert.assertEquals("started", workflow.query());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void getResultShouldThrowAfterTerminationOfWorkflow() {
     WorkflowOptions options =
@@ -93,6 +98,13 @@ public class TerminatedWorkflowTest {
     @Override
     public String query() {
       return state;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(NeverEndingWorkflowImpl.class);
     }
   }
 }

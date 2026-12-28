@@ -22,6 +22,9 @@ import io.temporal.workflow.WorkflowMethod;
 import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class UpdateValidatorFailureSerializationTest {
 
@@ -33,6 +36,7 @@ public class UpdateValidatorFailureSerializationTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void validatorPreservesApplicationFailure() {
     TestWorkflow workflow = startWorkflow();
@@ -116,6 +120,13 @@ public class UpdateValidatorFailureSerializationTest {
     @Override
     public void complete() {
       done.complete(null);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

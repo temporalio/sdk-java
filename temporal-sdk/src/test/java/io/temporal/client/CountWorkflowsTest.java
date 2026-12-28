@@ -7,6 +7,9 @@ import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class CountWorkflowsTest {
   @Rule
@@ -15,6 +18,7 @@ public class CountWorkflowsTest {
           .setWorkflowTypes(TestWorkflows.DoNothingNoArgsWorkflow.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void countWorkflowExecutions_returnsAllExecutions() throws InterruptedException {
     assumeTrue(
@@ -38,5 +42,13 @@ public class CountWorkflowsTest {
     assertEquals(1, count.getGroups().size());
     assertEquals(5, count.getGroups().get(0).getCount());
     assertEquals("Completed", count.getGroups().get(0).getGroupValues().get(0).get(0));
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestWorkflows.DoNothingNoArgsWorkflow.class);
+    }
   }
 }

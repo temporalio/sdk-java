@@ -19,12 +19,16 @@ import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class SignalLinksTest {
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalWithLinks() {
     WorkflowStub stub = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow");
@@ -50,6 +54,7 @@ public class SignalLinksTest {
     verifySignalLink(execution, testLink);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testSignalWithStartLinks() {
     String workflowId = "test-workflow-id";
@@ -151,6 +156,13 @@ public class SignalLinksTest {
     @Override
     public void run() {
       // Empty workflow that completes quickly
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

@@ -84,6 +84,7 @@ public class ContinueAsNewTest {
    *                             ↳ -follow> StartContinueAsNewWorkflow:TestWorkflow  -follow> RunWorkflow:TestWorkflow
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void continueAsNewCorrectSpanStructureAndBaggagePropagation() {
     Span span = mockTracer.buildSpan("ClientFunction").start();
 
@@ -126,5 +127,22 @@ public class ContinueAsNewTest {
     MockSpan continueAsNewRunSpan = spansHelper.getByParentSpan(continueAsNewStartSpan).get(0);
     assertEquals(continueAsNewStartSpan.context().spanId(), continueAsNewRunSpan.parentId());
     assertEquals("RunWorkflow:TestWorkflow", continueAsNewRunSpan.operationName());
+  }
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      mockTracer.reset();
+      io.opentracing.Tracer replayTracer = mockTracer;
+      OpenTracingOptions replayOptions = OpenTracingOptions.newBuilder()
+          .setTracer(replayTracer).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+              .setInterceptors(new io.temporal.opentracing.OpenTracingClientInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerFactoryOptions.newBuilder()
+              .setWorkerInterceptors(new io.temporal.opentracing.OpenTracingWorkerInterceptor(replayOptions)).validateAndBuildWithDefaults(),
+          io.temporal.worker.WorkerOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          WorkflowImpl.class);
+    }
   }
 }

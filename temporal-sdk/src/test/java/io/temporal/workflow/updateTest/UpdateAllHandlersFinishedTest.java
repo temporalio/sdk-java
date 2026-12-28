@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class UpdateAllHandlersFinishedTest {
 
@@ -21,6 +22,7 @@ public class UpdateAllHandlersFinishedTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestUpdateWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void isEveryHandlerFinished() throws ExecutionException, InterruptedException {
     String workflowId = UUID.randomUUID().toString();
@@ -96,6 +98,13 @@ public class UpdateAllHandlersFinishedTest {
       if (Workflow.isEveryHandlerFinished()) {
         throw new IllegalArgumentException("Workflow.isEveryHandlerFinished() should return false");
       }
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestUpdateWorkflowImpl.class);
     }
   }
 }

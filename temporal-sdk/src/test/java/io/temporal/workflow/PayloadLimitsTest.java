@@ -31,6 +31,9 @@ import java.util.List;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 /**
  * Tests worker enforcement of the namespace's payload error limits. They need a real server: the
@@ -55,6 +58,7 @@ public class PayloadLimitsTest {
         "Needs a server that reports payload error limits", SDKTestWorkflowRule.useExternalService);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void anOversizedWorkflowResultFailsTheWorkflowTaskRetryably() {
     OversizedResultWorkflow workflow =
@@ -94,6 +98,7 @@ public class PayloadLimitsTest {
     WorkflowStub.fromTyped(workflow).terminate("done");
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void anOversizedActivityResultFailsTheActivityRetryably() {
     ActivityFailureTypeWorkflow workflow =
@@ -101,6 +106,7 @@ public class PayloadLimitsTest {
     assertEquals("PayloadsTooLarge retryable", workflow.execute(false));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void anOversizedHeartbeatFailsTheActivityRetryably() {
     ActivityFailureTypeWorkflow workflow =
@@ -108,6 +114,7 @@ public class PayloadLimitsTest {
     assertEquals("PayloadsTooLarge retryable", workflow.execute(true));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void clientCallsOverTheErrorLimitAreSentNotRejectedLocally() {
     WorkflowStub workflow =
@@ -204,5 +211,13 @@ public class PayloadLimitsTest {
     char[] chars = new char[count];
     Arrays.fill(chars, c);
     return new String(chars);
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+              OversizedResultWorkflowImpl.class, ActivityFailureTypeWorkflowImpl.class);
+    }
   }
 }

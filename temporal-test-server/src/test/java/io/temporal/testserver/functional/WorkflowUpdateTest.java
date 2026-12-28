@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class WorkflowUpdateTest {
 
@@ -28,6 +31,7 @@ public class WorkflowUpdateTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(UpdateWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateBadWorkflow() {
     // Assert that we can't update a non-existent workflow. Expect a NOT_FOUND error.
@@ -46,6 +50,7 @@ public class WorkflowUpdateTest {
     Assert.assertEquals(Status.NOT_FOUND.getCode(), exception.getStatus().getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void pollUpdateBadWorkflow() {
     // Assert that we can't poll an update for a non-existent workflow. Expect a NOT_FOUND error.
@@ -62,6 +67,7 @@ public class WorkflowUpdateTest {
     Assert.assertEquals(Status.NOT_FOUND.getCode(), exception.getStatus().getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void pollUpdateBadUpdate() {
     // Assert that we can't poll an update for a non-existent update ID. Expect a NOT_FOUND error.
@@ -86,6 +92,7 @@ public class WorkflowUpdateTest {
     Assert.assertEquals(Status.NOT_FOUND.getCode(), exception.getStatus().getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateAndPollCompletedWorkflow() {
     // Assert that we can't update or poll a new update request for a completed workflow. Expect a
@@ -126,6 +133,7 @@ public class WorkflowUpdateTest {
     Assert.assertEquals(Status.NOT_FOUND.getCode(), exception.getStatus().getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void update() {
     // Assert that we can update a workflow and poll the update.
@@ -160,6 +168,7 @@ public class WorkflowUpdateTest {
         pollUpdateResponse.getStage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateCompleteWorkflow() {
     // Assert that an update completed in the same WFT as the workflow is completed is reported.
@@ -189,6 +198,7 @@ public class WorkflowUpdateTest {
         pollUpdateResponse.getStage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateWithNexusSerializationContext() {
     TestWorkflows.WorkflowWithUpdate workflowStub =
@@ -234,6 +244,7 @@ public class WorkflowUpdateTest {
     workflowStub.execute();
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateAdmittedNotSupported() {
     // Assert that we can't send an update with wait stage ADMITTED. Expect a
@@ -289,6 +300,7 @@ public class WorkflowUpdateTest {
     Assert.assertEquals(updateResponse.getStage(), response.getStage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void duplicateUpdate() {
     // Assert that sending a duplicate update request returns the same response as the original
@@ -319,6 +331,7 @@ public class WorkflowUpdateTest {
     Assert.assertEquals(updateResponse1, updateResponse2);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void duplicateRejectedUpdate() {
     // Assert that rejected updates are not stored and a new request can use the same update id.
@@ -359,6 +372,7 @@ public class WorkflowUpdateTest {
     Assert.assertNotEquals(updateResponse1.getOutcome(), updateResponse2.getOutcome());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateRejected() {
     // Assert that we can't poll for a rejected update. Expect a NOT_FOUND error.
@@ -394,6 +408,7 @@ public class WorkflowUpdateTest {
     Assert.assertEquals(Status.NOT_FOUND.getCode(), exception.getStatus().getCode());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateWaitStage() {
     // Assert that wait for stage returns when the update has reached at least the specified stage.
@@ -437,6 +452,7 @@ public class WorkflowUpdateTest {
         pollUpdateResponse.getStage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 120000)
   public void updateNotAcceptedTimeout() {
     // Assert that if an update cannot be accepted it will be considered admitted.
@@ -499,6 +515,7 @@ public class WorkflowUpdateTest {
         pollUpdateResponse.getStage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 60000)
   public void updateWaitCompletedTimeout() {
     WorkflowOptions options =
@@ -537,6 +554,7 @@ public class WorkflowUpdateTest {
         pollUpdateResponse.getStage());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void updateAndPollByWorkflowId() {
     // Assert that we can update and poll a workflow by its workflowId without specifying the runId
@@ -569,6 +587,7 @@ public class WorkflowUpdateTest {
     assertPollResponseEqualsUpdateResponse(pollUpdateResponse, updateResponse);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void getCompletedUpdateOfCompletedWorkflow() {
     // Assert that we can get and poll a completed update from a completed workflow.
@@ -614,6 +633,7 @@ public class WorkflowUpdateTest {
     assertPollResponseEqualsUpdateResponse(pollUpdateResponse, updateResponse1);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void getIncompleteUpdateOfCompletedWorkflow() {
     // Assert that the server fails an incomplete update if the workflow is completed.
@@ -791,6 +811,13 @@ public class WorkflowUpdateTest {
     @Override
     public void signal() {
       unblock = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(UpdateWorkflowImpl.class);
     }
   }
 }

@@ -70,6 +70,7 @@ public class DefaultChildWorkflowOptionsSetOnWorkflowTest {
    * must fall back to the default options. Untyped stubs must behave the same as typed stubs.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testPredefinedOptionsApplied() {
     Map<String, String> report = runParent();
 
@@ -90,6 +91,7 @@ public class DefaultChildWorkflowOptionsSetOnWorkflowTest {
    * through the per-type options to the default options.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testExplicitOptionsTakePrecedence() {
     Map<String, String> report = runParent();
 
@@ -195,5 +197,17 @@ public class DefaultChildWorkflowOptionsSetOnWorkflowTest {
     report.put("memo", memo == null ? "none" : memo.toString());
     report.put("runTimeout", String.valueOf(Workflow.getInfo().getWorkflowRunTimeout()));
     return report;
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.newBuilder()
+              .setDefaultChildWorkflowOptions(defaultChildWorkflowOptions)
+              .setChildWorkflowOptions(childWorkflowOptionsMap).build(),
+          ParentWorkflowImpl.class, PerTypeChildImpl.class, DefaultChildImpl.class);
+    }
   }
 }

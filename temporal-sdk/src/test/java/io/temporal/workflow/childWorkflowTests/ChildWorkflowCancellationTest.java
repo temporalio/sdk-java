@@ -41,6 +41,7 @@ public class ChildWorkflowCancellationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowWaitCancellationRequested() {
     WorkflowStub client =
         testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflowCancellationType");
@@ -65,6 +66,7 @@ public class ChildWorkflowCancellationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowWaitCancellationCompleted() {
     WorkflowStub client =
         testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflowCancellationType");
@@ -86,6 +88,7 @@ public class ChildWorkflowCancellationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowCancellationAbandon() {
     WorkflowStub client =
         testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflowCancellationType");
@@ -107,6 +110,7 @@ public class ChildWorkflowCancellationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowCancellationTryCancel() {
     WorkflowStub client =
         testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflowCancellationType");
@@ -160,6 +164,14 @@ public class ChildWorkflowCancellationTest {
                 })
             .run();
       }
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      detachedScopeFinished.clearSignal();
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestParentWorkflowImpl.class, TestChildWorkflowImpl.class);
     }
   }
 }

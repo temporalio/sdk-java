@@ -11,6 +11,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class LongLocalActivityWorkflowTaskHeartbeatTest {
 
@@ -32,6 +33,7 @@ public class LongLocalActivityWorkflowTaskHeartbeatTest {
    *
    * @see LocalActivitiesWorkflowTaskHeartbeatTest
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLongLocalActivityWorkflowTaskHeartbeat() {
     WorkflowOptions options =
@@ -56,6 +58,13 @@ public class LongLocalActivityWorkflowTaskHeartbeatTest {
               VariousTestActivities.class,
               SDKTestOptions.newLocalActivityOptions20sScheduleToClose());
       return localActivities.sleepActivity(5000, 123);
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLongLocalActivityWorkflowTaskHeartbeatWorkflowImpl.class);
     }
   }
 }

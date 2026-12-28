@@ -88,6 +88,7 @@ public class SignalOperationLinkingTest {
   // ── Tests ────────────────────────────────────────────────────────────────────────────────
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testSignalOperationLinks() {
     runTwoSignalScenario();
   }
@@ -98,6 +99,7 @@ public class SignalOperationLinkingTest {
    * NexusOperationCompleted} event.
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testMultiSignalOperationLinks() {
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
     List<String> calleeIds = Arrays.asList("multicallee-a", "multicallee-b", "multicallee-c");
@@ -156,6 +158,7 @@ public class SignalOperationLinkingTest {
    * NexusTaskHandlerImpl).
    */
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testAsyncSignalOperationLinks() {
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
     String calleeWorkflowId = "async-callee";
@@ -423,6 +426,15 @@ public class SignalOperationLinkingTest {
       batch.add(startStub::execute, expectedSignals);
       batch.add(startStub::ping, signalPayload);
       client.signalWithStart(batch);
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService1", SignalCallerWorkflow.class, SignalCalleeWorkflowImpl.class);
     }
   }
 }

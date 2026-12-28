@@ -59,6 +59,7 @@ public class OperationInputDeserializationFailTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void inputDeserializationFailureIsNonRetryableBadRequest() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -136,6 +137,15 @@ public class OperationInputDeserializationFailTest {
             operationInvocations.incrementAndGet();
             return i;
           });
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusService2", TestNexus.class);
     }
   }
 }

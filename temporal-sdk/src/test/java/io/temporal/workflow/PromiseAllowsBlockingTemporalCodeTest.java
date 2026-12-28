@@ -11,6 +11,7 @@ import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 /**
  * Tests that a call to an activity is allowed in the Promise handler. It's technically is blocking
@@ -28,6 +29,7 @@ public class PromiseAllowsBlockingTemporalCodeTest {
           .setActivityImplementations(activities)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testChildWorkflowExecutionPromiseHandler() {
     WorkflowClient workflowStub = testWorkflowRule.getWorkflowClient();
@@ -59,6 +61,13 @@ public class PromiseAllowsBlockingTemporalCodeTest {
                 return "sleepFinished";
               })
           .get();
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflow.class);
     }
   }
 }

@@ -83,11 +83,28 @@ class KotlinAsyncNexusTest {
     }
   }
 
+  @io.temporal.testing.internal.history.ExportHistory(
+    HistoryReplayFactory::class, kotlinCompilerVersion = "1.9.24",
+    kotlinCompilerArguments = ["-language-version", "1.5", "-module-name", "temporal-kotlin_test", "-Xopt-in=kotlin.RequiresOptIn"]
+  )
   @Test
   fun asyncNexusWorkflowTest() {
     val client = testWorkflowRule.workflowClient
     val options = WorkflowOptions.newBuilder().setTaskQueue(testWorkflowRule.taskQueue).build()
     val workflowStub = client.newWorkflowStub(TestWorkflow::class.java, options)
     workflowStub.execute()
+  }
+
+  class HistoryReplayFactory : io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    override fun create(endpoint: String): io.temporal.testing.internal.history.ReplayFactory.Session {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+        io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+          .setDataConverter(DefaultDataConverter(JacksonJsonPayloadConverter(KotlinObjectMapperFactory.new()))).build(),
+        io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+        io.temporal.worker.WorkerOptions.getDefaultInstance(),
+        io.temporal.worker.WorkflowImplementationOptions.newBuilder().setDefaultNexusServiceOptions(io.temporal.workflow.NexusServiceOptions.newBuilder().setEndpoint(endpoint).build()).setNexusServiceOptions(mapOf("TestNexusService" to io.temporal.workflow.NexusServiceOptions.newBuilder().setEndpoint(endpoint).build())).build(),
+        WorkflowImpl::class.java
+      )
+    }
   }
 }

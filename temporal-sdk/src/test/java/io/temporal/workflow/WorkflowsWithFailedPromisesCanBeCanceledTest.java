@@ -11,6 +11,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowsWithFailedPromisesCanBeCanceledTest {
 
@@ -20,6 +21,7 @@ public class WorkflowsWithFailedPromisesCanBeCanceledTest {
           .setWorkflowTypes(TestCancellationForWorkflowsWithFailedPromises.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void workflowsWithFailedPromisesCanBeCanceled() {
     WorkflowStub client = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow1");
@@ -49,6 +51,13 @@ public class WorkflowsWithFailedPromisesCanBeCanceledTest {
       Workflow.await(() -> false);
       fail("unreachable");
       return "done";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestCancellationForWorkflowsWithFailedPromises.class);
     }
   }
 }

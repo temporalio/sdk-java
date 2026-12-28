@@ -30,11 +30,22 @@ public class PayloadLimitsDisabledTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void anOversizedActivityResultIsLeftToTheServer() {
     ActivityFailureTypeWorkflow workflow =
         testWorkflowRule.newWorkflowStubTimeoutOptions(ActivityFailureTypeWorkflow.class);
     // The server fails the activity itself, with a non-retryable ServerFailure instead of the
     // worker's retryable PayloadsTooLarge.
     assertEquals("ServerFailure", workflow.execute(false));
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(), WorkerOptions.newBuilder().setDisablePayloadErrorLimit(true).build(), io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(), PayloadLimitsTest.ActivityFailureTypeWorkflowImpl.class);
+    }
   }
 }

@@ -9,6 +9,9 @@ import java.time.Duration;
 import java.util.concurrent.ExecutionException;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 /**
  * These tests are covering the situation when a getResult wait time crosses a boundary of when
@@ -27,6 +30,7 @@ public class GetResultsAsyncOverMaximumLongPollWaitTest {
           .setWorkflowTypes(TestWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test(timeout = 2 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
   public void testGetResultAsync() throws ExecutionException, InterruptedException {
     TestWorkflows.NoArgsWorkflow workflow =
@@ -39,6 +43,13 @@ public class GetResultsAsyncOverMaximumLongPollWaitTest {
     @Override
     public void execute() {
       Workflow.sleep(Duration.ofSeconds(3 * HISTORY_LONG_POLL_TIMEOUT_SECONDS / 2));
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

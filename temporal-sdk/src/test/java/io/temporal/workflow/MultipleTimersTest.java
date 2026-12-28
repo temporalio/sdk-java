@@ -5,6 +5,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class MultipleTimersTest {
 
@@ -12,6 +13,7 @@ public class MultipleTimersTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestMultipleTimersImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testMultipleTimers() {
     TestMultipleTimers workflowStub =
@@ -36,6 +38,13 @@ public class MultipleTimersTest {
       Promise.anyOf(t1, t2).get();
       long elapsed = Workflow.currentTimeMillis() - start;
       return elapsed;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestMultipleTimersImpl.class);
     }
   }
 }

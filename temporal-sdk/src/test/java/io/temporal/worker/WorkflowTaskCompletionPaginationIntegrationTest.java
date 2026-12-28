@@ -20,6 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class WorkflowTaskCompletionPaginationIntegrationTest {
 
@@ -36,6 +39,7 @@ public class WorkflowTaskCompletionPaginationIntegrationTest {
           .setActivityImplementations(new NoopActivityImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void largeCompletionIsPaginated() {
     assumeTrue(
@@ -103,5 +107,12 @@ public class WorkflowTaskCompletionPaginationIntegrationTest {
   public static class NoopActivityImpl implements NoopActivity {
     @Override
     public void process(byte[] input) {}
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(LargeCompletionWorkflowImpl.class);
+    }
   }
 }

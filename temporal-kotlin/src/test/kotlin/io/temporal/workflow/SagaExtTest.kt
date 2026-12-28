@@ -73,6 +73,10 @@ class SagaExtTest {
     }
   }
 
+  @io.temporal.testing.internal.history.ExportHistory(
+    HistoryReplayFactory::class, kotlinCompilerVersion = "1.9.24",
+    kotlinCompilerArguments = ["-language-version", "1.5", "-module-name", "temporal-kotlin_test", "-Xopt-in=kotlin.RequiresOptIn"]
+  )
   @Test
   fun `Saga DSL extension should build Saga with options and run compensations`() {
     compensated.set(false)
@@ -86,5 +90,18 @@ class SagaExtTest {
     assertTrue("compensation should have been called", compensated.get())
     // setParallelCompensation(false) runs compensations in reverse (LIFO) order
     assertEquals("compensations should run in reverse order", listOf(2, 1), compensationOrder.toList())
+  }
+
+  class HistoryReplayFactory : io.temporal.testing.internal.history.ReplayFactory {
+    override fun create(): io.temporal.testing.internal.history.ReplayFactory.Session {
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+        io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest")
+          .setDataConverter(DefaultDataConverter(JacksonJsonPayloadConverter(KotlinObjectMapperFactory.new()))).build(),
+        io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+        io.temporal.worker.WorkerOptions.getDefaultInstance(),
+        io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+        SagaWorkflowImpl::class.java
+      )
+    }
   }
 }

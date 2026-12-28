@@ -41,6 +41,7 @@ public class ChildWorkflowImmediateCancellationTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testCancellationRequestPromise() throws InterruptedException {
     ParentWorkflowUsingCancellationRequestPromise workflow =
         testWorkflowRule.newWorkflowStub(ParentWorkflowUsingCancellationRequestPromise.class);
@@ -49,6 +50,7 @@ public class ChildWorkflowImmediateCancellationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testResultPromise() throws InterruptedException {
     ParentWorkflowUsingResultPromise workflow =
         testWorkflowRule.newWorkflowStub(ParentWorkflowUsingResultPromise.class);
@@ -57,6 +59,7 @@ public class ChildWorkflowImmediateCancellationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testStartPromise() throws InterruptedException {
     ParentWorkflowUsingStartPromise workflow =
         testWorkflowRule.newWorkflowStub(ParentWorkflowUsingStartPromise.class);
@@ -65,6 +68,7 @@ public class ChildWorkflowImmediateCancellationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void testQueuedMethodReferenceAndLambdaHaveSameCancellationFailure() {
     List<SdkFlag> savedInitialFlags = WorkflowStateMachines.initialFlags;
     List<SdkFlag> flags = new ArrayList<>(savedInitialFlags);
@@ -187,6 +191,19 @@ public class ChildWorkflowImmediateCancellationTest {
     public void execute() {
       CHILD_EXECUTED.signal();
       Workflow.sleep(Duration.ofHours(1));
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(
+              ParentWorkflowUsingCancellationRequestPromiseImpl.class,
+              ParentWorkflowUsingResultPromiseImpl.class,
+              ParentWorkflowUsingStartPromiseImpl.class,
+              ParentWorkflowUsingCanceledAsyncCallsImpl.class,
+              TestChildWorkflowImpl.class);
     }
   }
 }

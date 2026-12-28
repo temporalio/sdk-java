@@ -26,6 +26,9 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class LocalActivityAndQueryTest {
 
@@ -47,6 +50,7 @@ public class LocalActivityAndQueryTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testLocalActivityAndQuery() throws ExecutionException, InterruptedException {
     WorkflowOptions options =
@@ -110,6 +114,18 @@ public class LocalActivityAndQueryTest {
     @Override
     public String query() {
       return message;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override public Session create() {
+      return ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkerOptions.newBuilder()
+              .setMaxConcurrentWorkflowTaskPollers(5).setMaxConcurrentActivityTaskPollers(5).build(),
+          io.temporal.worker.WorkflowImplementationOptions.getDefaultInstance(),
+          TestLocalActivityAndQueryWorkflow.class);
     }
   }
 }

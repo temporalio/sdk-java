@@ -16,6 +16,7 @@ import java.util.Optional;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class ActivityRetryOptionsChangeTest {
 
@@ -28,6 +29,7 @@ public class ActivityRetryOptionsChangeTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testActivityRetryOptionsChange() {
     TestWorkflow1 workflowStub =
@@ -70,6 +72,13 @@ public class ActivityRetryOptionsChangeTest {
           Workflow.newActivityStub(TestActivities.VariousTestActivities.class, options.build());
       Workflow.retry(retryOptions, Optional.of(Duration.ofDays(1)), () -> activities.throwIO());
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestActivityRetryOptionsChange.class);
     }
   }
 }

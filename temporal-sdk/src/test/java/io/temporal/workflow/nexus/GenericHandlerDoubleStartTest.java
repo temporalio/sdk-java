@@ -39,6 +39,7 @@ public class GenericHandlerDoubleStartTest {
           + "invocation. Use getWorkflowClient() for additional workflow interactions.";
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void doubleStartThrows() {
     TestWorkflows.TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -120,6 +121,15 @@ public class GenericHandlerDoubleStartTest {
           WorkflowOptions.newBuilder()
               .setWorkflowId("double-start-second-" + info.getService())
               .build());
+    }
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      
+      return io.temporal.testing.internal.history.NexusReplaySessions.create(
+          endpoint, "TestNexusServiceDoubleStart", TestNexus.class, BlockingWorkflowImpl.class);
     }
   }
 }

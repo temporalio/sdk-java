@@ -32,6 +32,9 @@ import java.util.stream.Collectors;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class WorkflowIdConflictPolicyTest {
 
@@ -39,6 +42,7 @@ public class WorkflowIdConflictPolicyTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(SignalWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void conflictPolicyUseExisting() {
     String workflowId = "conflict-policy-use-existing-" + randomUUID();
@@ -230,6 +234,7 @@ public class WorkflowIdConflictPolicyTest {
         asserter.getActual().getCallbacks(0).getCallback().getNexus().getUrl());
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void conflictPolicyFail() {
     String workflowId = "conflict-policy-fail-" + randomUUID();
@@ -317,6 +322,13 @@ public class WorkflowIdConflictPolicyTest {
     @Override
     public void signal() {
       unblock = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(SignalWorkflowImpl.class);
     }
   }
 }

@@ -7,6 +7,7 @@ import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class QueryAfterStartFollowsRunsChainTest {
 
@@ -14,6 +15,7 @@ public class QueryAfterStartFollowsRunsChainTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testQueryAfterStartFollowsRunsChain() {
     TestWorkflows.TestWorkflowWithQuery workflow =
@@ -40,6 +42,13 @@ public class QueryAfterStartFollowsRunsChainTest {
     @Override
     public String query() {
       return status;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
     }
   }
 }

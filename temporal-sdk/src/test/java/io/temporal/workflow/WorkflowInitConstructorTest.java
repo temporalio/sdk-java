@@ -7,6 +7,7 @@ import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class WorkflowInitConstructorTest {
 
@@ -14,6 +15,7 @@ public class WorkflowInitConstructorTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestInitWorkflow.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testInit() {
     TestWorkflow1 workflowStub =
@@ -33,6 +35,13 @@ public class WorkflowInitConstructorTest {
     @Override
     public String execute(String taskQueue) {
       return taskQueue;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestInitWorkflow.class);
     }
   }
 }

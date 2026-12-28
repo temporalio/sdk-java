@@ -36,6 +36,9 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class UpdateWithStartTest {
 
@@ -108,6 +111,7 @@ public class UpdateWithStartTest {
   }
 
   @Test(timeout = 30_000)
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void startWorkflowAndUpdate() throws ExecutionException, InterruptedException {
     // no arg
     Results results =
@@ -317,6 +321,7 @@ public class UpdateWithStartTest {
     assertNull(results.workflowResult);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void nullUpdateResult() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -339,6 +344,7 @@ public class UpdateWithStartTest {
     assertEquals("Hello Update", WorkflowStub.fromTyped(workflow).getResult(String.class));
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void onlySendUpdateWhenWorkflowIsAlreadyRunning()
       throws ExecutionException, InterruptedException {
@@ -373,6 +379,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void retryUntilDurable() {
     WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub =
         mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
@@ -435,6 +442,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void handleSuccessfulStartButUpdateOnlyErr() {
     WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub =
         mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
@@ -490,6 +498,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void timeoutError() {
     assumeTrue("This test is flaky on the Test Server", SDKTestWorkflowRule.useExternalService);
 
@@ -528,6 +537,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenWorkflowAlreadyRunning() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -562,6 +572,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenUpdatedIsRejected() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -586,6 +597,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenStartOperationUsedAgain() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -619,6 +631,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenUpdateNamesDoNotMatch() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -647,6 +660,7 @@ public class UpdateWithStartTest {
 
   @Test
   @SuppressWarnings("deprecation") // Tests validation of deprecated TERMINATE_IF_RUNNING policy
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failServerSideWhenStartIsInvalid() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -681,6 +695,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failServerSideWhenUpdateIsInvalid() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -709,6 +724,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failClientSideWhenUpdateIsInvalid() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -734,6 +750,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenWorkflowOptionsIsMissing() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -758,6 +775,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenConflictPolicyIsMissing() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -787,6 +805,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenWaitPolicyIsIncompatible() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -832,6 +851,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenUsingNonUpdateMethod() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -857,6 +877,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenUsingNonStartMethod() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -884,6 +905,7 @@ public class UpdateWithStartTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void failWhenMixingStubs() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
 
@@ -993,6 +1015,16 @@ public class UpdateWithStartTest {
     public Results(Object workflowResult, Object updateResult) {
       this.workflowResult = workflowResult;
       this.updateResult = updateResult;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          WorkflowWithUpdateImpl.class,
+          TestUpdatedWorkflowImpl.class,
+          TestMultiArgWorkflowImpl.class);
     }
   }
 }

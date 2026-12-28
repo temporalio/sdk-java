@@ -30,6 +30,7 @@ public class WorkflowFailureGetVersionTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void getVersionAndException() {
     TestWorkflow1 workflow = testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
     WorkflowExecution execution = WorkflowClient.start(workflow::execute, testName.getMethodName());
@@ -76,6 +77,13 @@ public class WorkflowFailureGetVersionTest {
       Workflow.getVersion(changeId, Workflow.DEFAULT_VERSION, 1);
       Workflow.getVersion(changeId, Workflow.DEFAULT_VERSION, 1);
       throw new RuntimeException("Any error");
+    }
+  }
+
+
+  public static class HistoryReplayFactory implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(TestWorkflowGetVersionAndException.class);
     }
   }
 }

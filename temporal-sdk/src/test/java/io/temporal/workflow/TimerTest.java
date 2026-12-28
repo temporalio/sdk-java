@@ -12,6 +12,9 @@ import java.util.List;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class TimerTest {
 
@@ -19,6 +22,7 @@ public class TimerTest {
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestTimerWorkflowImpl.class).build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testTimer() {
     WorkflowOptions options;
@@ -103,6 +107,13 @@ public class TimerTest {
     @Override
     public List<String> getTrace() {
       throw new UnsupportedOperationException("not implemented");
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestTimerWorkflowImpl.class);
     }
   }
 }

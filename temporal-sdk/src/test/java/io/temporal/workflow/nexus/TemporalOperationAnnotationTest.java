@@ -49,6 +49,7 @@ public class TemporalOperationAnnotationTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void workflowRunSugar_endToEnd() {
     TestWorkflows.TestWorkflow1 stub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflows.TestWorkflow1.class);
@@ -56,6 +57,7 @@ public class TemporalOperationAnnotationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void syncSugar_endToEnd() {
     SyncCallerWorkflow stub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(SyncCallerWorkflow.class);
@@ -63,6 +65,7 @@ public class TemporalOperationAnnotationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void mixedClass_bothOperationsReachable() {
     MixedCallerWorkflow stub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(MixedCallerWorkflow.class);
@@ -70,6 +73,7 @@ public class TemporalOperationAnnotationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void directReturn_serializesDeclaredOutput() {
     DirectCallerWorkflow stub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(DirectCallerWorkflow.class);
@@ -79,6 +83,7 @@ public class TemporalOperationAnnotationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void directReturn_nullOutputReachesCaller() {
     DirectCallerWorkflow stub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(DirectCallerWorkflow.class);
@@ -86,6 +91,7 @@ public class TemporalOperationAnnotationTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void directReturn_propagatesOperationFailure() {
     DirectCallerWorkflow stub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(DirectCallerWorkflow.class);
@@ -267,6 +273,22 @@ public class TemporalOperationAnnotationTest {
     public OperationHandler<String, String> legacyOp() {
       return new TemporalOperationHandler<String, String>(
           (client, input) -> TemporalOperationResult.sync("legacy:" + input)) {};
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      NexusServiceOptions nexus = NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      java.util.Map<String, NexusServiceOptions> services = new java.util.HashMap<>();
+      services.put("SugarService", nexus); services.put("SyncSugarService", nexus);
+      services.put("MixedService", nexus); services.put("DirectService", nexus);
+      return io.temporal.testing.internal.history.ReplaySessions.withOptions(
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexus).setNexusServiceOptions(services).build(),
+          SugarCaller.class, MixedCaller.class, SugarTargetWorkflowImpl.class, DirectCaller.class);
     }
   }
 }

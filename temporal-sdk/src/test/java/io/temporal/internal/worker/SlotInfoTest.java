@@ -89,6 +89,7 @@ public class SlotInfoTest {
           .build();
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void customSlotSuppliersReceiveExpectedSlotInfo() {
     SlotInfoWorkflow workflow =
         testWorkflowRule
@@ -270,6 +271,30 @@ public class SlotInfoTest {
     @OperationImpl
     public OperationHandler<String, String> operation() {
       return OperationHandler.sync((ctx, details, input) -> "done");
+    }
+  }
+
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory.WithNexusEndpoint {
+    @Override public Session create(String endpoint) {
+      NexusServiceOptions nexus = NexusServiceOptions.newBuilder().setEndpoint(endpoint).build();
+      return io.temporal.testing.internal.history.ReplaySessions.withConfiguration(
+          io.temporal.client.WorkflowClientOptions.newBuilder().setNamespace("UnitTest").build(),
+          io.temporal.worker.WorkerFactoryOptions.getDefaultInstance(),
+          WorkerOptions.newBuilder().setIdentity(WORKER_IDENTITY)
+              .setDeploymentOptions(WorkerDeploymentOptions.newBuilder()
+                  .setVersion(new WorkerDeploymentVersion("slot-info-deployment", WORKER_BUILD_ID))
+                  .setUseVersioning(false).build())
+              .setWorkerTuner(new CompositeTuner(
+                  new RecordingSlotSupplier<WorkflowSlotInfo>(100),
+                  new RecordingSlotSupplier<ActivitySlotInfo>(100),
+                  new RecordingSlotSupplier<LocalActivitySlotInfo>(100),
+                  new RecordingSlotSupplier<NexusSlotInfo>(100))).build(),
+          io.temporal.worker.WorkflowImplementationOptions.newBuilder()
+              .setDefaultNexusServiceOptions(nexus).setNexusServiceOptions(
+                  java.util.Collections.singletonMap("TestNexusService1", nexus)).build(),
+          SlotInfoWorkflowImpl.class);
     }
   }
 }

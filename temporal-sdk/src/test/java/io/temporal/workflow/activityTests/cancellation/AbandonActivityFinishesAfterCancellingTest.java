@@ -13,6 +13,7 @@ import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 /**
  * This test verifies that an Activity started with {@link ActivityCancellationType#ABANDON} can be
@@ -28,6 +29,7 @@ public class AbandonActivityFinishesAfterCancellingTest {
           .setActivityImplementations(new AbandonButFinishingActivity())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAbandonOnCancelActivitySuccessfullyFinishesAfterCancelling() {
     TestWorkflows.NoArgsWorkflow client =
@@ -70,6 +72,13 @@ public class AbandonActivityFinishesAfterCancellingTest {
       // to don't let time skipping if enabled to finish the workflow before the first activity is
       // finished
       activity.execute(); // End of the WFT
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAbandonOnCancelActivity.class);
     }
   }
 }

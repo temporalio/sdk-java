@@ -14,6 +14,9 @@ import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.NexusReplaySessions;
+import io.temporal.testing.internal.history.ReplayFactory;
 
 @CloudTestExclusionNote("Cloud CI does not provision the Nexus endpoint required by this test.")
 @Category(RequiresCloudProvisioning.class)
@@ -25,6 +28,7 @@ public class SyncOperationStubTest {
           .setNexusServiceImplementation(new TestNexusServiceImpl())
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void typedNexusServiceStub() {
     TestWorkflows.TestWorkflow1 workflowStub =
@@ -70,6 +74,13 @@ public class SyncOperationStubTest {
     public OperationHandler<String, String> operation() {
       // Implemented inline
       return OperationHandler.sync((ctx, details, name) -> "Hello, " + name + "!");
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory.WithNexusEndpoint {
+    @Override
+    public Session create(String endpoint) {
+      return NexusReplaySessions.create(endpoint, "TestNexusService1", TestNexus.class);
     }
   }
 }

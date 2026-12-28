@@ -15,6 +15,9 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 
 public class TimerMetadataTest {
 
@@ -30,6 +33,7 @@ public class TimerMetadataTest {
               AwaitWithSummaryWorkflowImpl.class)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void sleepSetsTimerSummary() {
     SleepWorkflow workflow = testWorkflowRule.newWorkflowStub(SleepWorkflow.class);
@@ -41,6 +45,7 @@ public class TimerMetadataTest {
     HistoryUtils.assertEventMetadata(timers.get(0), SLEEP_SUMMARY, null);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void awaitSetsTimerSummaryWhenTimingOut() {
     AwaitTimeoutWorkflow workflow = testWorkflowRule.newWorkflowStub(AwaitTimeoutWorkflow.class);
@@ -53,6 +58,7 @@ public class TimerMetadataTest {
     testWorkflowRule.assertHistoryEvent(workflowId, EventType.EVENT_TYPE_TIMER_FIRED);
   }
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void awaitSetsTimerSummaryWhenConditionIsSatisfied() {
     TestAwaitWorkflow workflow = testWorkflowRule.newWorkflowStub(TestAwaitWorkflow.class);
@@ -71,6 +77,7 @@ public class TimerMetadataTest {
    * The history was recorded by an older SDK without CANCEL_AWAIT_TIMER_ON_CONDITION and without a
    * timer summary. Adding a summary must not cause a nondeterminism error on replay.
    */
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void awaitWithSummaryReplaysHistoryRecordedWithoutSummary() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
@@ -131,6 +138,16 @@ public class TimerMetadataTest {
     @Override
     public void unblock() {
       unblocked = true;
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+              SleepWithSummaryWorkflowImpl.class,
+              AwaitTimeoutWithSummaryWorkflowImpl.class,
+              AwaitWithSummaryWorkflowImpl.class);
     }
   }
 }

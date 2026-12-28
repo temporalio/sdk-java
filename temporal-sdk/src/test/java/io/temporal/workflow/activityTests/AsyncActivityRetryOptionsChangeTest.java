@@ -20,6 +20,7 @@ import java.time.Duration;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
+import io.temporal.testing.internal.history.*;
 
 public class AsyncActivityRetryOptionsChangeTest {
 
@@ -32,6 +33,7 @@ public class AsyncActivityRetryOptionsChangeTest {
           .setActivityImplementations(activitiesImpl)
           .build();
 
+  @ExportHistory(HistoryReplayFactory.class)
   @Test
   public void testAsyncActivityRetryOptionsChange() {
     TestWorkflow1 workflowStub =
@@ -78,6 +80,13 @@ public class AsyncActivityRetryOptionsChangeTest {
       this.activities = Workflow.newActivityStub(VariousTestActivities.class, options.build());
       Async.procedure(activities::throwIO).get();
       return "ignored";
+    }
+  }
+
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncActivityRetryOptionsChange.class);
     }
   }
 }

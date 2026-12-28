@@ -57,6 +57,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void typedExecuteActivityRecordsSuppliedIdInActivityInfoAndHistory() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -67,6 +68,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void typedExecuteActivityAsyncPreservesGenericReturnType() {
     GenericWorkflow workflow = newWorkflow(GenericWorkflow.class);
     List<UUID> values = Arrays.asList(UUID.randomUUID(), UUID.randomUUID());
@@ -79,6 +81,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void untypedExecuteOverloadSupportsGenericResultType() {
     GenericWorkflow workflow = newWorkflow(GenericWorkflow.class);
     List<UUID> values = Arrays.asList(UUID.randomUUID(), UUID.randomUUID());
@@ -90,6 +93,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void concurrentTypedInvocationsUsingSameStubKeepDistinctIds() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -102,6 +106,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void concurrentUntypedInvocationsUsingSameStubKeepDistinctIds() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -114,6 +119,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void typedVoidActivityUsesSuppliedId() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -124,6 +130,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void executeActivityWithoutSuppliedIdPreservesGeneratedFallback() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -134,6 +141,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void completedActivityIdCanBeReused() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -144,6 +152,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void executeActivitySupportsLocalActivityMethodReference() throws Exception {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -156,6 +165,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void localActivityIdIsPreservedAcrossTimerBackedRetry() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -165,6 +175,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void executeActivitySupportsSingleActivityLambda() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -175,6 +186,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void executeActivityPreservesRemoteStubValidationFailure() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -186,6 +198,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void replaySucceedsWhenExplicitActivityIdIsUnchanged() throws Exception {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -195,6 +208,7 @@ public class ActivityInvocationIdTest {
   }
 
   @Test
+  @io.temporal.testing.internal.history.ExportHistory(HistoryReplayFactory.class)
   public void replayFailsWhenExplicitActivityIdChanges() {
     TestWorkflow workflow = newWorkflow(TestWorkflow.class);
 
@@ -427,5 +441,14 @@ public class ActivityInvocationIdTest {
 
     @Override
     public void recordVoid() {}
+  }
+
+  public static class HistoryReplayFactory
+      implements io.temporal.testing.internal.history.ReplayFactory {
+    @Override public Session create() {
+      TestWorkflowImpl.configuredActivityId = "replay-activity";
+      return io.temporal.testing.internal.history.ReplaySessions.defaults(
+          TestWorkflowImpl.class, GenericWorkflowImpl.class);
+    }
   }
 }
