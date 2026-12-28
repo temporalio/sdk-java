@@ -14,9 +14,7 @@ import org.slf4j.LoggerFactory;
 public class TestServer {
   private static final Logger log = LoggerFactory.getLogger(TestServer.class);
 
-  /**
-   * The default is to listen only loopback, so other hosts can't connect.
-   */
+  /** The default is to listen only loopback, so other hosts can't connect. */
   public static final String DEFAULT_IP = "127.0.0.1";
 
   public static void main(String[] args) throws IOException {
