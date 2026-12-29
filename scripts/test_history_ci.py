@@ -38,12 +38,12 @@ class HistoryCiTest(unittest.TestCase):
         }))
         return case.resolve()
 
-    def test_pending_or_nonimmutable_corpus_pin_fails(self):
+    def test_corpus_pin_requires_a_full_commit_sha(self):
         with tempfile.TemporaryDirectory() as temporary:
             pin = Path(temporary) / "pin"
             for value in ["PENDING", "main", "v1.42.0", "a" * 39]:
                 pin.write_text(value)
-                with self.assertRaisesRegex(ValueError, "pin is pending"):
+                with self.assertRaisesRegex(ValueError, "full reviewed corpus commit SHA"):
                     history_ci.approved_revision(pin)
             pin.write_text("a" * 40 + "\n")
             self.assertEqual(history_ci.approved_revision(pin), "a" * 40)

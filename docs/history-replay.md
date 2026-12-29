@@ -7,11 +7,9 @@ The proposed corpus is [sdk-history-corpus#13](https://github.com/temporalio/sdk
 
 ## Activation gate
 
-`.github/history-corpus-revision.txt` intentionally contains a pending placeholder.
-The workflow fails closed before checking out corpus data until a separately
-reviewed change supplies the full approved corpus commit SHA. Opening this draft
-does not activate a production corpus pin or make the replay workflow a required
-merge check. Coordinate those changes after corpus review.
+`.github/history-corpus-revision` contains the full approved corpus commit SHA.
+Update it in a reviewed SDK PR after the corpus change is merged. The workflow
+rejects an invalid pin and is not a required merge check.
 
 ## Local replay
 

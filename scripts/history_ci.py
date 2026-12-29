@@ -12,7 +12,7 @@ import history_corpus
 import history_replay
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = ROOT / ".github/history-corpus-revision.txt"
+PIN = ROOT / ".github/history-corpus-revision"
 SDK_REPOSITORY = "temporalio/sdk-java"
 SDK_REMOTE = "https://github.com/temporalio/sdk-java.git"
 
@@ -20,10 +20,7 @@ SDK_REMOTE = "https://github.com/temporalio/sdk-java.git"
 def approved_revision(path=PIN):
     revision = path.read_text().strip()
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise ValueError(
-            "Java corpus pin is pending: publish the recorded SDK source refs, land the corpus, "
-            "then set .github/history-corpus-revision.txt to its reviewed full commit SHA"
-        )
+        raise ValueError(f"{path} must contain a full reviewed corpus commit SHA")
     return revision
 
 
