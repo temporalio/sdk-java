@@ -60,6 +60,11 @@ gradle.projectsEvaluated {
             environment 'USE_VIRTUAL_THREADS', 'false'
             environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', clientVersion
             doFirst {
+                // The inline mock maker needs instrumentation even on runners without JVM attach.
+                def mockito = classpath.files.find { it.name == "mockito-core-${rootProject.mockitoVersion}.jar" }
+                if (mockito != null) {
+                    jvmArgs "-javaagent:${mockito.absolutePath}"
+                }
                 def methods = new TreeMap()
                 URL[] urls = classpath.files.collect { it.toURI().toURL() } as URL[]
                 new URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
