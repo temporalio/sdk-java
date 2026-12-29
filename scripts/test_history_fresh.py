@@ -24,6 +24,7 @@ class FreshCaptureTest(unittest.TestCase):
         self.report.parent.mkdir()
         self.revision = "a" * 40
         self.manifest = {
+            "schema_version": 1, "sdk": "java",
             "sdk_version": "version", "workflow_environment": "local",
             "replay_environment": PROFILE, "source_revision": self.revision,
             "test_id": self.identity,
@@ -49,6 +50,9 @@ class FreshCaptureTest(unittest.TestCase):
     def test_requires_all_history_bytes_and_passing_instances(self):
         self.capture(1, 2, 1, 1)
         self.assertEqual(1, len(self.validate()))
+        self.junit.write_text('<testsuite><testcase classname="A" name="test[1]"/></testsuite>')
+        with self.assertRaisesRegex(ValueError, "exact capture instance"):
+            self.validate()
         (self.path / "manifest.json").unlink()
         with self.assertRaisesRegex(ValueError, "outside a validated case"):
             self.validate()

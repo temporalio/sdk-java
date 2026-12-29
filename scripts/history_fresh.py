@@ -33,12 +33,15 @@ def method_of(identity):
 
 def validate_capture(module, methods, revision, sdk_version):
     outcomes = Counter()
+    junit_instances = set()
     for path in sorted((module / "junit").glob("TEST-*.xml")):
         for test in ET.parse(path).iter("testcase"):
             identity = f"{test.attrib['classname']}#{test.attrib['name']}"
             method = method_of(identity)
-            if method not in methods or any(test.find(k) is not None for k in ("failure", "error", "skipped")):
+            if (method not in methods or identity in junit_instances
+                or any(test.find(k) is not None for k in ("failure", "error", "skipped"))):
                 raise ValueError(f"Unexpected or unsuccessful test outcome: {identity}")
+            junit_instances.add(identity)
             outcomes[method] += 1
     if set(outcomes) != set(methods):
         raise ValueError(f"No passing test outcome for {sorted(set(methods) - set(outcomes))}")
@@ -50,8 +53,9 @@ def validate_capture(module, methods, revision, sdk_version):
     for manifest_path in sorted(base.rglob("manifest.json")):
         manifest = read(manifest_path)
         case = manifest_path.parent.resolve()
-        if (manifest["source_revision"], manifest["sdk_version"], manifest["workflow_environment"],
-            manifest["replay_environment"]) != (revision, sdk_version, "local", PROFILE):
+        if (manifest.get("schema_version") != 1 or manifest.get("sdk") != "java"
+            or (manifest["source_revision"], manifest["sdk_version"], manifest["workflow_environment"],
+                manifest["replay_environment"]) != (revision, sdk_version, "local", PROFILE)):
             raise ValueError(f"Unexpected fresh SDK or capture environment: {case}")
         for name, field in [("history.json", "history_sha256"), ("history.pb", "history_protobuf_sha256")]:
             path = case / name
@@ -88,6 +92,9 @@ def validate_capture(module, methods, revision, sdk_version):
     if outcomes != report_counts or not set(case_counts) <= accounted:
         raise ValueError(f"JUnit outcomes, capture receipts and fresh histories differ for {module.name}: "
                          f"missing={outcomes - report_counts}, extra={report_counts - outcomes}")
+    # Jupiter displays a different identity than ExtensionContext.getUniqueId().
+    if module.name != "temporal-testing" and junit_instances != accounted:
+        raise ValueError("JUnit4 outcomes and exact capture instance identities differ")
     print(f"{module.name}: {len(methods)} enrolled methods, {sum(outcomes.values())} passing instances, "
           f"{len(cases)} histories, {omitted} runs without a completed task, "
           f"{nonproducers} declared non-producing instances", flush=True)
