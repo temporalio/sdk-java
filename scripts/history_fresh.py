@@ -113,8 +113,10 @@ def code_source(runtime, module, resource):
             found = False
         if found:
             matches.append(entry.resolve())
-    if len(matches) != 1 or not matches[0].is_relative_to(ROOT / module / "build"):
-        raise ValueError(f"Replay must resolve {resource} from exactly one checkout build: {matches}")
+    if not matches or any(not path.is_relative_to(ROOT / module / "build") for path in matches):
+        raise ValueError(f"Replay must resolve {resource} only from this checkout build: {matches}")
+    # Gradle can include both main classes and the JAR for a project dependency.
+    # The JVM resolves the first matching entry in classpath order.
     return matches[0].as_uri()
 
 
