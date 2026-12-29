@@ -14,6 +14,4 @@ public @interface ExportHistory {
   String kotlinCompilerVersion() default "";
 
   String[] kotlinCompilerArguments() default {};
-
-  String noHistoryReason() default "";
 }

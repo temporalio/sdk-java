@@ -81,10 +81,6 @@ def validate_capture(module, methods, revision, sdk_version):
         if (any(type(n) is not int or n < 0 for n in (starts, observed, no_task, exported))
             or starts > observed or observed != no_task + exported or case_counts[identity] != exported):
             raise ValueError(f"Incomplete execution/history accounting for {identity}")
-        if not observed and not methods[method].strip():
-            raise ValueError(f"Enrolled test observed no executions without a declared reason: {identity}")
-        if observed and methods[method].strip():
-            raise ValueError(f"Declared non-producer observed executions: {identity}")
         omitted += no_task
         nonproducers += not observed
         accounted.add(identity)
@@ -97,7 +93,7 @@ def validate_capture(module, methods, revision, sdk_version):
         raise ValueError("JUnit4 outcomes and exact capture instance identities differ")
     print(f"{module.name}: {len(methods)} enrolled methods, {sum(outcomes.values())} passing instances, "
           f"{len(cases)} histories, {omitted} runs without a completed task, "
-          f"{nonproducers} declared non-producing instances", flush=True)
+          f"{nonproducers} passing instances with no observed executions", flush=True)
     return cases
 
 

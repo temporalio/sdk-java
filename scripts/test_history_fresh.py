@@ -17,7 +17,7 @@ class FreshCaptureTest(unittest.TestCase):
         self.junit.parent.mkdir()
         self.junit.write_text('<testsuite><testcase classname="A" name="test[0]"/></testsuite>')
         self.identity = "A#test[0]"
-        self.methods = {"A#test": ""}
+        self.methods = ["A#test"]
         self.path = self.module / "histories" / "raw"
         self.path.mkdir(parents=True)
         self.report = self.path.parent / "reports" / "run.json"
@@ -69,9 +69,6 @@ class FreshCaptureTest(unittest.TestCase):
         self.capture(1, 1, 1, 0)
         self.assertEqual([], self.validate())
         self.capture(0, 0, 0, 0)
-        with self.assertRaisesRegex(ValueError, "observed no executions"):
-            self.validate()
-        self.methods["A#test"] = "Checks an invalid request before workflow starts."
         self.assertEqual([], self.validate())
 
     def test_a_missing_or_failed_replay_result_cannot_pass(self):

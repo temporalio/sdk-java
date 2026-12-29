@@ -65,7 +65,7 @@ gradle.projectsEvaluated {
                 if (mockito != null) {
                     jvmArgs "-javaagent:${mockito.absolutePath}"
                 }
-                def methods = new TreeMap()
+                def methods = new TreeSet()
                 URL[] urls = classpath.files.collect { it.toURI().toURL() } as URL[]
                 new URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
                     def marker = Class.forName(exportTypes, false, loader)
@@ -83,7 +83,7 @@ gradle.projectsEvaluated {
                                                 'org.junit.jupiter.params.ParameterizedTest']
                                     }) {
                                         def id = "${name}#${method.name}".toString()
-                                        if (methods.put(id, export.noHistoryReason()) != null) {
+                                        if (!methods.add(id)) {
                                             throw new GradleException("Ambiguous history enrollment: $id")
                                         }
                                     }
@@ -97,7 +97,7 @@ gradle.projectsEvaluated {
                 }
                 if (sample.isPresent()) {
                     def matching = java.util.regex.Pattern.compile(sample.get())
-                    methods = methods.findAll { id, reason -> matching.matcher(id).find() }
+                    methods = methods.findAll { matching.matcher(it).find() }
                 }
                 work.mkdirs()
                 new File(work, 'inputs.json').text = JsonOutput.toJson([
@@ -112,7 +112,7 @@ gradle.projectsEvaluated {
                     setIncludes(['__no_history_sample__'])
                     filter.failOnNoMatchingTests = false
                 } else {
-                    methods.keySet().each { id ->
+                    methods.each { id ->
                         def test = id.replace('#', '.')
                         filter.includeTestsMatching(test)
                         filter.includeTestsMatching(test + '[*]')

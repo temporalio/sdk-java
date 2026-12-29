@@ -16,9 +16,9 @@ that context. This PR lane does not configure a release publisher.
 Capture requires passing JUnit outcomes and receipts accounting for every
 enrolled test instance and every recorded run. A run without a completed
 workflow task has no durable commands to replay and has a separate counter.
-If an enrolled test intentionally does not start any workflow, declare why
-with `@ExportHistory(..., noHistoryReason = "...")`. A test returning no
-history without either form of evidence fails the check.
+Passing tests that observe no workflow executions are counted separately.
+The lane fails if no histories are exported, but individual passing tests
+may export none. Embedded-server-only tests are not enrolled.
 
 Replay uses the checkout-built application test classes and the same SDK
 build, with at most two live replay JVMs and a fresh application classloader
