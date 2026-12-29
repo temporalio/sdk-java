@@ -7,6 +7,7 @@ def captureWork = providers.gradleProperty('freshHistoryWork')
 def sample = providers.gradleProperty('freshHistoryTests')
 def modules = ['temporal-sdk', 'temporal-kotlin', 'temporal-testing']
 def serverProfile = providers.gradleProperty('testServer')
+def clientVersion = rootProject.getClientVersionName()
 
 def prepare = tasks.register('prepareFreshHistory') {
     doLast {
@@ -57,7 +58,7 @@ gradle.projectsEvaluated {
             environment 'TEMPORAL_TEST_HISTORY_QUARANTINE_DIR', ''
             environment 'USE_DOCKER_SERVICE', 'false'
             environment 'USE_VIRTUAL_THREADS', 'false'
-            environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', module.version.toString()
+            environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', clientVersion
             doFirst {
                 def methods = new TreeMap()
                 URL[] urls = classpath.files.collect { it.toURI().toURL() } as URL[]
@@ -98,7 +99,7 @@ gradle.projectsEvaluated {
                         methods: methods,
                         applicationPaths: testOutput.files.findAll { it.exists() }*.absolutePath,
                         runtime: (classpath - testOutput).asPath,
-                        sdkVersion: module.version.toString(),
+                        sdkVersion: clientVersion,
                         java: javaLauncher.get().executablePath.asFile.absolutePath
                 ])
                 if (methods.isEmpty()) {

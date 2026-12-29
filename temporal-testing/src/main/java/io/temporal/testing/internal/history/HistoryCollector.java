@@ -633,13 +633,7 @@ public final class HistoryCollector implements ClientInterceptor {
       // Fresh replay checks each execution before publication can choose representatives.
       Path target = parent.resolve(captureAttempt + "-" + i);
       if (Files.exists(target)) {
-        if (!Arrays.equals(Files.readAllBytes(target.resolve("history.json")), histories.get(i))
-            || !Arrays.equals(
-                Files.readAllBytes(target.resolve("history.pb")), protobufHistories.get(i))
-            || !Arrays.equals(Files.readAllBytes(target.resolve("manifest.json")), metadata)) {
-          throw new IOException("Conflicting immutable history case: " + target);
-        }
-        continue;
+        throw new IOException("Duplicate raw capture case: " + target);
       }
       Path temporary = Files.createTempDirectory(parent, ".staging-");
       Files.write(temporary.resolve("history.json"), histories.get(i));
