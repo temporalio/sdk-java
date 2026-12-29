@@ -1,0 +1,100 @@
+name: History replay
+permissions:
+  contents: read
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  history_replay:
+    name: Replay approved Java and Kotlin history corpus
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout candidate SDK
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5
+        with:
+          java-version: |
+            17
+            21
+          distribution: temurin
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@ac396bf1a80af16236baf54bd7330ae21dc6ece5 # v6
+      - name: Test replay orchestration
+        run: python -m unittest discover -s scripts -p 'test_history_*.py' -v
+      - name: Read approved corpus revision
+        id: history-ref
+        run: python scripts/history_ci.py ref --github-output "$GITHUB_OUTPUT"
+      - name: Checkout trusted corpus
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: temporalio/sdk-history-corpus
+          ref: ${{ steps.history-ref.outputs.sha }}
+          path: history-corpus
+          persist-credentials: false
+      - name: Prepare pinned historical sources and dependencies
+        run: |
+          python scripts/history_ci.py validate history-corpus/java/1.42.0
+          python scripts/history_capture.py history-corpus/java/1.42.0 \
+            --work build/history-producer
+          ./gradlew --no-daemon --max-workers=2 -p scripts/history_capture \
+            -PhistoryWork="$PWD/build/history-producer" verifyArtifacts
+      - name: Build candidate SDK
+        run: ./gradlew --no-daemon --max-workers=2 -I scripts/history_replay.gradle historyReplayInputs
+      - name: Start local server for official worker cleanup
+        run: |
+          mkdir -p build/history-replay-server
+          curl --fail --location -o build/history-replay-server/temporal.tar.gz \
+            https://github.com/temporalio/cli/releases/download/v1.9.3-nexus-serialization-context/temporal_cli_1.9.3-nexus-serialization-context_linux_amd64.tar.gz
+          echo "1d460c4b859c6ead1e2732e72710190ce33e951e3ea9b4829c757592f152603d  build/history-replay-server/temporal.tar.gz" | sha256sum --check
+          tar -xzf build/history-replay-server/temporal.tar.gz -C build/history-replay-server
+          build/history-replay-server/temporal --disable-config-env --disable-config-file \
+            server start-dev --headless --ip 127.0.0.1 --port 7333 --http-port 7343 \
+            --namespace UnitTest > build/history-replay-server/server.log 2>&1 &
+          echo "$!" > build/history-replay-server/server.pid
+          python scripts/history_ci.py wait-server build/history-replay-server/temporal
+      - name: Strict candidate-only replay
+        run: |
+          python scripts/history_ci.py replay history-corpus/java/1.42.0 \
+            --compile-classpath build/history-producer/published-replay-classpath.txt \
+            --classpath build/history-replay-inputs/candidate-classpath.txt \
+            --kotlin-compiler-classpath build/history-producer/kotlin-compiler-classpath.txt \
+            --java "$JAVA_HOME_17_X64/bin/java" --javac "$JAVA_HOME_17_X64/bin/javac" \
+            --candidate-revision "$(git rev-parse HEAD)" --require-sdk-version \
+              "$(sed -n 's/^temporal-client-version=//p' temporal-serviceclient/build/resources/main/io/temporal/version.properties)" \
+            --shards 4 --group-timeout 60 --shard-timeout 600 \
+            --target 127.0.0.1:7333 --work build/history-replay
+      - name: Stop owned cleanup server
+        if: always()
+        run: |
+          if [ -f build/history-replay-server/server.pid ]; then
+            kill "$(cat build/history-replay-server/server.pid)"
+          fi
+      - name: Retain diagnostics without bytecode
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
+        with:
+          name: java-history-replay
+          path: |
+            build/history-replay/report.json
+            build/history-replay/compilation.json
+            build/history-replay/shard-*/*.json
+            build/history-replay/shard-*/*.log
+            build/history-replay/source-*/*.json
+            build/history-replay/source-*/*.log
+            build/history-replay/*.log
+            build/history-replay-inputs/provenance.json
+            build/history-replay-server/server.log

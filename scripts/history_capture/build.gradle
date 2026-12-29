@@ -1,0 +1,173 @@
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+
+plugins {
+    id 'java'
+    id 'org.jetbrains.kotlin.jvm' version '1.9.24'
+}
+repositories { mavenCentral() }
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+def stage = file(providers.gradleProperty('historyWork').get())
+def provenance = new JsonSlurper().parse(new File(stage, 'source-provenance.json'))
+def release = provenance.release
+def sourceRoot = new File(provenance.source_root)
+def javaTests = new File(sourceRoot, 'temporal-sdk/src/test/java')
+def javaRoots = (provenance.java_source_roots ?: ['temporal-sdk/src/test/java']).collect {
+    new File(sourceRoot, it)
+}
+def kotlinTests = new File(sourceRoot, 'temporal-kotlin/src/test/kotlin')
+def support = new File(provenance.support_root)
+def compiled = new File(stage, 'capture-java-classes')
+def infrastructure = new File(stage, 'published-infrastructure')
+configurations { historyMockitoAgent }
+configurations { releaseRuntime }
+dependencies {
+    ['temporal-sdk', 'temporal-testing', 'temporal-kotlin', 'temporal-envconfig'].each {
+        releaseRuntime "io.temporal:${it}:${release}"
+    }
+    (provenance.additional_sdk_modules ?: []).each {
+        releaseRuntime "io.temporal:${it}:${release}"
+    }
+    if ((provenance.additional_sdk_modules ?: []).contains('temporal-opentracing')) {
+        releaseRuntime 'io.opentracing:opentracing-mock:0.33.0'
+        releaseRuntime 'io.jaegertracing:jaeger-client:1.8.1'
+    }
+    releaseRuntime 'junit:junit:4.13.2'
+    releaseRuntime 'ch.qos.logback:logback-classic:1.2.11'
+    releaseRuntime 'org.mockito:mockito-core:5.14.2'
+    releaseRuntime 'pl.pragmatists:JUnitParams:1.1.1'
+    releaseRuntime('com.jayway.jsonpath:json-path:2.9.0') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    historyMockitoAgent 'net.bytebuddy:byte-buddy-agent:1.15.4'
+    if (provenance.junit_platform) {
+        releaseRuntime 'org.junit.jupiter:junit-jupiter:5.9.2'
+        releaseRuntime 'org.apiguardian:apiguardian-api:1.1.2'
+    }
+}
+configurations.testImplementation.extendsFrom(configurations.releaseRuntime)
+sourceSets {
+    main { java.srcDirs = []; kotlin.srcDirs = [] }
+    test {
+        java.srcDirs = []
+        kotlin.srcDirs = [kotlinTests]
+        provenance.kotlin_test_methods.keySet().each {
+            kotlin.include it.replace('.', '/') + '.kt'
+        }
+        compileClasspath += files(compiled)
+        runtimeClasspath += files(compiled)
+    }
+}
+tasks.register('compileHistoryJava', JavaCompile) {
+    source provenance.java_test_methods.keySet().collect {
+        def name = it.replace('.', '/') + '.java'
+        def matches = javaRoots.collect { directory -> new File(directory, name) }.findAll { it.isFile() }
+        if (matches.size() != 1) {
+            throw new GradleException("Expected one original source for ${it}; found ${matches}")
+        }
+        matches.first()
+    }
+    source fileTree(new File(support, 'io/temporal/testing/internal/history')) {
+        include '*.java'
+        if (!provenance.junit_platform) {
+            exclude 'JupiterHistoryExport.java'
+        }
+    }
+    source((provenance.capture_fixture_sources ?: []).collect { new File(sourceRoot, it) })
+    source new File(sourceRoot, 'temporal-kotlin/src/test/java/io/temporal/internal/async/FunctionWrappingUtil.java')
+    classpath = configurations.releaseRuntime
+    destinationDirectory = compiled
+    options.release = 8
+    options.sourcepath = files(javaRoots, support)
+    options.compilerArgs += ['-Xprefer:source']
+}
+tasks.named('compileTestKotlin') {
+    dependsOn 'compileHistoryJava'
+    kotlinOptions {
+        jvmTarget = '1.8'
+        languageVersion = '1.5'
+        moduleName = 'temporal-kotlin_test'
+        freeCompilerArgs += '-Xopt-in=kotlin.RequiresOptIn'
+    }
+}
+tasks.register('compileReplayInfrastructure', JavaCompile) {
+    source(['ExportHistory.java', 'HistoryCollector.java', 'HistoryCaptureOptions.java',
+            'ReplayFactory.java', 'ReplayMain.java'].collect {
+        new File(support, "io/temporal/testing/internal/history/${it}")
+    })
+    source fileTree(new File(support, 'io/temporal/testing/internal/history')) {
+        include 'ScheduleHistoryOwnership.java'
+    }
+    classpath = configurations.releaseRuntime
+    destinationDirectory = infrastructure
+    options.release = 8
+}
+tasks.register('verifyArtifacts') {
+    dependsOn 'compileReplayInfrastructure'
+    doLast {
+        def artifacts = configurations.releaseRuntime.resolvedConfiguration.resolvedArtifacts.collect {
+            def id = it.moduleVersion.id
+            if (id.group == 'io.temporal' && id.version != release) {
+                throw new GradleException("Incorrect producing SDK artifact: ${id}")
+            }
+            [module: "${id.group}:${id.name}:${id.version}", path: it.file.absolutePath,
+             sha256: MessageDigest.getInstance('SHA-256').digest(it.file.bytes).encodeHex().toString()]
+        }
+        new File(stage, 'artifacts.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(artifacts)) + '\n'
+        new File(stage, 'published-replay-classpath.txt').text =
+            files(infrastructure, configurations.releaseRuntime).asPath
+        new File(stage, 'kotlin-compiler-classpath.txt').text = configurations.kotlinCompilerClasspath.asPath
+    }
+}
+def configureCapture = { task, methods ->
+    task.maxParallelForks = 1
+    task.maxHeapSize = '1g'
+    task.forkEvery = 1
+    task.jvmArgs "-javaagent:${configurations.historyMockitoAgent.singleFile}"
+    task.outputs.upToDateWhen { false }
+    task.environment 'USE_EXTERNAL_SERVICE', 'true'
+    task.environment 'TEMPORAL_TEST_ENV_CONFIG_SERVER', 'false'
+    task.systemProperty 'io.temporal.testing.internal.devServerProfile', 'false'
+    task.environment 'TEMPORAL_SERVICE_ADDRESS', providers.gradleProperty('historyTarget').getOrElse('127.0.0.1:7333')
+    task.environment 'TEMPORAL_TEST_HISTORY_DIR', new File(stage, 'fresh').absolutePath
+    task.environment 'TEMPORAL_TEST_HISTORY_QUARANTINE_DIR',
+        providers.gradleProperty('historyQuarantine').getOrElse('false').toBoolean()
+            ? new File(stage, "quarantine/${providers.gradleProperty('historyCaptureSession').get()}").absolutePath : ''
+    task.environment 'TEMPORAL_TEST_HISTORY_CAPTURE_SESSION',
+        providers.gradleProperty('historyCaptureSession').getOrElse('')
+    task.environment 'TEMPORAL_TEST_HISTORY_SOURCE_REVISION', provenance.source_revision
+    task.environment 'TEMPORAL_TEST_HISTORY_SOURCE_ROOT', provenance.source_root
+    task.environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', release
+    methods.each { name, names -> names.each { method ->
+        task.filter.includeTestsMatching("${name}.${method}")
+        task.filter.includeTestsMatching("${name}.${method}[*]")
+    }}
+    task.testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat 'full'
+    }
+}
+tasks.register('captureJava', Test) {
+    dependsOn 'compileHistoryJava', 'verifyArtifacts'
+    testClassesDirs = files(compiled)
+    classpath = files(compiled,
+                      (provenance.java_resource_roots ?: ['temporal-sdk/src/test/resources'])
+                          .collect { new File(sourceRoot, it) },
+                      configurations.releaseRuntime)
+    configureCapture(delegate, provenance.java_test_methods)
+    if (provenance.junit_platform) {
+        useJUnitPlatform()
+    }
+    reports.junitXml.outputLocation = new File(stage, 'java-junit')
+}
+tasks.register('captureKotlin', Test) {
+    dependsOn 'compileTestKotlin', 'verifyArtifacts'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = files(sourceSets.test.output, compiled, configurations.releaseRuntime)
+    configureCapture(delegate, provenance.kotlin_test_methods)
+    reports.junitXml.outputLocation = new File(stage, 'kotlin-junit')
+}
