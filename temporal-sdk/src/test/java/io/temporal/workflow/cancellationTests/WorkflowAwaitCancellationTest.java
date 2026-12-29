@@ -12,17 +12,28 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.internal.common.WorkflowExecutionUtils;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
 
 public class WorkflowAwaitCancellationTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void awaitCancellation() {
     TestWorkflows.TestWorkflow1 workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflow1.class);

@@ -6,6 +6,9 @@ import io.temporal.common.RetryOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -17,6 +20,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ActivityNextRetryDelayTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
 
   private final NextRetryDelayActivityImpl activity = new NextRetryDelayActivityImpl();
 
@@ -29,6 +38,7 @@ public class ActivityNextRetryDelayTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void activityNextRetryDelay() {
     TestWorkflowReturnDuration workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflowReturnDuration.class);
@@ -38,6 +48,7 @@ public class ActivityNextRetryDelayTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void localActivityNextRetryDelay() {
     TestWorkflowReturnDuration workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflowReturnDuration.class);

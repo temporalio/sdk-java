@@ -12,6 +12,7 @@ import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.*;
 import java.time.Duration;
 import java.util.List;
@@ -20,6 +21,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class StartDelayTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestNoArgsWorkflowsFuncImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -29,6 +36,7 @@ public class StartDelayTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void startWithDelay() {
     WorkflowOptions workflowOptions =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue()).toBuilder()

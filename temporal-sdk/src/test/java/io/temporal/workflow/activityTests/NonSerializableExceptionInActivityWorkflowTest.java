@@ -3,6 +3,7 @@ package io.temporal.workflow.activityTests;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.failure.ActivityFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.NonSerializableException;
 import io.temporal.workflow.shared.TestActivities.NoArgsActivity;
@@ -13,6 +14,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class NonSerializableExceptionInActivityWorkflowTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestNonSerializableExceptionInActivityWorkflow.class);
+    }
+  }
 
   private final NonSerializableExceptionActivityImpl activitiesImpl =
       new NonSerializableExceptionActivityImpl();
@@ -25,6 +32,7 @@ public class NonSerializableExceptionInActivityWorkflowTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testNonSerializableExceptionInActivity() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);

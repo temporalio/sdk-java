@@ -15,6 +15,7 @@ import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.testing.internal.TracingWorkerInterceptor;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -28,6 +29,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class TestLocalActivity {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivityWorkflowImpl.class);
+    }
+  }
 
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
@@ -39,6 +46,7 @@ public class TestLocalActivity {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivity() {
     LocalActivityTestWorkflow workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(LocalActivityTestWorkflow.class);
@@ -81,6 +89,7 @@ public class TestLocalActivity {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivityNoInput() {
     LocalActivityTestWorkflow workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(LocalActivityTestWorkflow.class);

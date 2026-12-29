@@ -36,6 +36,7 @@ dependencies {
     testRuntimeOnly group: 'org.junit.jupiter', name: 'junit-jupiter'
     // Tests construct envconfig profiles directly.
     testImplementation project(':temporal-envconfig')
+    testImplementation group: 'org.junit.jupiter', name: 'junit-jupiter-engine'
     testRuntimeOnly group: 'ch.qos.logback', name: 'logback-classic', version: "${logbackVersion}"
 }
 

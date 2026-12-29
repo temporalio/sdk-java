@@ -16,6 +16,7 @@ import io.temporal.testing.CloudTestExclusion.RequiresLocalServer;
 import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.*;
 import java.time.Duration;
 import java.util.List;
@@ -26,12 +27,20 @@ import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
 public class StartTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestMultiArgWorkflowImpl.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void startWithDelay() {
     WorkflowOptions workflowOptions =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue()).toBuilder()
@@ -58,6 +67,7 @@ public class StartTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void startNoArgFuncWithRejectDuplicate() {
     WorkflowOptions workflowOptions =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue()).toBuilder()
@@ -77,6 +87,7 @@ public class StartTest {
       "This test exercises behavior that is only supported by the local test server.")
   @Category(RequiresLocalServer.class)
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void startOneArgsFuncWithDefault() {
     // TODO why it doesn't work with external service?
     if (!SDKTestWorkflowRule.useExternalService) {
@@ -93,6 +104,7 @@ public class StartTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void startTwoArgsFuncWithAllowDuplicate() {
     // Check that duplicated start is not allowed for AllowDuplicate IdReusePolicy
     Test2ArgWorkflowFunc stubF2 =
@@ -115,6 +127,7 @@ public class StartTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testStartFunc() {
     WorkflowOptions workflowOptions =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue()).toBuilder()
@@ -150,6 +163,7 @@ public class StartTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testStartProc() {
     WorkflowOptions workflowOptions =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue()).toBuilder()

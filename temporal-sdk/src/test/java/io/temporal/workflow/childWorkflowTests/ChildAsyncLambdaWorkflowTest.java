@@ -5,6 +5,7 @@ import static org.junit.Assert.assertNotNull;
 
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.ChildWorkflowOptions;
 import io.temporal.workflow.CompletablePromise;
@@ -20,6 +21,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ChildAsyncLambdaWorkflowTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestWaitOnSignalWorkflowImpl.class, TestChildAsyncLambdaWorkflow.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -34,6 +42,7 @@ public class ChildAsyncLambdaWorkflowTest {
    * thread.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildAsyncLambdaWorkflow() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStub200sTimeoutOptions(TestWorkflow1.class);
     Assert.assertNull(client.execute(testWorkflowRule.getTaskQueue()));

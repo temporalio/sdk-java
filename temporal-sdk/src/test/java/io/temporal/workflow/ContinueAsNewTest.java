@@ -11,6 +11,9 @@ import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.testing.internal.TracingWorkerInterceptor;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.Assert;
@@ -22,6 +25,13 @@ import org.junit.experimental.categories.Category;
     "Cloud CI does not provision the custom search attribute used by this suite.")
 @Category(RequiresCloudProvisioning.class)
 public class ContinueAsNewTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestContinueAsNewImpl.class);
+    }
+  }
+
   static final SearchAttributeKey<String> CUSTOM_KEYWORD_SA =
       SearchAttributeKey.forKeyword("CustomKeywordField");
 
@@ -32,6 +42,7 @@ public class ContinueAsNewTest {
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestContinueAsNewImpl.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testContinueAsNew() {
     WorkflowOptions options =
         SDKTestOptions.newWorkflowOptionsWithTimeouts(testWorkflowRule.getTaskQueue());

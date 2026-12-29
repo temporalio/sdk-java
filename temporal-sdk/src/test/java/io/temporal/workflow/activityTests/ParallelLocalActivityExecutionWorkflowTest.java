@@ -3,6 +3,7 @@ package io.temporal.workflow.activityTests;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Promise;
 import io.temporal.workflow.Workflow;
@@ -17,6 +18,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ParallelLocalActivityExecutionWorkflowTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestParallelLocalActivityExecutionWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -26,6 +33,7 @@ public class ParallelLocalActivityExecutionWorkflowTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testParallelLocalActivityExecutionWorkflow() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()

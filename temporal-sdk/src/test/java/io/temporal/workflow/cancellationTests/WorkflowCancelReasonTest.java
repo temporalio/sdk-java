@@ -9,6 +9,7 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.CancellationScope;
 import io.temporal.workflow.ExternalWorkflowStub;
 import io.temporal.workflow.Promise;
@@ -21,6 +22,15 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class WorkflowCancelReasonTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          CancellationAwareWorkflow.class,
+          CancelExternalWorkflowImpl.class,
+          CascadingCancelWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -33,6 +43,7 @@ public class WorkflowCancelReasonTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testCancellationReasonFromClient() {
     String workflowId = "client-cancel-" + UUID.randomUUID();
     CancellationReasonWorkflow workflow =
@@ -59,6 +70,7 @@ public class WorkflowCancelReasonTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testCancellationReasonFromCommand() {
     String targetWorkflowId = "command-cancel-" + UUID.randomUUID();
     CancellationReasonWorkflow targetWorkflow =
@@ -87,6 +99,7 @@ public class WorkflowCancelReasonTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testCancellationReasonAbsent() {
     String workflowId = "client-cancel-null-" + UUID.randomUUID();
     CancellationReasonWorkflow workflow =
@@ -112,6 +125,7 @@ public class WorkflowCancelReasonTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testCancellationReasonDerivedFromContext() {
     String targetWorkflowId = "context-derived-" + UUID.randomUUID();
     CancellationReasonWorkflow targetWorkflow =

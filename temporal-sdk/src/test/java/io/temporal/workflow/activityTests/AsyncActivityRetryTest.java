@@ -8,6 +8,7 @@ import io.temporal.common.RetryOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
@@ -20,6 +21,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class AsyncActivityRetryTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestAsyncActivityRetry.class);
+    }
+  }
+
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
   @Rule
@@ -30,6 +38,7 @@ public class AsyncActivityRetryTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAsyncActivityRetry() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -50,6 +59,7 @@ public class AsyncActivityRetryTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAsyncActivityRetryReplay() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "testAsyncActivityRetryHistory.json", TestAsyncActivityRetry.class);

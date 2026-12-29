@@ -10,6 +10,9 @@ import io.temporal.failure.ActivityFailure;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
 import io.temporal.workflow.shared.TestActivities.VariousTestActivities;
@@ -21,6 +24,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LocalActivityRetriesAndFailsTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivityRetry.class);
+    }
+  }
+
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
   @Rule
@@ -31,6 +41,7 @@ public class LocalActivityRetriesAndFailsTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivityRetriesAndFails() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -54,6 +65,7 @@ public class LocalActivityRetriesAndFailsTest {
 
   /** History from 1.17 before we changed LA marker structure in 1.18 */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSuccessfulCompletion_replay117() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "laRetriesAndFails_1_17.json", TestLocalActivityRetry.class);

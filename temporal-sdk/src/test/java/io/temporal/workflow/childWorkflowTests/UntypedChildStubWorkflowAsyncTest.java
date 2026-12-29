@@ -1,6 +1,7 @@
 package io.temporal.workflow.childWorkflowTests;
 
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.ChildWorkflowOptions;
 import io.temporal.workflow.ChildWorkflowStub;
 import io.temporal.workflow.Workflow;
@@ -11,6 +12,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class UntypedChildStubWorkflowAsyncTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestUntypedChildStubWorkflowAsync.class,
+          io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestMultiArgWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -21,6 +30,7 @@ public class UntypedChildStubWorkflowAsyncTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testUntypedChildStubWorkflowAsync() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStub200sTimeoutOptions(TestWorkflow1.class);
     Assert.assertNull(client.execute(testWorkflowRule.getTaskQueue()));

@@ -8,6 +8,27 @@ on:
       - main
 
 jobs:
+  fresh_history:
+    name: Capture and replay fresh histories
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: gradle/actions/setup-gradle@ac396bf1a80af16236baf54bd7330ae21dc6ece5 # v6
+      - name: Test strict history accounting
+        run: python3 -m unittest discover -s scripts -p test_history_fresh.py
+      - name: Capture and replay against this SDK build
+        run: ./gradlew --no-daemon --max-workers=2 freshHistory -PtestServer=dev-server
+
   unit_test_edge:
     name: Unit test with in-memory test service [Edge]
     runs-on: ubuntu-latest-16-cores
@@ -273,12 +294,16 @@ jobs:
     # treats a skipped required check as passing.
     if: ${{ always() && github.event_name == 'pull_request' }}
     needs:
+      - fresh_history
       - unit_test_edge
       - unit_test_jdk8
       - code_format
       - features-test
     runs-on: ubuntu-latest
     steps:
+      - name: Require a successful fresh history check
+        if: ${{ needs.fresh_history.result != 'success' }}
+        run: exit 1
       - name: Fail if any check failed or was cancelled
         if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: exit 1

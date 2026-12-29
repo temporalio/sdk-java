@@ -29,6 +29,7 @@ import io.temporal.internal.statemachines.WorkflowStateMachines;
 import io.temporal.internal.worker.LocalActivityDispatcher;
 import io.temporal.internal.worker.SingleWorkerOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.worker.WorkflowImplementationOptions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
@@ -41,6 +42,13 @@ import org.mockito.Mockito;
 
 @Issue("https://github.com/temporalio/sdk-java/issues/1371")
 public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(WorkflowWithLocalActivityInASecondWorkflowTask.class);
+    }
+  }
+
   private static final String QUERY_RESULT = "queryIsDone";
   private static final DataConverter dataConverter = DefaultDataConverter.STANDARD_INSTANCE;
 
@@ -54,6 +62,7 @@ public class OutdatedDirectQueryReplayWorkflowRunTaskHandlerTest {
   private WorkflowStateMachines stateMachines;
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void queryIsOutdated() throws Throwable {
     TestWorkflows.TestWorkflowWithQuery noArgsWorkflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflowWithQuery.class);

@@ -7,6 +7,7 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
@@ -17,6 +18,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LocalActivityIsNotRegisteredTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   private final VariousTestActivities activitiesImpl = new TestActivitiesImpl();
 
   @Rule
@@ -27,6 +35,7 @@ public class LocalActivityIsNotRegisteredTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testUnregisteredLocalActivityDoesntFailExecution() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()

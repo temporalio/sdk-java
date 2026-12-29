@@ -9,6 +9,7 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.internal.common.SdkFlag;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
@@ -24,6 +25,15 @@ import org.junit.Test;
  * behavior is tested with history replay test.
  */
 public class WorkflowAwaitCancelTimerOnConditionTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestAwaitCancelTimerWorkflowImpl.class,
+          TestImmediateConditionWorkflowImpl.class,
+          TestReturnValueWorkflowImpl.class);
+    }
+  }
 
   private List<SdkFlag> savedInitialFlags;
 
@@ -41,6 +51,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * CANCEL_AWAIT_TIMER_ON_CONDITION in initialFlags, we expect TIMER_CANCELED in history.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testTimerCancelledWhenFlagEnabled() {
     TestAwaitWorkflow workflow = testWorkflowRule.newWorkflowStub(TestAwaitWorkflow.class);
     WorkflowExecution execution = WorkflowClient.start(workflow::execute);
@@ -62,6 +73,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * Tests that no timer is created when the condition is immediately true and the flag is enabled.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testNoTimerWhenConditionImmediatelySatisfiedWithFlag() {
     TestImmediateConditionWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestImmediateConditionWorkflow.class);
@@ -80,6 +92,7 @@ public class WorkflowAwaitCancelTimerOnConditionTest {
    * verifies the return value semantics are preserved with the new flag.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAwaitReturnValue() {
     TestReturnValueWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestReturnValueWorkflow.class);

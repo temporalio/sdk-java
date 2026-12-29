@@ -1,0 +1,119 @@
+import groovy.json.JsonOutput
+import java.nio.charset.StandardCharsets
+
+def captureWork = providers.gradleProperty('freshHistoryWork')
+        .map { rootProject.file(it) }
+        .orElse(layout.buildDirectory.dir('fresh-history').map { it.asFile })
+def sample = providers.gradleProperty('freshHistoryTests')
+def modules = ['temporal-sdk', 'temporal-kotlin', 'temporal-testing']
+def serverProfile = providers.gradleProperty('testServer')
+
+def prepare = tasks.register('prepareFreshHistory') {
+    doLast {
+        if (serverProfile.getOrElse('') != 'dev-server') {
+            throw new GradleException('Fresh history capture requires -PtestServer=dev-server')
+        }
+        def work = captureWork.get()
+        work.parentFile.mkdirs()
+        if (!work.mkdir()) {
+            throw new GradleException("Fresh history capture needs a new directory: $work")
+        }
+    }
+}
+
+def fresh = tasks.register('freshHistory', Exec) {
+    group = 'verification'
+    description = 'Capture and strictly replay the checkout’s enrolled test histories.'
+    workingDir rootProject.projectDir
+    commandLine(['python3', 'scripts/history_fresh.py', captureWork.get().absolutePath] + modules)
+}
+
+// Test output is the enrollment authority in both artifact modes. No checked-in list of
+// methods or separate compiler invocation is needed.
+def exportTypes = 'io.temporal.testing.internal.history.ExportHistory'
+def descriptor = 'L' + exportTypes.replace('.', '/') + ';'
+gradle.projectsEvaluated {
+    modules.each { moduleName ->
+        def module = project(":$moduleName")
+        def standard = module.tasks.named('test', Test).get()
+        def testOutput = module.sourceSets.test.output
+        def capture = module.tasks.register('freshHistoryCapture', Test) {
+            dependsOn prepare, module.tasks.named('testClasses'), standard.classpath
+            testClassesDirs = standard.testClassesDirs
+            classpath = standard.classpath
+            if (module.name == 'temporal-testing') {
+                useJUnitPlatform()
+            } else {
+                useJUnit()
+            }
+            maxParallelForks = 2
+            forkEvery = 1
+            outputs.upToDateWhen { false }
+            def work = new File(captureWork.get(), module.name)
+            reports.junitXml.outputLocation = new File(work, 'junit')
+            reports.html.required = false
+            environment 'TEMPORAL_TEST_HISTORY_DIR', new File(work, 'histories').absolutePath
+            environment 'TEMPORAL_TEST_ENV_CONFIG_SERVER', 'false'
+            environment 'TEMPORAL_TEST_HISTORY_QUARANTINE_DIR', ''
+            environment 'USE_DOCKER_SERVICE', 'false'
+            environment 'USE_VIRTUAL_THREADS', 'false'
+            environment 'TEMPORAL_TEST_HISTORY_EXPECTED_SDK_VERSION', module.version.toString()
+            doFirst {
+                def methods = new TreeMap()
+                URL[] urls = classpath.files.collect { it.toURI().toURL() } as URL[]
+                new URLClassLoader(urls, ClassLoader.getPlatformClassLoader()).withCloseable { loader ->
+                    def marker = Class.forName(exportTypes, false, loader)
+                    testClassesDirs.files.each { dir ->
+                        module.fileTree(dir).matching { include '**/*.class' }.each { binary ->
+                            def bytes = new String(binary.bytes, StandardCharsets.ISO_8859_1)
+                            if (bytes.contains(descriptor)) {
+                                def name = dir.toPath().relativize(binary.toPath()).toString()
+                                        .replace(File.separator, '.').replaceFirst(/\.class$/, '')
+                                Class.forName(name, false, loader).declaredMethods.each { method ->
+                                    def export = method.getAnnotation(marker)
+                                    if (export != null && method.declaredAnnotations.any {
+                                        it.annotationType().name in [
+                                                'org.junit.Test', 'org.junit.jupiter.api.Test',
+                                                'org.junit.jupiter.params.ParameterizedTest']
+                                    }) {
+                                        def id = "${name}#${method.name}".toString()
+                                        if (methods.put(id, export.noHistoryReason()) != null) {
+                                            throw new GradleException("Ambiguous history enrollment: $id")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (methods.isEmpty()) {
+                    throw new GradleException("No history enrollment found in $module.path")
+                }
+                if (sample.isPresent()) {
+                    def matching = java.util.regex.Pattern.compile(sample.get())
+                    methods = methods.findAll { id, reason -> matching.matcher(id).find() }
+                }
+                work.mkdirs()
+                new File(work, 'inputs.json').text = JsonOutput.toJson([
+                        methods: methods,
+                        applicationPaths: testOutput.files.findAll { it.exists() }*.absolutePath,
+                        runtime: (classpath - testOutput).asPath,
+                        sdkVersion: module.version.toString(),
+                        java: javaLauncher.get().executablePath.asFile.absolutePath
+                ])
+                if (methods.isEmpty()) {
+                    // A focused local invocation can deliberately omit entire modules.
+                    setIncludes(['__no_history_sample__'])
+                    filter.failOnNoMatchingTests = false
+                } else {
+                    methods.keySet().each { id ->
+                        def test = id.replace('#', '.')
+                        filter.includeTestsMatching(test)
+                        filter.includeTestsMatching(test + '[*]')
+                    }
+                }
+            }
+        }
+        fresh.configure { dependsOn capture }
+    }
+}

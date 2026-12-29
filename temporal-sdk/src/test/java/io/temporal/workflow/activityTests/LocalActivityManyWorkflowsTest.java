@@ -7,6 +7,7 @@ import io.temporal.activity.LocalActivityOptions;
 import io.temporal.testing.CloudTestExclusion.RequiresLocalServer;
 import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import java.time.Duration;
@@ -16,6 +17,12 @@ import org.junit.Test;
 import org.junit.experimental.categories.Category;
 
 public class LocalActivityManyWorkflowsTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ActivityWorkflow.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -27,6 +34,7 @@ public class LocalActivityManyWorkflowsTest {
   @CloudTestExclusionNote("This stress test depends on local test-server execution behavior.")
   @Category(RequiresLocalServer.class)
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void manyWorkflowsTest() {
     Assume.assumeFalse("skipping for docker tests", testWorkflowRule.isUseExternalService());
 

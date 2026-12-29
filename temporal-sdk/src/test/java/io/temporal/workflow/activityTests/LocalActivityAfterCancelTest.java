@@ -9,6 +9,7 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.failure.TemporalFailure;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
 import io.temporal.workflow.shared.TestActivities.VariousTestActivities;
@@ -20,6 +21,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LocalActivityAfterCancelTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLocalActivityRetry.class, BlockingWorkflow.class);
+    }
+  }
+
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
   @Rule
@@ -30,6 +38,7 @@ public class LocalActivityAfterCancelTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void localActivityAfterChildWorkflowCanceled() {
     TestWorkflow1 workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestWorkflow1.class);
@@ -42,6 +51,7 @@ public class LocalActivityAfterCancelTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testLocalActivityAfterChildWorkflowCanceledReplay() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "testLocalActivityAfterCancelTest.json",

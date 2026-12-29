@@ -5,12 +5,20 @@ import static org.junit.Assert.assertThrows;
 import io.temporal.client.*;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
 
 public class UpdateLongPollTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(WorkflowUpdateImpl.class);
+    }
+  }
+
   private static final int HISTORY_LONG_POLL_TIMEOUT_SECONDS = 20;
 
   @Rule
@@ -21,6 +29,7 @@ public class UpdateLongPollTest {
           .build();
 
   @Test(timeout = 3 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGetUpdateResults() {
     TestUpdatedWorkflow workflow = testWorkflowRule.newWorkflowStub(TestUpdatedWorkflow.class);
     WorkflowClient.start(workflow::execute);
@@ -30,6 +39,7 @@ public class UpdateLongPollTest {
   }
 
   @Test(timeout = 3 * HISTORY_LONG_POLL_TIMEOUT_SECONDS * 1000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGetUpdateResultsFail() {
     TestUpdatedWorkflow workflow = testWorkflowRule.newWorkflowStub(TestUpdatedWorkflow.class);
     WorkflowClient.start(workflow::execute);

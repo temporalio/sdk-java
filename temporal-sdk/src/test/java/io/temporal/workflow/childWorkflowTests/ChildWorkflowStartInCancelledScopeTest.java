@@ -6,6 +6,7 @@ import static org.junit.Assert.fail;
 import io.temporal.client.WorkflowFailedException;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.CancellationScope;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
@@ -15,6 +16,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ChildWorkflowStartInCancelledScopeTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestParentWorkflowImpl.class, TestChildWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -23,6 +30,7 @@ public class ChildWorkflowStartInCancelledScopeTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testStartChildInCancelledScope() {
     TestParentWorkflow workflow = testWorkflowRule.newWorkflowStub(TestParentWorkflow.class);
     try {

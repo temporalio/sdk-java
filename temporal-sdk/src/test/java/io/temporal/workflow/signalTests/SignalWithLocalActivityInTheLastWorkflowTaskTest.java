@@ -5,6 +5,7 @@ import static org.junit.Assert.assertEquals;
 import io.temporal.activity.LocalActivityOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestActivities;
 import java.time.Duration;
@@ -16,6 +17,13 @@ import org.junit.runner.RunWith;
 
 @RunWith(JUnitParamsRunner.class)
 public class SignalWithLocalActivityInTheLastWorkflowTaskTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalWorkflowImpl.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -25,6 +33,7 @@ public class SignalWithLocalActivityInTheLastWorkflowTaskTest {
 
   @Test
   @Parameters({"true, true", "false, true", "true, false", "false, false"})
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSignalWithLocalActivityInTheLastWorkflowTask(
       Boolean waitOnLA, Boolean continueAsNew) {
     TestSignaledWorkflow client = testWorkflowRule.newWorkflowStub(TestSignaledWorkflow.class);

@@ -3,6 +3,9 @@ package io.temporal.activity;
 import io.temporal.common.RetryOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -12,6 +15,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ActivityInfoTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(ActivityInfoWorkflowImpl.class);
+    }
+  }
+
   public static class SerializedActivityInfo {
     public byte[] taskToken;
     public String workflowId;
@@ -59,6 +69,7 @@ public class ActivityInfoTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void getActivityInfo() {
     ActivityInfoWorkflow workflow = testWorkflowRule.newWorkflowStub(ActivityInfoWorkflow.class);
     SerializedActivityInfo info = workflow.getActivityInfo(false);
@@ -84,6 +95,7 @@ public class ActivityInfoTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void getLocalActivityInfo() {
     ActivityInfoWorkflow workflow = testWorkflowRule.newWorkflowStub(ActivityInfoWorkflow.class);
     SerializedActivityInfo info = workflow.getActivityInfo(true);

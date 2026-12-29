@@ -4,6 +4,7 @@ import io.temporal.common.RetryOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
 import io.temporal.testing.internal.TracingWorkerInterceptor;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
 import io.temporal.workflow.shared.TestActivities.VariousTestActivities;
 import io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.TestNoArgsWorkflowFunc;
@@ -12,6 +13,15 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SagaTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestSagaWorkflowImpl.class,
+          TestCompensationWorkflowImpl.class,
+          TestNoArgsWorkflowsFuncImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -24,6 +34,7 @@ public class SagaTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSaga() {
     TestSagaWorkflow sagaWorkflow =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestSagaWorkflow.class);
@@ -49,6 +60,7 @@ public class SagaTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSagaParallelCompensation() {
     TestSagaWorkflow sagaWorkflow =
         testWorkflowRule.newWorkflowStubTimeoutOptions(TestSagaWorkflow.class);

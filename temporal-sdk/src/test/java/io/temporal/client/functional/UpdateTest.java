@@ -8,6 +8,7 @@ import io.temporal.api.enums.v1.WorkflowIdConflictPolicy;
 import io.temporal.client.*;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.util.UUID;
@@ -16,6 +17,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class UpdateTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          QuickWorkflowWithUpdateImpl.class, LongWorkflowWithUpdateImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -26,6 +34,7 @@ public class UpdateTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void updateNonExistentWorkflow() {
     TestWorkflows.TestUpdatedWorkflow workflow =
         testWorkflowRule
@@ -35,6 +44,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void pollUpdateNonExistentWorkflow() {
     WorkflowStub workflowStub =
         testWorkflowRule.getWorkflowClient().newUntypedWorkflowStub("non-existing-id");
@@ -50,6 +60,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void updateNonExistentWorkflowUntyped() {
     WorkflowStub workflowStub =
         testWorkflowRule.getWorkflowClient().newUntypedWorkflowStub("non-existing-id");
@@ -65,6 +76,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void updateCompletedWorkflow() {
     TestWorkflows.TestUpdatedWorkflow workflow =
         testWorkflowRule
@@ -77,6 +89,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void updateCompletedWorkflowUntyped() {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = TestWorkflows.TestUpdatedWorkflow.class.getSimpleName();
@@ -100,6 +113,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void updateWorkflowDuplicateId() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = TestWorkflows.WorkflowWithUpdate.class.getSimpleName();
@@ -157,6 +171,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void updateWorkflowReuseOptions() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = TestWorkflows.WorkflowWithUpdate.class.getSimpleName();
@@ -190,6 +205,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void startUpdateWithStartWithUntypedStub() {
     String workflowId = UUID.randomUUID().toString();
     String workflowType = TestWorkflows.WorkflowWithUpdate.class.getSimpleName();
@@ -242,6 +258,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void executeUpdateWithStartWithUntypedStub() {
     String workflowId = UUID.randomUUID().toString();
     String workflowType = TestWorkflows.WorkflowWithUpdate.class.getSimpleName();

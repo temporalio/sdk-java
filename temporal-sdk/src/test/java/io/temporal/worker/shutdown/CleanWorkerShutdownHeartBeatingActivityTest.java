@@ -14,6 +14,7 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.worker.WorkerFactory;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities.NoArgsReturnsStringActivity;
@@ -27,6 +28,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class CleanWorkerShutdownHeartBeatingActivityTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
 
   private static final String EXPECTED_RESULT = "Worker Shutdown";
   private static final CompletableFuture<Boolean> started = new CompletableFuture<>();
@@ -45,6 +52,7 @@ public class CleanWorkerShutdownHeartBeatingActivityTest {
    * WorkerFactory#shutdown()} is closed.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testShutdownHeartBeatingActivity() throws ExecutionException, InterruptedException {
     TestWorkflowReturnString workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflowReturnString.class);

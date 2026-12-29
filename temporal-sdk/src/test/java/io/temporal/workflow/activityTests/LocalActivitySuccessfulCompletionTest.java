@@ -4,6 +4,9 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
@@ -12,6 +15,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class LocalActivitySuccessfulCompletionTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestLongLocalActivityWorkflowTaskHeartbeatWorkflowImpl.class);
+    }
+  }
+
   private final TestActivities.TestActivitiesImpl activitiesImpl =
       new TestActivities.TestActivitiesImpl();
 
@@ -23,6 +33,7 @@ public class LocalActivitySuccessfulCompletionTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSuccessfulCompletion() {
     TestWorkflows.TestWorkflowReturnString workflowStub =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflowReturnString.class);
@@ -36,6 +47,7 @@ public class LocalActivitySuccessfulCompletionTest {
 
   /** History from 1.17 before we changed LA marker structure in 1.18 */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSuccessfulCompletion_replay117() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "laSuccessfulCompletion_1_17.json",

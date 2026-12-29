@@ -31,6 +31,7 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testing.TestWorkflowEnvironment;
 import io.temporal.testing.TestWorkflowRule;
+import io.temporal.testing.internal.history.HistoryCollector;
 import io.temporal.worker.*;
 import io.temporal.workflow.Functions;
 import java.io.File;
@@ -80,6 +81,7 @@ public class SDKTestWorkflowRule implements TestRule {
   @Nullable private final Timeout globalTimeout;
 
   private final TestWorkflowRule testWorkflowRule;
+  private final HistoryCollector historyCollector;
 
   private SDKTestWorkflowRule(SDKTestWorkflowRule.Builder builder) {
     globalTimeout =
@@ -90,6 +92,16 @@ public class SDKTestWorkflowRule implements TestRule {
                     : builder.testTimeoutSeconds)
             : null;
 
+    historyCollector = HistoryCollector.enabled() ? new HistoryCollector() : null;
+    if (historyCollector != null) {
+      if (!ExternalServiceTestConfigurator.isUseExternalService()
+          && !builder.historyExternalService) {
+        throw new IllegalArgumentException(
+            "History export requires an external local dev server, not the embedded test server.");
+      }
+      builder.testWorkflowRuleBuilder.setWorkflowServiceStubsOptions(
+          historyCollector.install(builder.workflowServiceStubsOptions));
+    }
     testWorkflowRule =
         ExternalServiceTestConfigurator.configure(builder.testWorkflowRuleBuilder).build();
   }
@@ -103,6 +115,9 @@ public class SDKTestWorkflowRule implements TestRule {
 
     private boolean workerFactoryOptionsAreSet = false;
     private boolean workerOptionsAreSet = false;
+    private boolean historyExternalService;
+    private WorkflowServiceStubsOptions workflowServiceStubsOptions =
+        WorkflowServiceStubsOptions.newBuilder().build();
     private final TestWorkflowRule.Builder testWorkflowRuleBuilder;
 
     public Builder() {
@@ -111,6 +126,7 @@ public class SDKTestWorkflowRule implements TestRule {
 
     public Builder setWorkflowServiceStubsOptions(
         WorkflowServiceStubsOptions workflowServiceStubsOptions) {
+      this.workflowServiceStubsOptions = workflowServiceStubsOptions;
       testWorkflowRuleBuilder.setWorkflowServiceStubsOptions(workflowServiceStubsOptions);
       return this;
     }
@@ -172,6 +188,7 @@ public class SDKTestWorkflowRule implements TestRule {
     }
 
     public Builder setUseExternalService(boolean useExternalService) {
+      historyExternalService = useExternalService;
       testWorkflowRuleBuilder.setUseExternalService(useExternalService);
       return this;
     }
@@ -240,6 +257,11 @@ public class SDKTestWorkflowRule implements TestRule {
           @Override
           public void evaluate() throws Throwable {
             base.evaluate();
+            if (historyCollector != null) {
+              Endpoint endpoint = getNexusEndpoint();
+              historyCollector.stage(
+                  getWorkflowClient(), endpoint == null ? null : endpoint.getSpec().getName());
+            }
             shutdown();
           }
         };
@@ -250,7 +272,25 @@ public class SDKTestWorkflowRule implements TestRule {
       testWorkflowStatement = globalTimeout.apply(testWorkflowStatement, description);
     }
 
-    return testWorkflowRule.apply(testWorkflowStatement, description);
+    Statement lifecycle = testWorkflowRule.apply(testWorkflowStatement, description);
+    if (historyCollector == null) {
+      return lifecycle;
+    }
+    return new Statement() {
+      @Override
+      public void evaluate() throws Throwable {
+        try {
+          historyCollector.begin(
+              description,
+              testWorkflowRule.isUseExternalService(),
+              getWorkflowServiceStubs().getOptions());
+          lifecycle.evaluate();
+          historyCollector.publish();
+        } finally {
+          historyCollector.discard();
+        }
+      }
+    };
   }
 
   public <T extends WorkerInterceptor> T getInterceptor(Class<T> type) {

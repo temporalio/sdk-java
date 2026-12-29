@@ -6,6 +6,7 @@ import io.temporal.activity.ActivityInterface;
 import io.temporal.activity.ActivityMethod;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
@@ -13,6 +14,13 @@ import org.junit.Test;
 import org.slf4j.MDC;
 
 public class MdcClearedBetweenTasksTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -21,6 +29,7 @@ public class MdcClearedBetweenTasksTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testMdcClearedBetweenActivities() {
     TestWorkflows.TestWorkflowReturnString workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflowReturnString.class);

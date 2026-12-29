@@ -3,6 +3,7 @@ package io.temporal.workflow.childWorkflowTests;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.WorkflowInfo;
 import io.temporal.workflow.shared.TestMultiArgWorkflowFunctions.Test2ArgWorkflowFunc;
@@ -14,6 +15,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ParentWorkflowInfoInChildWorkflowsTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestMultiArgsWorkflowFuncChild.class,
+          io.temporal.workflow.shared.TestNoArgsWorkflowFuncParent.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -23,6 +32,7 @@ public class ParentWorkflowInfoInChildWorkflowsTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testParentWorkflowInfoInChildWorkflows() {
 
     String workflowId = "testParentWorkflowInfoInChildWorkflows";

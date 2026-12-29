@@ -7,11 +7,18 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import java.time.Duration;
 import org.junit.Rule;
 import org.junit.Test;
 
 public class ExternalWorkflowInterfaceInheritanceTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TargetWorkflowImpl.class, SignalerWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -20,6 +27,7 @@ public class ExternalWorkflowInterfaceInheritanceTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSignalWithParentInterface() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()

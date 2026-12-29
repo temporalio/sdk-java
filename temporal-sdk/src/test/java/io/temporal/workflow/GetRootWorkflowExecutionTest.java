@@ -4,12 +4,20 @@ import static org.junit.Assert.assertEquals;
 
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import org.junit.Rule;
 import org.junit.Test;
 
 public class GetRootWorkflowExecutionTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   private static final TestActivities.VariousTestActivities activitiesImpl =
       new TestActivities.TestActivitiesImpl();
 
@@ -21,6 +29,7 @@ public class GetRootWorkflowExecutionTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void getRootWorkflowExecution() {
     TestWorkflows.TestWorkflowReturnString workflowStub =
         testWorkflowRule.newWorkflowStubTimeoutOptions(

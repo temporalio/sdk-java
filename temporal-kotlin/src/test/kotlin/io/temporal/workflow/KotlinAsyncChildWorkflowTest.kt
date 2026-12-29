@@ -9,6 +9,12 @@ import io.temporal.common.converter.KotlinObjectMapperFactory
 import io.temporal.internal.async.FunctionWrappingUtil
 import io.temporal.internal.sync.AsyncInternal
 import io.temporal.testing.internal.SDKTestWorkflowRule
+import io.temporal.testing.internal.history.ExportHistory
+import io.temporal.testing.internal.history.ReplayFactory
+import io.temporal.testing.internal.history.ReplaySessions
+import io.temporal.worker.WorkerFactoryOptions
+import io.temporal.worker.WorkerOptions
+import io.temporal.worker.WorkflowImplementationOptions
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -59,7 +65,30 @@ class KotlinAsyncChildWorkflowTest {
     }
   }
 
+  class HistoryReplayFactory : ReplayFactory {
+    override fun create(): ReplayFactory.Session = ReplaySessions.withConfiguration(
+      WorkflowClientOptions.newBuilder()
+        .setNamespace(SDKTestWorkflowRule.NAMESPACE)
+        .setDataConverter(DefaultDataConverter(JacksonJsonPayloadConverter(KotlinObjectMapperFactory.new())))
+        .build(),
+      WorkerFactoryOptions.getDefaultInstance(),
+      WorkerOptions.getDefaultInstance(),
+      WorkflowImplementationOptions.getDefaultInstance(),
+      ParentWorkflowImpl::class.java,
+      ChildWorkflowImpl::class.java
+    )
+  }
+
   @Test
+  @ExportHistory(
+    HistoryReplayFactory::class,
+    kotlinCompilerVersion = "1.9.24",
+    kotlinCompilerArguments = [
+      "-language-version", "1.5",
+      "-module-name", "temporal-kotlin_test",
+      "-Xopt-in=kotlin.RequiresOptIn"
+    ]
+  )
   fun asyncChildWorkflowTest() {
     val client = testWorkflowRule.workflowClient
     val options = WorkflowOptions.newBuilder().setTaskQueue(testWorkflowRule.taskQueue).build()

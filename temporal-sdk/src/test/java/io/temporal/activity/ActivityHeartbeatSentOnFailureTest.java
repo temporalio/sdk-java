@@ -2,6 +2,9 @@ package io.temporal.activity;
 
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
@@ -10,6 +13,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ActivityHeartbeatSentOnFailureTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -20,6 +29,7 @@ public class ActivityHeartbeatSentOnFailureTest {
 
   /** Tests that the last Activity#heartbeat value is sent if the activity fails. */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void activityHeartbeatSentOnFailure() {
     TestWorkflows.NoArgsWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);

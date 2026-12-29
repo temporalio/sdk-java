@@ -1,6 +1,7 @@
 package io.temporal.workflow.signalTests;
 
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.SignalMethod;
 import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
@@ -8,6 +9,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SignalMethodOverloadTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestSignalMethodOverloadImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -41,5 +48,6 @@ public class SignalMethodOverloadTest {
   // By doing this we are verifying that java.lang.IllegalArgumentException: Duplicated methods
   // (overloads are not allowed) is not thrown.
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testSignalMethodOverride() {}
 }

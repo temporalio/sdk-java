@@ -2,6 +2,7 @@ package io.temporal.workflow;
 
 import io.temporal.client.WorkflowOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import java.time.Duration;
 import org.junit.Assert;
@@ -9,6 +10,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class TimerCallbackBlockedTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestTimerCallbackBlockedWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -18,6 +25,7 @@ public class TimerCallbackBlockedTest {
 
   /** Test that it is not allowed to block in the timer callback thread. */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testTimerCallbackBlocked() {
     WorkflowOptions options =
         WorkflowOptions.newBuilder()

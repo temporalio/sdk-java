@@ -7,6 +7,10 @@ import io.temporal.common.RetryOptions;
 import io.temporal.failure.ApplicationFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
+import io.temporal.worker.WorkerFactoryOptions;
 import io.temporal.worker.WorkflowImplementationOptions;
 import io.temporal.workflow.shared.TestWorkflows.TestWorkflow1;
 import java.time.Duration;
@@ -24,9 +28,10 @@ public class WorkflowFailureNonStandardThrowableTest {
 
   private static final Map<String, AtomicInteger> retryCount = new ConcurrentHashMap<>();
 
-  @Rule public TestName testName = new TestName();
+  @Rule(order = 1)
+  public TestName testName = new TestName();
 
-  @Rule
+  @Rule(order = 0)
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
           .setWorkflowTypes(
@@ -36,7 +41,20 @@ public class WorkflowFailureNonStandardThrowableTest {
               TestWorkflowNonStandardThrowable.class)
           .build();
 
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.withOptions(
+          WorkerFactoryOptions.getDefaultInstance(),
+          WorkflowImplementationOptions.newBuilder()
+              .setFailWorkflowExceptionTypes(NonStandardThrowable.class)
+              .build(),
+          TestWorkflowNonStandardThrowable.class);
+    }
+  }
+
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void nonStandardThrowable() {
     TestWorkflow1 workflowStub =
         testWorkflowRule

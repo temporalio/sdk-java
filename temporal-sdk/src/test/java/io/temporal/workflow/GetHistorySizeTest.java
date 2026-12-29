@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import io.temporal.activity.LocalActivityOptions;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestActivities;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
@@ -13,6 +14,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class GetHistorySizeTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   private static final TestActivities.VariousTestActivities activitiesImpl =
       new TestActivities.TestActivitiesImpl();
 
@@ -24,6 +32,7 @@ public class GetHistorySizeTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void replay() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "testGetHistorySize.json", TestWorkflowImpl.class);

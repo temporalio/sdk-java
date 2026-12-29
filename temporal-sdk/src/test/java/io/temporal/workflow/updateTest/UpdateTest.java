@@ -19,6 +19,9 @@ import io.temporal.failure.ApplicationFailure;
 import io.temporal.internal.client.CompletedWorkflowUpdateHandleImpl;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.worker.WorkerOptions;
 import io.temporal.workflow.CompletablePromise;
 import io.temporal.workflow.Workflow;
@@ -37,6 +40,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class UpdateTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestUpdateWorkflowImpl.class, TestWaitingUpdate.class);
+    }
+  }
 
   private static final Logger log = LoggerFactory.getLogger(UpdateTest.class);
 
@@ -49,6 +58,7 @@ public class UpdateTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testUpdate() {
     String workflowId = UUID.randomUUID().toString();
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
@@ -141,6 +151,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testUpdateUntyped() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = TestWorkflows.WorkflowWithUpdate.class.getSimpleName();
@@ -192,6 +203,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testAsyncTypedUpdate() throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();
     String workflowType = TestWorkflows.WorkflowWithUpdate.class.getSimpleName();
@@ -301,6 +313,7 @@ public class UpdateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testUpdateHandleNotReturnedUntilCompleteWhenAsked()
       throws ExecutionException, InterruptedException {
     WorkflowClient workflowClient = testWorkflowRule.getWorkflowClient();

@@ -10,6 +10,9 @@ import io.temporal.client.WorkflowStub;
 import io.temporal.common.converter.GlobalDataConverter;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
@@ -21,6 +24,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ActivityResetTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -30,6 +39,7 @@ public class ActivityResetTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void activityReset() {
     assumeTrue(
         "Test Server doesn't support activity pause", SDKTestWorkflowRule.useExternalService);

@@ -7,6 +7,9 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.*;
 import java.lang.reflect.Type;
 import java.util.Optional;
@@ -15,6 +18,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class OptionalJsonSerializationTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          CustomerWorkflowWaitForSignalImpl.class, CustomerWorkflowImpl.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -23,6 +33,7 @@ public class OptionalJsonSerializationTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testOptionalArgumentsWorkflowTypedStub() {
     Optional<Customer> customer = Optional.of(new Customer("john", Optional.of("555-55-5555")));
     WorkflowClient client = testWorkflowRule.getWorkflowClient();
@@ -44,6 +55,7 @@ public class OptionalJsonSerializationTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testOptionalArgumentsWorkflowUntypedStub() {
     CustomerWorkflowWaitForSignal workflow =
         testWorkflowRule.newWorkflowStubTimeoutOptions(CustomerWorkflowWaitForSignal.class);

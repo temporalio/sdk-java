@@ -10,6 +10,7 @@ import com.google.common.base.Stopwatch;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.time.Duration;
@@ -21,6 +22,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class GetResultsTimeoutTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -29,6 +37,7 @@ public class GetResultsTimeoutTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGetResults() {
     TestWorkflows.NoArgsWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);
@@ -50,6 +59,7 @@ public class GetResultsTimeoutTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testGetResultAsync() {
     TestWorkflows.NoArgsWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);

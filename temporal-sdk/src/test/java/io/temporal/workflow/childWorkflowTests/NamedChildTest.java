@@ -6,6 +6,7 @@ import io.temporal.api.enums.v1.WorkflowIdReusePolicy;
 import io.temporal.client.WorkflowFailedException;
 import io.temporal.failure.ChildWorkflowFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.ChildWorkflowOptions;
 import io.temporal.workflow.ChildWorkflowStub;
@@ -20,6 +21,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class NamedChildTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestWorkflows.TestNamedChild.class,
+          TestChildReExecuteWorkflow.class);
+    }
+  }
 
   private static final String childReExecuteId = UUID.randomUUID().toString();
 
@@ -30,6 +39,7 @@ public class NamedChildTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildAlreadyRunning() {
     WorkflowIdReusePolicyParent client =
         testWorkflowRule.newWorkflowStub200sTimeoutOptions(WorkflowIdReusePolicyParent.class);
@@ -42,6 +52,7 @@ public class NamedChildTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildStartTwice() {
     WorkflowIdReusePolicyParent client =
         testWorkflowRule.newWorkflowStub200sTimeoutOptions(WorkflowIdReusePolicyParent.class);
@@ -54,6 +65,7 @@ public class NamedChildTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildReexecute() {
     WorkflowIdReusePolicyParent client =
         testWorkflowRule.newWorkflowStub200sTimeoutOptions(WorkflowIdReusePolicyParent.class);

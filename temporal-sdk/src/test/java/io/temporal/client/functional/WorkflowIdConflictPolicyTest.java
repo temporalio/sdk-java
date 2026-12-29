@@ -7,6 +7,9 @@ import io.temporal.api.enums.v1.WorkflowIdConflictPolicy;
 import io.temporal.client.*;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.util.Optional;
@@ -15,11 +18,19 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class WorkflowIdConflictPolicyTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl2.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(TestWorkflowImpl2.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void policyTerminateExisting() {
     String workflowId = UUID.randomUUID().toString();
 
@@ -66,6 +77,7 @@ public class WorkflowIdConflictPolicyTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void policyUseExisting() {
     String workflowId = UUID.randomUUID().toString();
 
@@ -102,6 +114,7 @@ public class WorkflowIdConflictPolicyTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void policyFail() {
     String workflowId = UUID.randomUUID().toString();
 
@@ -133,6 +146,7 @@ public class WorkflowIdConflictPolicyTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void policyDefault() {
     String workflowId = UUID.randomUUID().toString();
 

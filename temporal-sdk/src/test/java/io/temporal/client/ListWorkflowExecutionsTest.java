@@ -4,6 +4,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeTrue;
 
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.util.List;
 import java.util.Set;
@@ -12,6 +15,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ListWorkflowExecutionsTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          io.temporal.workflow.shared.TestWorkflows.DoNothingNoArgsWorkflow.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -19,6 +30,7 @@ public class ListWorkflowExecutionsTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void listWorkflowExecutions_returnsAllExecutions() throws InterruptedException {
     final int EXECUTIONS_COUNT = 30;
     final String QUERY = "TaskQueue='" + testWorkflowRule.getTaskQueue() + "'";
@@ -51,6 +63,7 @@ public class ListWorkflowExecutionsTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void listWorkflowExecutions_returnsAllExecutions_pagination() throws InterruptedException {
     final int EXECUTIONS_COUNT = 30;
     final String QUERY = "TaskQueue='" + testWorkflowRule.getTaskQueue() + "'";

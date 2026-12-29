@@ -8,6 +8,7 @@ import io.temporal.failure.ActivityFailure;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.shared.TestActivities.CompletionClientActivities;
 import io.temporal.workflow.shared.TestActivities.CompletionClientActivitiesImpl;
 import io.temporal.workflow.shared.TestActivities.TestActivitiesImpl;
@@ -20,6 +21,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class DetachedScopeTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestDetachedCancellationScope.class);
+    }
+  }
 
   private final TestActivitiesImpl activitiesImpl = new TestActivitiesImpl();
 
@@ -39,6 +46,7 @@ public class DetachedScopeTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testDetachedScope() {
     completionClientActivitiesImpl.setCompletionClient(
         testWorkflowRule.getWorkflowClient().newActivityCompletionClient());

@@ -7,6 +7,7 @@ import com.google.common.base.Throwables;
 import io.temporal.failure.ChildWorkflowFailure;
 import io.temporal.failure.TimeoutFailure;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.ChildWorkflowOptions;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows.TestChild;
@@ -17,6 +18,14 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ChildWorkflowTimeoutTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(
+          TestParentWorkflowWithChildTimeout.class,
+          io.temporal.workflow.shared.TestWorkflows.TestChild.class);
+    }
+  }
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -25,6 +34,7 @@ public class ChildWorkflowTimeoutTest {
           .build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testChildWorkflowTimeout() {
     TestWorkflow1 client = testWorkflowRule.newWorkflowStub200sTimeoutOptions(TestWorkflow1.class);
     String result = client.execute(testWorkflowRule.getTaskQueue());

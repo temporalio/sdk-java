@@ -6,6 +6,7 @@ import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowStub;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestWorkflows;
 import java.util.UUID;
@@ -13,11 +14,19 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class TerminateTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(AwaitingWorkflow.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void terminationOfNonExistentWorkflow() {
     TestWorkflows.TestWorkflow1 workflow =
         testWorkflowRule
@@ -28,6 +37,7 @@ public class TerminateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void doubleTermination() {
     TestWorkflows.TestWorkflow1 workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflow1.class);
@@ -38,6 +48,7 @@ public class TerminateTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void absentReasonIsAllowed() {
     TestWorkflows.TestWorkflow1 workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.TestWorkflow1.class);

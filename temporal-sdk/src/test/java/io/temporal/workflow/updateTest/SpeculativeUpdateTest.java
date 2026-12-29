@@ -14,6 +14,7 @@ import io.temporal.serviceclient.StatusUtils;
 import io.temporal.testUtils.Eventually;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.Async;
 import io.temporal.workflow.CompletablePromise;
 import io.temporal.workflow.Workflow;
@@ -26,6 +27,13 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class SpeculativeUpdateTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestUpdateWorkflowImpl.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -34,6 +42,7 @@ public class SpeculativeUpdateTest {
           .build();
 
   @Test(timeout = 60000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void speculativeUpdateRejected() {
     assumeTrue(
         "Test Server doesn't support speculative update yet",

@@ -11,6 +11,9 @@ import io.temporal.common.converter.JacksonJsonPayloadConverter;
 import io.temporal.internal.Signal;
 import io.temporal.testing.internal.SDKTestOptions;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.ExportHistory;
+import io.temporal.testing.internal.history.ReplayFactory;
+import io.temporal.testing.internal.history.ReplaySessions;
 import io.temporal.worker.WorkerFactory;
 import io.temporal.workflow.Workflow;
 import io.temporal.workflow.shared.TestActivities;
@@ -19,6 +22,12 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ActivityHeartbeatThrottlingTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
 
   private static final Signal secondHeartbeatSent = new Signal();
 
@@ -34,6 +43,7 @@ public class ActivityHeartbeatThrottlingTest {
    * WorkerFactory#shutdown()} is closed.
    */
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void activityHeartbeatsGetThrottled() throws InterruptedException {
     TestWorkflows.NoArgsWorkflow workflow =
         testWorkflowRule.newWorkflowStub(TestWorkflows.NoArgsWorkflow.class);

@@ -9,6 +9,7 @@ import io.temporal.common.WorkflowExecutionHistory;
 import io.temporal.internal.common.SdkFlag;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
+import io.temporal.testing.internal.history.*;
 import io.temporal.workflow.*;
 import java.time.Duration;
 import org.junit.Assert;
@@ -18,6 +19,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class WorkflowCancellationScopeDeterminismTest {
+  public static class HistoryReplayFactory implements ReplayFactory {
+    @Override
+    public Session create() {
+      return ReplaySessions.defaults(TestWorkflowImpl.class);
+    }
+  }
+
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
       SDKTestWorkflowRule.newBuilder()
@@ -26,6 +34,7 @@ public class WorkflowCancellationScopeDeterminismTest {
           .build();
 
   @Test(timeout = 60000)
+  @ExportHistory(HistoryReplayFactory.class)
   public void replayCanceledWorkflow() throws Exception {
     for (int i = 0; i < 100; i++) {
       TestWorkflow testWorkflow = testWorkflowRule.newWorkflowStub(TestWorkflow.class);
@@ -49,6 +58,7 @@ public class WorkflowCancellationScopeDeterminismTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void replayTest() throws Exception {
     WorkflowReplayer.replayWorkflowExecutionFromResource(
         "cancellationScopeDeterminism.json", TestWorkflowImpl.class);
@@ -58,6 +68,7 @@ public class WorkflowCancellationScopeDeterminismTest {
       LoggerFactory.getLogger(WorkflowCancellationScopeDeterminismTest.class);
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void replayBackwardCompatibilityTest() throws Exception {
     // This test validates that a workflow which started before the
     // DETERMINISTIC_CANCELLATION_SCOPE_ORDER
@@ -79,6 +90,7 @@ public class WorkflowCancellationScopeDeterminismTest {
   }
 
   @Test
+  @ExportHistory(HistoryReplayFactory.class)
   public void testDeterministicCancellationScopeOrderFlagIsSetWithTimer() throws Exception {
     TestWorkflow testWorkflow = testWorkflowRule.newWorkflowStub(TestWorkflow.class);
 
