@@ -16,7 +16,6 @@ import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
 import io.temporal.workflow.shared.TestWorkflows.ITestNamedChild;
 import io.temporal.workflow.shared.TestWorkflows.TestNamedChild;
-import java.util.UUID;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -29,8 +28,6 @@ public class NamedChildTest {
           TestChildReExecuteWorkflow.class);
     }
   }
-
-  private static final String childReExecuteId = UUID.randomUUID().toString();
 
   @Rule
   public SDKTestWorkflowRule testWorkflowRule =
@@ -87,6 +84,7 @@ public class NamedChildTest {
 
     @Override
     public String execute(boolean parallel, WorkflowIdReusePolicy policy) {
+      String childReExecuteId = Workflow.randomUUID().toString();
       ChildWorkflowOptions options =
           ChildWorkflowOptions.newBuilder()
               .setWorkflowId(childReExecuteId)
