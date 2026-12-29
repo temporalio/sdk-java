@@ -113,7 +113,6 @@ public class SyncTest {
   }
 
   @Test
-  @ExportHistory(HistoryReplayFactory.class)
   public void testWorkflowTermination() throws InterruptedException {
     WorkflowStub client = testWorkflowRule.newUntypedWorkflowStubTimeoutOptions("TestWorkflow1");
     client.start(testWorkflowRule.getTaskQueue());

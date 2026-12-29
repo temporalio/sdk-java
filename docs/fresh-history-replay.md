@@ -20,6 +20,14 @@ Passing tests that observe no workflow executions are counted separately.
 The lane fails if no histories are exported, but individual passing tests
 may export none. Embedded-server-only tests are not enrolled.
 
+`WorkflowStubRespectRunIdTest#terminateFollowFirstRunId`,
+`SyncTest#testWorkflowTermination`, and
+`WorkflowClosedRunningActivityTest#activitySeesActivityNotExistException`
+remain ordinary tests. The SDK does not currently replay the histories they
+produce with a final `WORKFLOW_EXECUTION_TERMINATED` event. The last test
+is parameterized; enrollment is at method level, so its cancellation and
+timeout instances are also outside export.
+
 Replay uses the checkout-built application test classes and the same SDK
 build, with at most two live replay JVMs and a fresh application classloader
 and replay session per factory/configuration group. Each raw case must pass;

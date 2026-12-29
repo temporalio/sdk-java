@@ -26,7 +26,6 @@ public class WorkflowStubRespectRunIdTest {
       SDKTestWorkflowRule.newBuilder().setWorkflowTypes(AwaitingWorkflow.class).build();
 
   @Test
-  @ExportHistory(HistoryReplayFactory.class)
   public void terminateFollowFirstRunId() throws InterruptedException {
     TestWorkflowWithQuery workflow = testWorkflowRule.newWorkflowStub(TestWorkflowWithQuery.class);
     WorkflowClient.start(workflow::execute, "input1");
