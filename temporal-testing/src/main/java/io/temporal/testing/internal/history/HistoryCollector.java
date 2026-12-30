@@ -236,13 +236,11 @@ public final class HistoryCollector implements ClientInterceptor {
     for (Field field : diagnosticRules) {
       int order = field.getAnnotation(org.junit.Rule.class).order();
       if (sdkOrder == -1 || order == -1 || order <= sdkOrder) {
-        if (!HistoryCaptureOptions.requiresHostFinalization()) {
-          ambiguous.add(
-              field.getDeclaringClass().getName()
-                  + "#"
-                  + field.getName()
-                  + " (TestName must be explicitly ordered inside the SDK rule)");
-        }
+        ambiguous.add(
+            field.getDeclaringClass().getName()
+                + "#"
+                + field.getName()
+                + " (TestName must be explicitly ordered inside the SDK rule)");
       }
     }
     if (sdkRules != 1 || !ambiguous.isEmpty()) {
@@ -567,10 +565,6 @@ public final class HistoryCollector implements ClientInterceptor {
       manifest.put("source_revision", revision);
       if (schedules != null) {
         manifest.put("schedule_ownership", schedules.evidence());
-      }
-      if (HistoryCaptureOptions.requiresHostFinalization()) {
-        manifest.put("publication_policy", "requires_exact_host_outcome");
-        manifest.put("capture_session", HistoryCaptureOptions.captureSession());
       }
       manifest.put("test_id", test);
       manifest.put("replay_factory", factory);

@@ -25,38 +25,6 @@ import org.junit.runners.model.Statement;
 
 class HistoryCollectorTest {
   @Test
-  void unorderedDiagnosticsRequireASeparateHostQuarantine() {
-    String name = "temporal.test.historyQuarantineDir";
-    String previous = System.getProperty(name);
-    String session = "temporal.test.historyCaptureSession";
-    String previousSession = System.getProperty(session);
-    try {
-      System.setProperty(name, "host-only-quarantine");
-      System.setProperty(session, "");
-      assertThrows(IllegalArgumentException.class, HistoryCaptureOptions::directory);
-      System.setProperty(session, "11111111-1111-4111-8111-111111111111");
-      assertEquals("host-only-quarantine", HistoryCaptureOptions.directory());
-      assertTrue(HistoryCaptureOptions.requiresHostFinalization());
-      assertDoesNotThrow(() -> HistoryCollector.checkRules(UnorderedDiagnostic.class));
-      assertThrows(
-          IllegalArgumentException.class, () -> HistoryCollector.checkRules(AdditionalRule.class));
-      assertThrows(
-          IllegalArgumentException.class, () -> HistoryCollector.checkRules(ClassLifecycle.class));
-    } finally {
-      if (previous == null) {
-        System.clearProperty(name);
-      } else {
-        System.setProperty(name, previous);
-      }
-      if (previousSession == null) {
-        System.clearProperty(session);
-      } else {
-        System.setProperty(session, previousSession);
-      }
-    }
-  }
-
-  @Test
   void parameterizedDescriptionsResolveTheOriginalMethodAnnotation() {
     Description parameter =
         Description.createTestDescription(

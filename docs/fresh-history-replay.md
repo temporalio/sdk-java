@@ -5,8 +5,15 @@ captures histories from `@ExportHistory`-annotated JUnit tests in the SDK,
 Kotlin, and testing modules. This is the PR check, not a corpus publisher or an
 approved-corpus replay. It needs a JDK (21 in CI), Python 3.10+, and the
 repository's normal Gradle dependencies and dev server. Use a fresh work path
-with `-PfreshHistoryWork=...` when repeating the check. Local focused runs can
-opt in to `-PfreshHistoryTests=<class#method-regex>`; CI runs without this filter.
+with `-PfreshHistoryWork=...` when repeating the check. To inspect a focused
+capture locally, use Gradle's `--tests` on the module's capture task, for example:
+
+```sh
+./gradlew :temporal-sdk:freshHistoryCapture -PtestServer=dev-server \
+  -PfreshHistoryWork=build/fresh-timer --tests 'io.temporal.workflow.TimerTest'
+```
+
+That command only captures. Run `freshHistory` for the full strict replay check.
 
 The annotation on a compiled test is the enrollment rule. Select the same
 annotations and local dev-server profile for release collection; use the

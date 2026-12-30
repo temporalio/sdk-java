@@ -139,7 +139,7 @@ def run_shard(module, number, command, groups):
     observed = {}
     log = module / f"replay-{number}.log"
     env = {**os.environ, **PROFILE, "TEMPORAL_SERVICE_ADDRESS": "localhost:7233",
-           "TEMPORAL_TEST_HISTORY_DIR": "", "TEMPORAL_TEST_HISTORY_QUARANTINE_DIR": ""}
+           "TEMPORAL_TEST_HISTORY_DIR": ""}
     started = time.monotonic()
     with log.open("w") as output:
         result = subprocess.run([*command, str(plan)], env=env, stdout=output,
