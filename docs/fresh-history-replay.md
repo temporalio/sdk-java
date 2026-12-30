@@ -20,12 +20,11 @@ annotations and local dev-server profile for release collection; use the
 packaged artifact rather than the checkout SDK for the producing runtime in
 that context. This PR lane does not configure a release publisher.
 
-Capture requires passing JUnit outcomes and receipts accounting for every
-enrolled test instance and every recorded run. A run without a completed
-workflow task has no durable commands to replay and has a separate counter.
-Passing tests that observe no workflow executions are counted separately.
-The lane fails if no histories are exported, but individual passing tests
-may export none. Embedded-server-only tests are not enrolled.
+Capture requires passing JUnit outcomes for all enrolled methods. Capture or
+publication errors fail the Gradle test task. Individual tests may export no
+histories, including when a run has no completed workflow task and therefore
+no durable commands to replay. The lane fails if the aggregate export is
+empty. Embedded-server-only tests are not enrolled.
 
 `WorkflowStubRespectRunIdTest#terminateFollowFirstRunId`,
 `SyncTest#testWorkflowTermination`, and

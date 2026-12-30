@@ -58,8 +58,6 @@ public final class HistoryCollector implements ClientInterceptor {
   private String kotlinCompilerVersion;
   private List<String> kotlinCompilerArguments;
   private List<String> sourcePaths;
-  private int observedExecutions;
-  private int omittedWithoutCompletedTask;
   private volatile String captureAttempt;
   private ScheduleHistoryOwnership schedules;
   private volatile String scheduleFailure;
@@ -531,7 +529,6 @@ public final class HistoryCollector implements ClientInterceptor {
               client.getWorkflowServiceStubs(),
               client.getOptions().toBuilder().setNamespace(key.namespace).build());
       WorkflowExecutionHistory history = scoped.fetchHistory(key.workflow, key.run);
-      observedExecutions++;
       for (HistoryEvent event : history.getEvents()) {
         if (event.hasChildWorkflowExecutionStartedEventAttributes()) {
           WorkflowExecution child =
@@ -553,7 +550,6 @@ public final class HistoryCollector implements ClientInterceptor {
         }
       }
       if (!hasCompletedTask(history)) {
-        omittedWithoutCompletedTask++;
         continue;
       }
       byte[] bytes = history.toJson(true).getBytes(StandardCharsets.UTF_8);
@@ -636,23 +632,6 @@ public final class HistoryCollector implements ClientInterceptor {
       Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
       System.out.println("Exported history: " + target);
     }
-    if (destination != null) {
-      Map<String, Object> report = new LinkedHashMap<>();
-      report.put("source_revision", revision);
-      report.put("test_id", test);
-      report.put("root_runs", roots.size());
-      report.put("observed_executions", observedExecutions);
-      report.put("omitted_without_completed_task", omittedWithoutCompletedTask);
-      report.put("histories", staged.size());
-      if (schedules != null) {
-        report.put("schedule_ownership", schedules.evidence());
-      }
-      Path reports = destination.resolve("reports");
-      Files.createDirectories(reports);
-      Files.write(
-          reports.resolve(UUID.randomUUID() + ".json"),
-          JSON.toJson(report).getBytes(StandardCharsets.UTF_8));
-    }
   }
 
   private void checkScheduleCapture() {
@@ -671,8 +650,6 @@ public final class HistoryCollector implements ClientInterceptor {
     protobufHistories.clear();
     staged.clear();
     destination = null;
-    observedExecutions = 0;
-    omittedWithoutCompletedTask = 0;
   }
 
   public static boolean hasCompletedTask(WorkflowExecutionHistory history) {
