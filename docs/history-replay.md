@@ -1,29 +1,32 @@
 # Candidate-only history replay CI
 
-The draft workflow `.github/workflows/history-replay.yml` replays the reviewed
+The workflow `.github/workflows/history-replay.yml` replays the published
 Java/Kotlin corpus against the candidate SDK built from the current checkout.
 It does not collect new histories or modify SDK workflow implementations.
-The proposed corpus is [sdk-history-corpus#13](https://github.com/temporalio/sdk-history-corpus/pull/13).
 
 ## Corpus revision
 
-The workflow checks out `temporalio/sdk-history-corpus` at `main` and records
-the exact commit in the job summary. It is not a required merge check.
-To reproduce a run, check out the commit recorded in that summary.
+The workflow checks out `temporalio/sdk-history-corpus` at `main` once and records
+the exact commit in the job summary. It discovers each published `java/<version>`
+cohort (including Kotlin cases) in that checkout. All cohorts share one candidate
+SDK build, but each has its own producing dependency graph and replay reports.
+It is not a required merge check. To reproduce a run, check out the recorded
+commit and list its cohorts with `python3 scripts/history_ci.py list-releases "$CORPUS"`.
 
 ## Local replay
 
 With JDK 17 available for historical compilation/replay and JDK 21 for the SDK
-build, use the exact reviewed corpus files and their documented SDK source refs:
+build, use the exact published corpus files and their documented SDK source refs.
+Set `COHORT` to the directory of the release to replay:
 
 ```sh
-python3 scripts/history_ci.py validate "$CORPUS/java/1.42.0"
-python3 scripts/history_capture.py "$CORPUS/java/1.42.0" \
+python3 scripts/history_ci.py validate "$COHORT"
+python3 scripts/history_capture.py "$COHORT" \
   --work "$FRESH_PRODUCER_WORK"
 ./gradlew --no-daemon --max-workers=2 -p scripts/history_capture \
   -PhistoryWork="$FRESH_PRODUCER_WORK" verifyArtifacts
 ./gradlew --no-daemon --max-workers=2 -I scripts/history_replay.gradle historyReplayInputs
-python3 scripts/history_ci.py replay "$CORPUS/java/1.42.0" \
+python3 scripts/history_ci.py replay "$COHORT" \
   --compile-classpath "$FRESH_PRODUCER_WORK/published-replay-classpath.txt" \
   --kotlin-compiler-classpath "$FRESH_PRODUCER_WORK/kotlin-compiler-classpath.txt" \
   --classpath build/history-replay-inputs/candidate-classpath.txt \

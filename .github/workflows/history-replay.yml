@@ -44,13 +44,6 @@ jobs:
           persist-credentials: false
       - name: Record corpus revision
         run: git -C history-corpus log -1 --format='Corpus revision %H' >> "$GITHUB_STEP_SUMMARY"
-      - name: Prepare pinned historical sources and dependencies
-        run: |
-          python scripts/history_ci.py validate history-corpus/java/1.42.0
-          python scripts/history_capture.py history-corpus/java/1.42.0 \
-            --work build/history-producer
-          ./gradlew --no-daemon --max-workers=2 -p scripts/history_capture \
-            -PhistoryWork="$PWD/build/history-producer" verifyArtifacts
       - name: Build candidate SDK
         run: ./gradlew --no-daemon --max-workers=2 -I scripts/history_replay.gradle historyReplayInputs
       - name: Start local server for official worker cleanup
@@ -67,15 +60,26 @@ jobs:
           python scripts/history_ci.py wait-server build/history-replay-server/temporal
       - name: Strict candidate-only replay
         run: |
-          python scripts/history_ci.py replay history-corpus/java/1.42.0 \
-            --compile-classpath build/history-producer/published-replay-classpath.txt \
-            --classpath build/history-replay-inputs/candidate-classpath.txt \
-            --kotlin-compiler-classpath build/history-producer/kotlin-compiler-classpath.txt \
-            --java "$JAVA_HOME_17_X64/bin/java" --javac "$JAVA_HOME_17_X64/bin/javac" \
-            --candidate-revision "$(git rev-parse HEAD)" --require-sdk-version \
-              "$(sed -n 's/^temporal-client-version=//p' temporal-serviceclient/build/resources/main/io/temporal/version.properties)" \
-            --shards 4 --group-timeout 60 --shard-timeout 600 \
-            --target 127.0.0.1:7333 --work build/history-replay
+          releases="$(python scripts/history_ci.py list-releases history-corpus)"
+          candidate_revision="$(git rev-parse HEAD)"
+          candidate_version="$(sed -n 's/^temporal-client-version=//p' temporal-serviceclient/build/resources/main/io/temporal/version.properties)"
+          mkdir -p build/history-replay
+          while IFS= read -r release; do
+            cohort="history-corpus/java/$release"
+            producer="$PWD/build/history-producer/$release"
+            echo "Replaying Java/Kotlin release $release"
+            python scripts/history_capture.py "$cohort" --work "$producer"
+            ./gradlew --no-daemon --max-workers=2 -p scripts/history_capture \
+              -PhistoryWork="$producer" verifyArtifacts
+            python scripts/history_ci.py replay "$cohort" \
+              --compile-classpath "$producer/published-replay-classpath.txt" \
+              --classpath build/history-replay-inputs/candidate-classpath.txt \
+              --kotlin-compiler-classpath "$producer/kotlin-compiler-classpath.txt" \
+              --java "$JAVA_HOME_17_X64/bin/java" --javac "$JAVA_HOME_17_X64/bin/javac" \
+              --candidate-revision "$candidate_revision" --require-sdk-version "$candidate_version" \
+              --shards 4 --group-timeout 60 --shard-timeout 600 \
+              --target 127.0.0.1:7333 --work "build/history-replay/$release"
+          done <<< "$releases"
       - name: Stop owned cleanup server
         if: always()
         run: |
@@ -88,12 +92,12 @@ jobs:
         with:
           name: java-history-replay
           path: |
-            build/history-replay/report.json
-            build/history-replay/compilation.json
-            build/history-replay/shard-*/*.json
-            build/history-replay/shard-*/*.log
-            build/history-replay/source-*/*.json
-            build/history-replay/source-*/*.log
-            build/history-replay/*.log
+            build/history-replay/*/report.json
+            build/history-replay/*/compilation.json
+            build/history-replay/*/shard-*/*.json
+            build/history-replay/*/shard-*/*.log
+            build/history-replay/*/source-*/*.json
+            build/history-replay/*/source-*/*.log
+            build/history-replay/*/*.log
             build/history-replay-inputs/provenance.json
             build/history-replay-server/server.log

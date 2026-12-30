@@ -16,6 +16,27 @@ SDK_REPOSITORY = "temporalio/sdk-java"
 SDK_REMOTE = "https://github.com/temporalio/sdk-java.git"
 
 
+def release_cohorts(corpus):
+    java = corpus / "java"
+    cohorts = []
+    for directory in sorted(java.iterdir()):
+        if not directory.is_dir() or not re.fullmatch(
+                r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?", directory.name):
+            continue
+        if directory.is_symlink():
+            raise ValueError(f"Release cohort must be in the corpus snapshot: {directory}")
+        for name in ("release.json", "case-index.json", "sources.json"):
+            if not (directory / name).is_file():
+                raise ValueError(f"Incomplete Java/Kotlin release cohort: missing {directory / name}")
+        release = json.loads((directory / "release.json").read_text())
+        if release["sdk_version"] != directory.name:
+            raise ValueError(f"Release version does not match cohort directory: {directory}")
+        cohorts.append(directory.name)
+    if not cohorts:
+        raise ValueError(f"No published Java/Kotlin release cohorts in {java}")
+    return cohorts
+
+
 def validate(directory):
     directory = directory.resolve()
     cases = history_corpus.cases(directory)
@@ -112,6 +133,8 @@ def wait_server(executable, target, timeout=30):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    discover = commands.add_parser("list-releases")
+    discover.add_argument("corpus", type=Path)
     check = commands.add_parser("validate")
     check.add_argument("directory", type=Path)
     fetch = commands.add_parser("fetch-sources")
@@ -125,7 +148,9 @@ def main():
     server.add_argument("--target", default="127.0.0.1:7333")
     history_replay.add_arguments(commands.add_parser("replay"))
     args = parser.parse_args()
-    if args.command == "validate":
+    if args.command == "list-releases":
+        print("\n".join(release_cohorts(args.corpus)))
+    elif args.command == "validate":
         cases = validate(args.directory)
         source_pins(args.directory, cases)
         print(f"Validated {len(cases)} original final-byte cases")

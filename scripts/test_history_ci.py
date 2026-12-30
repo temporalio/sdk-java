@@ -38,6 +38,30 @@ class HistoryCiTest(unittest.TestCase):
         }))
         return case.resolve()
 
+    def test_discovers_all_java_release_cohorts_in_the_same_snapshot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "java/README.md").parent.mkdir()
+            (root / "java/README.md").touch()
+            (root / "java/notes").mkdir()
+            (root / "go/1.44.0").mkdir(parents=True)
+            for release in ("1.43.0", "1.42.0"):
+                cohort = root / "java" / release
+                self.fixture(cohort)
+                (cohort / "release.json").write_text(json.dumps({"sdk_version": release}))
+            self.assertEqual(history_ci.release_cohorts(root), ["1.42.0", "1.43.0"])
+
+    def test_discovery_rejects_empty_and_incomplete_release_sets(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            java = root / "java"
+            java.mkdir()
+            with self.assertRaisesRegex(ValueError, "No published"):
+                history_ci.release_cohorts(root)
+            (java / "1.42.0").mkdir()
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                history_ci.release_cohorts(root)
+
     def test_final_manifest_bytes_are_checked_too(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
