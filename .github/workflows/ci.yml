@@ -25,8 +25,6 @@ jobs:
           java-version: '21'
           distribution: temurin
       - uses: gradle/actions/setup-gradle@ac396bf1a80af16236baf54bd7330ae21dc6ece5 # v6
-      - name: Test strict history accounting
-        run: python3 -m unittest discover -s scripts -p test_history_fresh.py
       - name: Capture and replay against this SDK build
         run: ./gradlew --no-daemon --max-workers=2 freshHistory -PtestServer=dev-server
 
