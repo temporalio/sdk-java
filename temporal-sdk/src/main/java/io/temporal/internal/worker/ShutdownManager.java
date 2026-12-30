@@ -64,6 +64,27 @@ public class ShutdownManager implements Closeable {
     return limitedWait(executorToShutdown, executorName, timeout);
   }
 
+  /**
+   * Timed wait for {@code beforeShutdown} -&gt; executorToShutdown.shutdown() -&gt; timed wait for
+   * graceful termination -&gt; executorToShutdown.shutdownNow(). Both waits share {@code timeout}.
+   * The executor is shut down when {@code beforeShutdown} completes, normally or not, or when the
+   * timeout expires.
+   */
+  public CompletableFuture<Void> shutdownExecutorAfter(
+      CompletableFuture<?> beforeShutdown,
+      ExecutorService executorToShutdown,
+      String executorName,
+      Duration timeout) {
+    Deadline deadline = Deadline.after(timeout.toMillis(), TimeUnit.MILLISECONDS);
+    return waitForCompletionUntil(beforeShutdown.handle((r, e) -> true), deadline)
+        .thenCompose(
+            ignored ->
+                shutdownExecutor(
+                    executorToShutdown,
+                    executorName,
+                    Duration.ofMillis(Math.max(0, deadline.timeRemaining(TimeUnit.MILLISECONDS)))));
+  }
+
   /** executorToShutdown.shutdown() -&gt; unlimited wait for graceful termination */
   public CompletableFuture<Void> shutdownExecutorUntimed(
       ExecutorService executorToShutdown, String executorName) {

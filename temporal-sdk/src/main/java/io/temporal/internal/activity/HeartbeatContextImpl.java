@@ -42,6 +42,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -88,6 +89,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
   private final ActivityInfo info;
   private final String identity;
   private final ScheduledExecutorService heartbeatExecutor;
+  private final ScheduledHeartbeats scheduledHeartbeats;
   private final long heartbeatIntervalMillis;
   private final DataConverter dataConverter;
   private final DataConverter heartbeatDataConverter;
@@ -126,6 +128,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
       ActivityInfo info,
       DataConverter dataConverter,
       ScheduledExecutorService heartbeatExecutor,
+      ScheduledHeartbeats scheduledHeartbeats,
       Scope metricsScope,
       String identity,
       Duration maxHeartbeatThrottleInterval,
@@ -138,6 +141,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
         info,
         dataConverter,
         heartbeatExecutor,
+        scheduledHeartbeats,
         metricsScope,
         identity,
         maxHeartbeatThrottleInterval,
@@ -153,6 +157,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
       ActivityInfo info,
       DataConverter dataConverter,
       ScheduledExecutorService heartbeatExecutor,
+      ScheduledHeartbeats scheduledHeartbeats,
       Scope metricsScope,
       String identity,
       Duration maxHeartbeatThrottleInterval,
@@ -173,6 +178,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
     this.identity = identity;
     this.prevAttemptHeartbeatDetails = info.getHeartbeatDetails();
     this.heartbeatExecutor = heartbeatExecutor;
+    this.scheduledHeartbeats = scheduledHeartbeats;
     this.heartbeatIntervalMillis =
         getHeartbeatIntervalMs(
             info.getHeartbeatTimeout(),
@@ -190,7 +196,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
    */
   @Override
   public <V> void heartbeat(V details) throws ActivityCompletionException {
-    if (heartbeatExecutor.isShutdown()) {
+    if (heartbeatExecutor.isShutdown() || scheduledHeartbeats.isShuttingDown()) {
       throw new ActivityWorkerShutdownException(info);
     }
     requestOffloadAbandon();
@@ -273,10 +279,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
     lock.lock();
     pendingAbandons.decrementAndGet();
     try {
-      if (scheduledHeartbeat != null) {
-        scheduledHeartbeat.cancel(false);
-        scheduledHeartbeat = null;
-      }
+      cancelScheduledHeartbeatLocked();
       heartbeatTimeoutDeadlineNanos = 0;
       hasOutstandingHeartbeat = false;
     } finally {
@@ -322,7 +325,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
       }
       hasOutstandingHeartbeat = false;
       if (payloadLimitFailure != null) {
-        scheduledHeartbeat = null;
+        clearScheduledHeartbeatLocked();
         return;
       }
       nextHeartbeatDelay = heartbeatIntervalMillis;
@@ -333,7 +336,7 @@ class HeartbeatContextImpl implements HeartbeatContext {
         heartbeatTimeoutDeadlineNanos = computeHeartbeatTimeoutDeadlineNanos();
       }
     } catch (HeartbeatAbandonedException e) {
-      scheduledHeartbeat = null;
+      clearScheduledHeartbeatLocked();
       return;
     } catch (StatusRuntimeException e) {
       // Not rethrowing to not fail activity implementation on intermittent connection or Temporal
@@ -349,26 +352,70 @@ class HeartbeatContextImpl implements HeartbeatContext {
   }
 
   private void scheduleNextHeartbeatLocked(long delay) {
-    scheduledHeartbeat =
-        heartbeatExecutor.schedule(
-            () -> {
-              lock.lock();
-              try {
-                if (hasOutstandingHeartbeat) {
-                  doHeartBeatLocked(lastDetails);
-                } else {
-                  // if no new heartbeats have been submitted in the previous time interval, we
-                  // don't need to throttle
-                  // and the next heartbeat should go immediately without following a schedule.
-                  scheduledHeartbeat = null;
+    if (!scheduledHeartbeats.add(this)) {
+      // The worker is shutting down, so heartbeats are not throttled anymore.
+      clearScheduledHeartbeatLocked();
+      return;
+    }
+    try {
+      scheduledHeartbeat =
+          heartbeatExecutor.schedule(
+              () -> {
+                lock.lock();
+                try {
+                  if (hasOutstandingHeartbeat) {
+                    doHeartBeatLocked(lastDetails);
+                  } else {
+                    // if no new heartbeats have been submitted in the previous time interval, we
+                    // don't need to throttle
+                    // and the next heartbeat should go immediately without following a schedule.
+                    clearScheduledHeartbeatLocked();
+                  }
+                } finally {
+                  lock.unlock();
+                  reportPendingPayloadLimitFailure();
                 }
-              } finally {
-                lock.unlock();
-                reportPendingPayloadLimitFailure();
-              }
-            },
-            delay,
-            TimeUnit.MILLISECONDS);
+              },
+              delay,
+              TimeUnit.MILLISECONDS);
+    } catch (RejectedExecutionException e) {
+      // The heartbeat executor is shut down. The heartbeat call that follows is rejected with an
+      // ActivityWorkerShutdownException.
+      clearScheduledHeartbeatLocked();
+    }
+  }
+
+  private void cancelScheduledHeartbeatLocked() {
+    if (scheduledHeartbeat != null) {
+      scheduledHeartbeat.cancel(false);
+      clearScheduledHeartbeatLocked();
+    }
+  }
+
+  private void clearScheduledHeartbeatLocked() {
+    scheduledHeartbeat = null;
+    scheduledHeartbeats.remove(this);
+  }
+
+  /**
+   * Sends the heartbeat held back by throttling now instead of at the end of the throttle interval.
+   * Called after {@link ScheduledHeartbeats#startShutdown()}, before the worker shuts down the
+   * heartbeat executor, which cancels the scheduled heartbeats.
+   */
+  void flushForShutdown() {
+    lock.lock();
+    try {
+      if (scheduledHeartbeat == null) {
+        return;
+      }
+      cancelScheduledHeartbeatLocked();
+      if (hasOutstandingHeartbeat) {
+        doHeartBeatLocked(lastDetails);
+      }
+    } finally {
+      lock.unlock();
+      reportPendingPayloadLimitFailure();
+    }
   }
 
   private long computeHeartbeatTimeoutDeadlineNanos() {

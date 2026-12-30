@@ -5,6 +5,7 @@ import static org.junit.Assert.*;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 import static org.mockito.Mockito.times;
 
@@ -22,6 +23,7 @@ import io.temporal.api.workflowservice.v1.RespondActivityTaskFailedResponse;
 import io.temporal.api.workflowservice.v1.WorkflowServiceGrpc;
 import io.temporal.client.ActivityCanceledException;
 import io.temporal.client.ActivityCompletionException;
+import io.temporal.client.ActivityWorkerShutdownException;
 import io.temporal.client.WorkflowClient;
 import io.temporal.common.CancellationToken;
 import io.temporal.common.converter.CodecDataConverter;
@@ -50,6 +52,7 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.testUtils.Eventually;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -59,7 +62,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -74,12 +79,14 @@ public class HeartbeatContextImplTest {
   private static final long TEST_BUFFER_MILLIS = 200;
 
   private ScheduledExecutorService heartbeatExecutor;
+  private ScheduledHeartbeats scheduledHeartbeats;
   private WorkflowServiceStubs service;
   private WorkflowServiceGrpc.WorkflowServiceBlockingStub blockingStub;
 
   @Before
   public void setUp() {
     heartbeatExecutor = Executors.newScheduledThreadPool(1);
+    scheduledHeartbeats = new ScheduledHeartbeats();
     service = mock(WorkflowServiceStubs.class);
     blockingStub = mock(WorkflowServiceGrpc.WorkflowServiceBlockingStub.class);
     when(service.blockingStub()).thenReturn(blockingStub);
@@ -387,6 +394,123 @@ public class HeartbeatContextImplTest {
   }
 
   @Test
+  public void flushForShutdownSendsTheThrottledHeartbeatRightAway() {
+    when(blockingStub.recordActivityTaskHeartbeat(any()))
+        .thenReturn(RecordActivityTaskHeartbeatResponse.getDefaultInstance());
+    // Throttles the heartbeats for the 30 second default interval.
+    HeartbeatContextImpl ctx =
+        createHeartbeatContext(activityInfoWithHeartbeatTimeout(Duration.ZERO));
+    ctx.heartbeat("sent");
+    ctx.heartbeat("throttled");
+    verify(blockingStub, times(1)).recordActivityTaskHeartbeat(any());
+
+    assertEquals(Collections.singletonList(ctx), scheduledHeartbeats.startShutdown());
+    ctx.flushForShutdown();
+
+    assertEquals(Arrays.asList("sent", "throttled"), sentHeartbeatDetails(2));
+    assertThrows(ActivityWorkerShutdownException.class, () -> ctx.heartbeat("after-shutdown"));
+    assertTrue(scheduledHeartbeats.startShutdown().isEmpty());
+  }
+
+  @Test
+  public void noHeartbeatIsScheduledOnceTheShutdownStarted() {
+    when(blockingStub.recordActivityTaskHeartbeat(any()))
+        .thenReturn(RecordActivityTaskHeartbeatResponse.getDefaultInstance());
+    HeartbeatContextImpl ctx =
+        createHeartbeatContext(
+            activityInfoWithHeartbeatTimeout(Duration.ZERO),
+            Duration.ofMillis(100),
+            Duration.ofMillis(100));
+    ctx.heartbeat("sent");
+    ctx.heartbeat("throttled");
+
+    scheduledHeartbeats.startShutdown();
+
+    // The throttled heartbeat is sent when its interval ends, and no further one is scheduled after
+    // it, so a shutdown that missed it can't be held up or cancel heartbeat details.
+    assertEquals(Arrays.asList("sent", "throttled"), sentHeartbeatDetails(2));
+    Eventually.assertEventually(
+        Duration.ofSeconds(5),
+        () -> assertTrue(((ScheduledThreadPoolExecutor) heartbeatExecutor).getQueue().isEmpty()));
+    assertTrue(scheduledHeartbeats.startShutdown().isEmpty());
+  }
+
+  @Test
+  public void factoryFlushSendsTheHeartbeatQueuedByAnAsyncCompletedActivity() throws Exception {
+    when(blockingStub.recordActivityTaskHeartbeat(any()))
+        .thenReturn(RecordActivityTaskHeartbeatResponse.getDefaultInstance());
+    WorkflowClient client = mock(WorkflowClient.class);
+    when(client.getWorkflowServiceStubs()).thenReturn(service);
+    ActivityExecutionContextFactoryImpl factory =
+        new ActivityExecutionContextFactoryImpl(
+            client,
+            "test-identity",
+            "test-namespace",
+            Duration.ofSeconds(60),
+            Duration.ofSeconds(30),
+            GlobalDataConverter.get(),
+            heartbeatExecutor,
+            null,
+            () -> PayloadErrorLimits.NONE);
+    InternalActivityExecutionContext context =
+        factory.createContext(
+            activityInfoWithHeartbeatTimeout(Duration.ZERO), new Object(), new NoopScope());
+    context.heartbeat("sent");
+    context.heartbeat("queued-before-return");
+    // The activity returns for async completion, which removes it from the running activities.
+    context.asyncCompletionStarted();
+    assertTrue(factory.cleanupContext(new byte[] {1, 2, 3}, false));
+
+    factory.flushHeartbeatsForShutdown().get(5, TimeUnit.SECONDS);
+
+    // The heartbeat is sent by the time the flush completes, before the executor is shut down.
+    ArgumentCaptor<RecordActivityTaskHeartbeatRequest> requestCaptor =
+        ArgumentCaptor.forClass(RecordActivityTaskHeartbeatRequest.class);
+    verify(blockingStub, times(2)).recordActivityTaskHeartbeat(requestCaptor.capture());
+    assertEquals(
+        "queued-before-return",
+        GlobalDataConverter.get()
+            .fromPayloads(
+                0,
+                Optional.of(requestCaptor.getAllValues().get(1).getDetails()),
+                String.class,
+                String.class));
+  }
+
+  @Test
+  public void heartbeatDoesNotThrowWhenTheExecutorRejectsTheNextHeartbeat() {
+    when(blockingStub.recordActivityTaskHeartbeat(any()))
+        .thenReturn(RecordActivityTaskHeartbeatResponse.getDefaultInstance());
+    // The executor is shut down after the heartbeat call checked it, when the next heartbeat is
+    // scheduled.
+    heartbeatExecutor.shutdownNow();
+    heartbeatExecutor = mock(ScheduledExecutorService.class);
+    when(heartbeatExecutor.schedule(any(Runnable.class), anyLong(), any()))
+        .thenThrow(new RejectedExecutionException());
+    HeartbeatContextImpl ctx =
+        createHeartbeatContext(activityInfoWithHeartbeatTimeout(Duration.ZERO));
+
+    ctx.heartbeat("sent");
+
+    assertEquals(Collections.singletonList("sent"), sentHeartbeatDetails(1));
+  }
+
+  /** Waits for {@code count} heartbeats to be sent and returns their details. */
+  private List<String> sentHeartbeatDetails(int count) {
+    ArgumentCaptor<RecordActivityTaskHeartbeatRequest> requestCaptor =
+        ArgumentCaptor.forClass(RecordActivityTaskHeartbeatRequest.class);
+    verify(blockingStub, timeout(5000).times(count))
+        .recordActivityTaskHeartbeat(requestCaptor.capture());
+    List<String> details = new ArrayList<>();
+    for (RecordActivityTaskHeartbeatRequest request : requestCaptor.getAllValues()) {
+      details.add(
+          GlobalDataConverter.get()
+              .fromPayloads(0, Optional.of(request.getDetails()), String.class, String.class));
+    }
+    return details;
+  }
+
+  @Test
   public void aHeartbeatOverThePayloadErrorLimitFailsTheActivityAndCancelsIt() {
     PayloadLimitViolation violation =
         new PayloadLimitViolation("details", LimitClass.BLOB, LimitSeverity.ERROR, 1000, 100);
@@ -482,6 +606,7 @@ public class HeartbeatContextImplTest {
             activityInfoWithHeartbeatTimeout(Duration.ZERO),
             GlobalDataConverter.get(),
             heartbeatExecutor,
+            scheduledHeartbeats,
             new NoopScope(),
             "test-identity",
             Duration.ofMillis(50),
@@ -569,6 +694,7 @@ public class HeartbeatContextImplTest {
         info,
         GlobalDataConverter.get(),
         heartbeatExecutor,
+        scheduledHeartbeats,
         new NoopScope(),
         "test-identity",
         Duration.ofSeconds(60),
@@ -592,6 +718,7 @@ public class HeartbeatContextImplTest {
         info,
         GlobalDataConverter.get(),
         heartbeatExecutor,
+        scheduledHeartbeats,
         new NoopScope(),
         "test-identity",
         maxHeartbeatThrottleInterval,
@@ -823,6 +950,7 @@ public class HeartbeatContextImplTest {
         activityInfoWithHeartbeatTimeout(Duration.ZERO),
         converter,
         heartbeatExecutor,
+        scheduledHeartbeats,
         new NoopScope(),
         "test-identity",
         Duration.ofSeconds(60),

@@ -103,6 +103,9 @@ to docs, or any other relevant information.
   operation, instead of failing to store it.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
+- A graceful worker shutdown now sends activity heartbeats held back by throttling right away,
+  instead of waiting up to 5 seconds for them and then dropping the ones not yet due. A
+  `shutdownNow()` no longer waits for them.
 - **Experimental**: Clients and workers with external storage configured no longer hang on a
   message with thousands of payloads queued behind slower store or retrieve calls. Until now these
   could overflow the stack, and the operation never completed.
