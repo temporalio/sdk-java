@@ -2,7 +2,6 @@ package io.temporal.internal.worker;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.uber.m3.tally.Scope;
-import io.temporal.api.common.v1.Payload;
 import io.temporal.api.nexus.v1.Response;
 import io.temporal.api.nexus.v1.StartOperationRequest;
 import io.temporal.api.nexus.v1.StartOperationResponse;
@@ -14,6 +13,7 @@ import io.temporal.api.worker.v1.WorkerCommandResult;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.common.converter.GlobalDataConverter;
 import io.temporal.internal.logging.PrefixedMdc;
+import io.temporal.internal.payload.visitor.SystemNexusPayloads;
 import io.temporal.serviceclient.Version;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.tuning.FixedSizeSlotSupplier;
@@ -99,8 +99,7 @@ public final class WorkerCommandTaskHandler implements NexusTaskHandler {
                 StartOperationResponse.newBuilder()
                     .setSyncSuccess(
                         StartOperationResponse.Sync.newBuilder()
-                            .setPayload(
-                                Payload.newBuilder().setData(response.build().toByteString()))))
+                            .setPayload(SystemNexusPayloads.pack(response.build()))))
             .build());
   }
 
