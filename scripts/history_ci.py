@@ -12,16 +12,8 @@ import history_corpus
 import history_replay
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = ROOT / ".github/history-corpus-revision"
 SDK_REPOSITORY = "temporalio/sdk-java"
 SDK_REMOTE = "https://github.com/temporalio/sdk-java.git"
-
-
-def approved_revision(path=PIN):
-    revision = path.read_text().strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", revision):
-        raise ValueError(f"{path} must contain a full reviewed corpus commit SHA")
-    return revision
 
 
 def validate(directory):
@@ -120,9 +112,6 @@ def wait_server(executable, target, timeout=30):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    ref = commands.add_parser("ref")
-    ref.add_argument("--pin", type=Path, default=PIN)
-    ref.add_argument("--github-output", type=Path)
     check = commands.add_parser("validate")
     check.add_argument("directory", type=Path)
     fetch = commands.add_parser("fetch-sources")
@@ -136,13 +125,7 @@ def main():
     server.add_argument("--target", default="127.0.0.1:7333")
     history_replay.add_arguments(commands.add_parser("replay"))
     args = parser.parse_args()
-    if args.command == "ref":
-        revision = approved_revision(args.pin)
-        if args.github_output:
-            with args.github_output.open("a") as output:
-                output.write("sha=" + revision + "\n")
-        print(revision)
-    elif args.command == "validate":
+    if args.command == "validate":
         cases = validate(args.directory)
         source_pins(args.directory, cases)
         print(f"Validated {len(cases)} original final-byte cases")

@@ -35,16 +35,15 @@ jobs:
         uses: gradle/actions/setup-gradle@ac396bf1a80af16236baf54bd7330ae21dc6ece5 # v6
       - name: Test replay orchestration
         run: python -m unittest discover -s scripts -p 'test_history_*.py' -v
-      - name: Read approved corpus revision
-        id: history-ref
-        run: python scripts/history_ci.py ref --github-output "$GITHUB_OUTPUT"
-      - name: Checkout trusted corpus
+      - name: Check out the merged corpus
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: temporalio/sdk-history-corpus
-          ref: ${{ steps.history-ref.outputs.sha }}
+          ref: main
           path: history-corpus
           persist-credentials: false
+      - name: Record corpus revision
+        run: git -C history-corpus log -1 --format='Corpus revision %H' >> "$GITHUB_STEP_SUMMARY"
       - name: Prepare pinned historical sources and dependencies
         run: |
           python scripts/history_ci.py validate history-corpus/java/1.42.0

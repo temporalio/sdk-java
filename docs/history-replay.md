@@ -5,11 +5,11 @@ Java/Kotlin corpus against the candidate SDK built from the current checkout.
 It does not collect new histories or modify SDK workflow implementations.
 The proposed corpus is [sdk-history-corpus#13](https://github.com/temporalio/sdk-history-corpus/pull/13).
 
-## Activation gate
+## Corpus revision
 
-`.github/history-corpus-revision` contains the full approved corpus commit SHA.
-Update it in a reviewed SDK PR after the corpus change is merged. The workflow
-rejects an invalid pin and is not a required merge check.
+The workflow checks out `temporalio/sdk-history-corpus` at `main` and records
+the exact commit in the job summary. It is not a required merge check.
+To reproduce a run, check out the commit recorded in that summary.
 
 ## Local replay
 
