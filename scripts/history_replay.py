@@ -292,6 +292,7 @@ def replay(args):
             "-cp", str(launcher) + os.pathsep + runtime, SHARD_MAIN, str(plan_file),
         ]
         (work / "command.json").write_text(json.dumps(command, indent=2) + "\n")
+        # Historical support may still recognize the retired quarantine opt-in.
         environment = {**os.environ, **plan["environment"], "TEMPORAL_SERVICE_ADDRESS": args.target,
                        "TEMPORAL_TEST_HISTORY_DIR": "", "TEMPORAL_TEST_HISTORY_QUARANTINE_DIR": "",
                        "JAVA_TOOL_OPTIONS": "-Xmx512m -Djava.io.tmpdir=" + str(temporary)}
