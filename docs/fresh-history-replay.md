@@ -2,7 +2,7 @@
 
 `./gradlew --no-daemon --max-workers=2 freshHistory -PtestServer=dev-server`
 captures histories from `@ExportHistory`-annotated JUnit tests in the SDK,
-Kotlin, and testing modules. This is the PR check, not a corpus publisher or an
+Kotlin, and testing modules. This is an advisory PR check, not a corpus publisher or an
 approved-corpus replay. It needs a JDK (21 in CI), Python 3.10+, and the
 repository's normal Gradle dependencies and dev server. Use a fresh work path
 with `-PfreshHistoryWork=...` when repeating the check. To inspect a focused
