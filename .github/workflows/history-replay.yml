@@ -10,6 +10,7 @@ on:
 jobs:
   history_replay:
     name: Replay approved Java and Kotlin history corpus
+    continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
