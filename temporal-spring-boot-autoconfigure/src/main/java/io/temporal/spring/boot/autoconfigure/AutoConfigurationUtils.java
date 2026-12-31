@@ -41,6 +41,10 @@ class AutoConfigurationUtils {
                 + "Explicitly name 'mainDataConverter' the one bean "
                 + "that should be used by Temporal Spring Boot AutoConfiguration.");
       }
+    } else {
+      if (mainDataConverter != null) {
+        chosenDataConverter = mainDataConverter;
+      }
     }
     return chosenDataConverter;
   }
