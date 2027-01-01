@@ -66,6 +66,15 @@ public enum SdkFlag {
    * Bug: https://github.com/temporalio/sdk-java/issues/3163
    */
   MUTABLE_SIDE_EFFECT_REPLAY_RECOVERY(7),
+  /*
+   * Changes behavior of Promise.allOf to fail if an input promise had already failed before the
+   * call.
+   *
+   * Enabled: (pending)
+   *
+   * Bug: https://github.com/temporalio/sdk-java/issues/2046
+   */
+  FAIL_ALL_OF_ON_COMPLETED_FAILURE(8),
   UNKNOWN(Integer.MAX_VALUE);
 
   private final int value;
