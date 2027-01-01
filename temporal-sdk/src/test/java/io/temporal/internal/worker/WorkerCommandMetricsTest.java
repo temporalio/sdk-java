@@ -29,6 +29,9 @@ import io.temporal.api.enums.v1.TaskQueueKind;
 import io.temporal.api.nexus.v1.Request;
 import io.temporal.api.nexus.v1.StartOperationRequest;
 import io.temporal.api.nexusservices.workerservice.v1.ExecuteCommandsRequest;
+import io.temporal.api.nexusservices.workerservice.v1.ExecuteCommandsResponse;
+import io.temporal.api.worker.v1.CancelActivityCommand;
+import io.temporal.api.worker.v1.WorkerCommand;
 import io.temporal.api.workflowservice.v1.*;
 import io.temporal.common.reporter.MicrometerClientStatsReporter;
 import io.temporal.internal.common.env.EnvironmentVariableUtils;
@@ -84,6 +87,15 @@ public class WorkerCommandMetricsTest {
     String namespace = "test-namespace";
     String queue = "temporal-sys/worker-commands/test-namespace/test-group";
     ByteString taskToken = ByteString.copyFromUtf8("test-token");
+    ExecuteCommandsRequest commands =
+        failRpcs
+            ? ExecuteCommandsRequest.getDefaultInstance()
+            : ExecuteCommandsRequest.newBuilder()
+                .addCommands(
+                    WorkerCommand.newBuilder()
+                        .setCancelActivity(
+                            CancelActivityCommand.newBuilder().setTaskToken(taskToken)))
+                .build();
     CompletableFuture<PollNexusTaskQueueRequest> pollRequest = new CompletableFuture<>();
     CompletableFuture<RespondNexusTaskCompletedRequest> replyRequest = new CompletableFuture<>();
     AtomicInteger polls = new AtomicInteger();
@@ -150,10 +162,7 @@ public class WorkerCommandMetricsTest {
                                               .setOperation("test-operation")
                                               .setPayload(
                                                   Payload.newBuilder()
-                                                      .setData(
-                                                          ExecuteCommandsRequest
-                                                              .getDefaultInstance()
-                                                              .toByteString()))))
+                                                      .setData(commands.toByteString()))))
                               .build());
                       observer.onCompleted();
                     }
@@ -219,7 +228,24 @@ public class WorkerCommandMetricsTest {
         PollNexusTaskQueueRequest poll = pollRequest.get(5, TimeUnit.SECONDS);
         assertEquals(queue, poll.getTaskQueue().getName());
         assertEquals(TaskQueueKind.TASK_QUEUE_KIND_WORKER_COMMANDS, poll.getTaskQueue().getKind());
-        assertEquals(taskToken, replyRequest.get(5, TimeUnit.SECONDS).getTaskToken());
+        RespondNexusTaskCompletedRequest reply = replyRequest.get(5, TimeUnit.SECONDS);
+        assertEquals(taskToken, reply.getTaskToken());
+        Payload payload = reply.getResponse().getStartOperation().getSyncSuccess().getPayload();
+        assertEquals(
+            ByteString.copyFromUtf8("binary/protobuf"), payload.getMetadataOrThrow("encoding"));
+        assertEquals(
+            ByteString.copyFromUtf8(
+                "temporal.api.nexusservices.workerservice.v1.ExecuteCommandsResponse"),
+            payload.getMetadataOrThrow("messageType"));
+        assertEquals(
+            ByteString.copyFromUtf8("true"),
+            payload.getMetadataOrThrow("__temporal_system_payload"));
+        ExecuteCommandsResponse commandsResponse =
+            ExecuteCommandsResponse.parseFrom(payload.getData());
+        assertEquals(commands.getCommandsCount(), commandsResponse.getResultsCount());
+        if (!failRpcs) {
+          assertTrue(commandsResponse.getResults(0).hasCancelActivity());
+        }
         if (failRpcs) {
           assertTrue(pollFailure.get(5, TimeUnit.SECONDS), pollFailure.get().contains(queue));
         }
