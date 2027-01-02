@@ -81,7 +81,7 @@ public class TemporalInterceptorMiddlewareTest {
   }
 
   @Test
-  public void methodCancellationReachesNexusOperationInfo() {
+  public void methodCancellationReachesNexusOperationContext() {
     OperationMethodCanceller canceller = new OperationMethodCanceller();
     CancellationToken<CancellationException> token = interceptAndGetCancellationToken(canceller);
     Assert.assertFalse(token.isCancellationRequested());
@@ -95,7 +95,7 @@ public class TemporalInterceptorMiddlewareTest {
   }
 
   @Test
-  public void cancellationBeforeInterceptionReachesNexusOperationInfo() {
+  public void cancellationBeforeInterceptionReachesNexusOperationContext() {
     OperationMethodCanceller canceller = new OperationMethodCanceller();
     canceller.cancel("early reason");
     CancellationToken<CancellationException> token = interceptAndGetCancellationToken(canceller);
@@ -163,6 +163,6 @@ public class TemporalInterceptorMiddlewareTest {
         new TemporalInterceptorMiddleware(new WorkerInterceptor[0]);
     middleware.intercept(
         operationContext, OperationHandler.sync((context, details, input) -> input));
-    return Nexus.getOperationContext().getInfo().getCancellationToken();
+    return Nexus.getOperationContext().getCancellationToken();
   }
 }

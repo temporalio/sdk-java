@@ -1,8 +1,6 @@
 package io.temporal.internal.nexus;
 
-import io.temporal.common.CancellationToken;
 import io.temporal.nexus.NexusOperationInfo;
-import java.util.concurrent.CancellationException;
 import javax.annotation.Nullable;
 
 class NexusInfoImpl implements NexusOperationInfo {
@@ -12,7 +10,6 @@ class NexusInfoImpl implements NexusOperationInfo {
   private final String service;
   private final String operation;
   private final @Nullable String requestId;
-  private final CancellationToken<CancellationException> cancellationToken;
 
   NexusInfoImpl(
       String namespace,
@@ -20,15 +17,13 @@ class NexusInfoImpl implements NexusOperationInfo {
       String endpoint,
       String service,
       String operation,
-      @Nullable String requestId,
-      CancellationToken<CancellationException> cancellationToken) {
+      @Nullable String requestId) {
     this.namespace = namespace;
     this.taskQueue = taskQueue;
     this.endpoint = endpoint;
     this.service = service;
     this.operation = operation;
     this.requestId = requestId;
-    this.cancellationToken = cancellationToken;
   }
 
   @Override
@@ -59,10 +54,5 @@ class NexusInfoImpl implements NexusOperationInfo {
   @Override
   public @Nullable String getRequestId() {
     return requestId;
-  }
-
-  @Override
-  public CancellationToken<CancellationException> getCancellationToken() {
-    return cancellationToken;
   }
 }
