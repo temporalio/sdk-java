@@ -91,6 +91,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import javax.annotation.Nullable;
 import junitparams.JUnitParamsRunner;
@@ -724,6 +725,37 @@ public class WorkflowWorkerTest {
   }
 
   @Test
+  public void completionMetricsAreNotAppliedWhenTheCompletionExceedsTheSizeLimit()
+      throws Exception {
+    AtomicInteger applied = new AtomicInteger();
+
+    runOneTask(
+        null,
+        completionSizeLimit(ONE_MEGABYTE),
+        withCompletionMetrics(oversizedCompletion(), applied::incrementAndGet),
+        blockingStub ->
+            verify(blockingStub)
+                .respondWorkflowTaskFailed(any(RespondWorkflowTaskFailedRequest.class)));
+
+    assertEquals(0, applied.get());
+  }
+
+  @Test
+  public void completionMetricsAreAppliedOnceWhenTheCompletionIsSent() throws Exception {
+    AtomicInteger applied = new AtomicInteger();
+
+    runOneTask(
+        null,
+        completionSizeLimit(ONE_MEGABYTE),
+        withCompletionMetrics(smallCompletion(), applied::incrementAndGet),
+        blockingStub ->
+            verify(blockingStub)
+                .respondWorkflowTaskCompleted(any(RespondWorkflowTaskCompletedRequest.class)));
+
+    assertEquals(1, applied.get());
+  }
+
+  @Test
   public void anOversizedCompletionStillFailsWithoutExternalStorage() throws Exception {
     ArgumentCaptor<RespondWorkflowTaskFailedRequest> sent =
         ArgumentCaptor.forClass(RespondWorkflowTaskFailedRequest.class);
@@ -908,6 +940,19 @@ public class WorkflowWorkerTest {
             .build();
     return new WorkflowTaskHandler.Result(
         WORKFLOW_TYPE, taskCompleted, null, null, null, false, null, null);
+  }
+
+  private static WorkflowTaskHandler.Result withCompletionMetrics(
+      WorkflowTaskHandler.Result result, Runnable applyPostCompletionMetrics) {
+    return new WorkflowTaskHandler.Result(
+        WORKFLOW_TYPE,
+        result.getTaskCompleted(),
+        null,
+        null,
+        null,
+        false,
+        null,
+        applyPostCompletionMetrics);
   }
 
   private static final int ONE_MEGABYTE = 1024 * 1024;

@@ -896,6 +896,11 @@ final class WorkflowWorker implements SuspendableWorker {
                                 : Optional.empty();
                         // TODO we don't have to do this under the runId lock
                         activitySlotsReservation.handleResponse(response);
+
+                        // Apply post-completion metrics only if the completion was accepted.
+                        if (result.getApplyPostCompletionMetrics() != null) {
+                          result.getApplyPostCompletionMetrics().run();
+                        }
                       }
                     }
                   } else if (taskFailed != null) {
@@ -908,11 +913,6 @@ final class WorkflowWorker implements SuspendableWorker {
                         workflowExecution,
                         workflowType,
                         uploadMetrics);
-                  }
-
-                  // Apply post-completion metrics only if runnable present and the above succeeded
-                  if (result.getApplyPostCompletionMetrics() != null) {
-                    result.getApplyPostCompletionMetrics().run();
                   }
                 } catch (GrpcMessageTooLargeException e) {
                   // Only fail workflow task on the first attempt, subsequent failures of the same
