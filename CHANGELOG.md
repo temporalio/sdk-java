@@ -106,6 +106,8 @@ to docs, or any other relevant information.
   operation, instead of failing to store it.
 - Graceful worker factory shutdown keeps the shared worker-command poller available while
   activities drain and lets supported servers complete its outstanding poll.
+- The `temporal_workflow_active_thread_count` metric no longer stays at an outdated value when one
+  workflow thread finishes as another starts.
 - **Experimental**: Clients and workers with external storage configured no longer hang on a
   message with thousands of payloads queued behind slower store or retrieve calls. Until now these
   could overflow the stack, and the operation never completed.
