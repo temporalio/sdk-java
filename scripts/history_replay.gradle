@@ -1,0 +1,46 @@
+// Candidate SDK artifacts only; historical inputs use the pinned-source canonical harness.
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    def output = root.file('build/history-replay-inputs')
+    def extras = root.configurations.create('historyReplayExtras')
+    extras.attributes {
+        attribute(Usage.USAGE_ATTRIBUTE, root.objects.named(Usage, Usage.JAVA_RUNTIME))
+        attribute(Category.CATEGORY_ATTRIBUTE, root.objects.named(Category, Category.LIBRARY))
+        attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                  root.objects.named(LibraryElements, LibraryElements.JAR))
+        attribute(org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                  root.objects.named(org.gradle.api.attributes.java.TargetJvmEnvironment,
+                                     org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM))
+    }
+    [
+        'junit:junit:4.13.2',
+        'org.junit.jupiter:junit-jupiter-api:5.9.2',
+        'ch.qos.logback:logback-classic:1.2.11',
+        'io.opentracing:opentracing-mock:0.33.0',
+        'io.jaegertracing:jaeger-client:1.8.1'
+    ].each { root.dependencies.add(extras.name, it) }
+    def projects = [':temporal-sdk', ':temporal-testing', ':temporal-kotlin', ':temporal-envconfig',
+                    ':temporal-workflowstreams', ':temporal-opentracing']
+        .collect { root.project(it) }
+    def candidate = root.files(
+        projects.collect { it.configurations.runtimeClasspath },
+        projects.collect { it.tasks.named('jar').flatMap { task -> task.archiveFile } },
+        extras)
+    root.tasks.register('historyReplayInputs') {
+        inputs.files(candidate)
+        doLast {
+            output.mkdirs()
+            new File(output, 'candidate-classpath.txt').text = candidate.asPath
+            def artifacts = projects.collect { project ->
+                def file = project.tasks.named('jar').get().archiveFile.get().asFile
+                [project: project.path, version: project.version.toString(),
+                 sha256: java.security.MessageDigest.getInstance('SHA-256')
+                     .digest(file.bytes).encodeHex().toString()]
+            }
+            new File(output, 'provenance.json').text =
+                groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
+                    candidate_source_version: root.version.toString(), artifacts: artifacts
+                ])) + '\n'
+        }
+    }
+}

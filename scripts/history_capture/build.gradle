@@ -1,0 +1,71 @@
+import groovy.json.JsonSlurper
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+
+plugins {
+    id 'java'
+    id 'org.jetbrains.kotlin.jvm' version '1.9.24'
+}
+repositories { mavenCentral() }
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+def stage = file(providers.gradleProperty('historyWork').get())
+def provenance = new JsonSlurper().parse(new File(stage, 'source-provenance.json'))
+def release = provenance.release
+def support = new File(provenance.support_root)
+def infrastructure = new File(stage, 'published-infrastructure')
+configurations { releaseRuntime }
+dependencies {
+    ['temporal-sdk', 'temporal-testing', 'temporal-kotlin', 'temporal-envconfig'].each {
+        releaseRuntime "io.temporal:${it}:${release}"
+    }
+    (provenance.additional_sdk_modules ?: []).each {
+        releaseRuntime "io.temporal:${it}:${release}"
+    }
+    if ((provenance.additional_sdk_modules ?: []).contains('temporal-opentracing')) {
+        releaseRuntime 'io.opentracing:opentracing-mock:0.33.0'
+        releaseRuntime 'io.jaegertracing:jaeger-client:1.8.1'
+    }
+    releaseRuntime 'junit:junit:4.13.2'
+    releaseRuntime 'ch.qos.logback:logback-classic:1.2.11'
+    releaseRuntime 'org.mockito:mockito-core:5.14.2'
+    releaseRuntime 'pl.pragmatists:JUnitParams:1.1.1'
+    releaseRuntime('com.jayway.jsonpath:json-path:2.9.0') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+    if (provenance.junit_platform) {
+        releaseRuntime 'org.junit.jupiter:junit-jupiter:5.9.2'
+        releaseRuntime 'org.apiguardian:apiguardian-api:1.1.2'
+    }
+}
+tasks.register('compileReplayInfrastructure', JavaCompile) {
+    source(['ExportHistory.java', 'HistoryCollector.java', 'HistoryCaptureOptions.java',
+            'ReplayFactory.java', 'ReplayMain.java'].collect {
+        new File(support, "io/temporal/testing/internal/history/${it}")
+    })
+    source fileTree(new File(support, 'io/temporal/testing/internal/history')) {
+        include 'ScheduleHistoryOwnership.java'
+    }
+    classpath = configurations.releaseRuntime
+    destinationDirectory = infrastructure
+    options.release = 8
+}
+tasks.register('verifyArtifacts') {
+    dependsOn 'compileReplayInfrastructure'
+    doLast {
+        def artifacts = configurations.releaseRuntime.resolvedConfiguration.resolvedArtifacts.collect {
+            def id = it.moduleVersion.id
+            if (id.group == 'io.temporal' && id.version != release) {
+                throw new GradleException("Incorrect producing SDK artifact: ${id}")
+            }
+            [module: "${id.group}:${id.name}:${id.version}", path: it.file.absolutePath,
+             sha256: MessageDigest.getInstance('SHA-256').digest(it.file.bytes).encodeHex().toString()]
+        }
+        new File(stage, 'artifacts.json').text = JsonOutput.prettyPrint(JsonOutput.toJson(artifacts)) + '\n'
+        new File(stage, 'published-replay-classpath.txt').text =
+            files(infrastructure, configurations.releaseRuntime).asPath
+        new File(stage, 'kotlin-compiler-classpath.txt').text = configurations.kotlinCompilerClasspath.asPath
+    }
+}
