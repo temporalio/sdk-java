@@ -1,6 +1,9 @@
 package io.temporal.workflowstreams.internal;
 
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
+import io.temporal.api.errordetails.v1.WorkflowNotReadyFailure;
 import io.temporal.client.UpdateOptions;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowStub;
@@ -8,6 +11,7 @@ import io.temporal.client.WorkflowTargetOptions;
 import io.temporal.client.WorkflowUpdateHandle;
 import io.temporal.client.WorkflowUpdateStage;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.serviceclient.StatusUtils;
 import io.temporal.workflowstreams.PollInput;
 import io.temporal.workflowstreams.PollResult;
 import io.temporal.workflowstreams.SubscribeOptions;
@@ -229,6 +233,15 @@ public final class SubscriptionDriver implements WorkflowStreamSubscriptionHandl
         return;
       }
     }
+    if (isWorkflowNotReady(e)) {
+      // The server rejects updates while the workflow task is failed or retrying (for example
+      // after a workflow task timeout on worker failover), and for a poll that lands in the
+      // workflow task that continues-as-new. The workflow is still running and accepts the poll
+      // again once a workflow task succeeds, so back off and retry like the draining case.
+      // Retries are unbounded; close() stops the subscription.
+      schedule(this::poll, pollCooldownMs);
+      return;
+    }
     // The workflow may have continued-as-new or completed between polls. Follow the chain,
     // exit cleanly on a terminal state, otherwise surface the error. describe() is a blocking
     // call, which is why error handling always runs on the executor.
@@ -366,6 +379,38 @@ public final class SubscriptionDriver implements WorkflowStreamSubscriptionHandl
         return true;
       default:
         return false;
+    }
+  }
+
+  /**
+   * Whether the cause chain holds a {@code FAILED_PRECONDITION} carrying {@code
+   * WorkflowNotReadyFailure} details. Other {@code FAILED_PRECONDITION} errors are not transient
+   * and still surface.
+   *
+   * <p>The gRPC types live in {@link GrpcErrors} so that, if they cannot be linked (for example
+   * against the shaded SDK, where {@code io.grpc} is relocated), the error surfaces as before
+   * rather than failing the subscription driver itself.
+   */
+  private static boolean isWorkflowNotReady(Throwable e) {
+    try {
+      return GrpcErrors.isWorkflowNotReady(e);
+    } catch (LinkageError ignored) {
+      return false;
+    }
+  }
+
+  private static final class GrpcErrors {
+    static boolean isWorkflowNotReady(Throwable e) {
+      for (Throwable t = e; t != null; t = t.getCause()) {
+        if (t instanceof StatusRuntimeException) {
+          StatusRuntimeException sre = (StatusRuntimeException) t;
+          if (sre.getStatus().getCode() == Status.Code.FAILED_PRECONDITION
+              && StatusUtils.hasFailure(sre, WorkflowNotReadyFailure.class)) {
+            return true;
+          }
+        }
+      }
+      return false;
     }
   }
 
