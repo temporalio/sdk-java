@@ -329,6 +329,46 @@ public class ListenerSubscribeTest {
   }
 
   @Test
+  public void testOnErrorThrowingPreservesOriginalFailure() throws Exception {
+    WorkflowStub stub = startHostWorkflow();
+    try (WorkflowStreamClient streamClient = newStreamClient(stub)) {
+      streamClient.topic("evt").publish("a", true);
+      streamClient.flush();
+
+      for (boolean rethrowOriginal : new boolean[] {true, false}) {
+        RuntimeException original = new RuntimeException("onNext failure");
+        RuntimeException secondary = new RuntimeException("onError failure");
+        RecordingListener listener =
+            new RecordingListener() {
+              @Override
+              public CompletionStage<Void> onNext(WorkflowStreamItem item) {
+                throw original;
+              }
+
+              @Override
+              public void onError(Throwable failure) {
+                super.onError(failure);
+                throw rethrowOriginal ? original : secondary;
+              }
+            };
+        WorkflowStreamSubscriptionHandle handle = streamClient.subscribe(FAST_POLL, listener);
+        try {
+          handle.getDoneFuture().get(5, TimeUnit.SECONDS);
+          Assert.fail("done future must complete exceptionally");
+        } catch (ExecutionException e) {
+          Assert.assertSame(original, e.getCause());
+        }
+        Assert.assertSame(original, listener.error.get());
+        Assert.assertArrayEquals(
+            rethrowOriginal ? new Throwable[0] : new Throwable[] {secondary},
+            original.getSuppressed());
+      }
+    }
+    stub.signal("finish");
+    stub.getResult(Void.class);
+  }
+
+  @Test
   public void testFailedOnNextStageStopsSubscription() throws Exception {
     WorkflowStub stub = startHostWorkflow();
     try (WorkflowStreamClient streamClient = newStreamClient(stub)) {

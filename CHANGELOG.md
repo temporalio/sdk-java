@@ -93,6 +93,8 @@ to docs, or any other relevant information.
   hash computed from the retrieved object.
 
 ### Fixed
+- **Experimental**: Workflow Streams subscription futures now complete exceptionally when
+  `onError` rethrows the original failure.
 - Fix `ScheduleHandle.describe()` and `update()` failing when a scheduled workflow action has only
   one of `staticSummary` or `staticDetails` set. Unset fields now remain `null`.
 - Preserve workflow versioning overrides when describing schedules and updating their existing actions.

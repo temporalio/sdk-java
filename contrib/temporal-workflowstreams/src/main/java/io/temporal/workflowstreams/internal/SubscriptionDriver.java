@@ -300,7 +300,9 @@ public final class SubscriptionDriver implements WorkflowStreamSubscriptionHandl
       listener.onError(e);
     } catch (Throwable t) {
       log.error("workflowstreams: listener onError threw", t);
-      e.addSuppressed(t);
+      if (t != e) {
+        e.addSuppressed(t);
+      }
     }
     doneFuture.completeExceptionally(e);
     onFinish.accept(this);
