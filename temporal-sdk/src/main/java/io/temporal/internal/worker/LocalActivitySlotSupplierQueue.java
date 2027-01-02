@@ -64,26 +64,51 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
       QueuedLARequest request = null;
       try {
         request = requestQueue.take();
+        LocalActivityExecutionContext executionContext = request.task.getExecutionContext();
+        if (executionContext.isCompleted()) {
+          cancelScheduleToStart(request.task);
+          continue;
+        }
 
         SlotSupplierFuture future = slotSupplier.reserveSlot(request.data);
         try {
-          slotPermit = future.get();
+          // Wake on either a granted slot or a terminal execution result.
+          CompletableFuture.anyOf(future, executionContext.getExecutionResult()).get();
         } catch (InterruptedException e) {
-          SlotPermit maybePermitAnyway = future.abortReservation();
+          SlotPermit maybePermitAnyway = abortReservationQuietly(future);
           if (maybePermitAnyway != null) {
             slotSupplier.releaseSlot(SlotReleaseReason.neverUsed(), maybePermitAnyway);
           }
           Thread.currentThread().interrupt();
           return;
         } catch (ExecutionException e) {
-          log.error(
-              "Error reserving local activity slot, dropped activity id {}",
-              request.task.getActivityId(),
-              e);
+          if (!executionContext.isCompleted()) {
+            log.error(
+                "Error reserving local activity slot, dropped activity id {}",
+                request.task.getActivityId(),
+                e);
+          }
           continue;
         }
 
-        request.task.getExecutionContext().setPermit(slotPermit);
+        if (executionContext.isCompleted()) {
+          // This thread owns any permit granted during the wait; running attempts are untouched.
+          cancelScheduleToStart(request.task);
+          if (future.isDone()) {
+            if (!future.isCompletedExceptionally()) {
+              slotSupplier.releaseSlot(SlotReleaseReason.neverUsed(), future.join());
+            }
+          } else {
+            SlotPermit maybePermitAnyway = abortReservationQuietly(future);
+            if (maybePermitAnyway != null) {
+              slotSupplier.releaseSlot(SlotReleaseReason.neverUsed(), maybePermitAnyway);
+            }
+          }
+          continue;
+        }
+
+        slotPermit = future.join();
+        request.task.setPermit(slotPermit);
         afterReservedCallback.apply(request.task);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
@@ -107,6 +132,22 @@ class LocalActivitySlotSupplierQueue implements Shutdownable {
           return;
         }
       }
+    }
+  }
+
+  /** Returns the permit from an aborted reservation, or null if there is none to return. */
+  private static SlotPermit abortReservationQuietly(SlotSupplierFuture future) {
+    try {
+      return future.abortReservation();
+    } catch (CancellationException | CompletionException e) {
+      return null;
+    }
+  }
+
+  private static void cancelScheduleToStart(LocalActivityAttemptTask task) {
+    ScheduledFuture<?> scheduleToStartFuture = task.getScheduleToStartFuture();
+    if (scheduleToStartFuture != null) {
+      scheduleToStartFuture.cancel(false);
     }
   }
 

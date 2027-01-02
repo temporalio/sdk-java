@@ -39,6 +39,9 @@ import org.slf4j.LoggerFactory;
 final class LocalActivityWorker implements Startable, Shutdownable {
   private static final Logger log = LoggerFactory.getLogger(LocalActivityWorker.class);
 
+  /** Bound on slot wait when no scheduleToStart or scheduleToClose timeout is configured. */
+  static final Duration DEFAULT_LOCAL_ACTIVITY_SLOT_WAIT_TIMEOUT = Duration.ofSeconds(30);
+
   private final ActivityTaskHandler handler;
   private final String namespace;
   private final String taskQueue;
@@ -88,7 +91,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
       @Nonnull LocalActivityExecutionContext executionContext,
       @Nonnull PollActivityTaskQueueResponse.Builder activityTask,
       boolean isRetry) {
-    @Nullable Duration scheduleToStartTimeout = executionContext.getScheduleToStartTimeout();
+    @Nullable Duration scheduleToStartTimeout = resolveScheduleToStartTimeout(executionContext);
     @Nullable final ScheduledFuture<?> scheduleToStartFuture;
     if (scheduleToStartTimeout != null) {
       scheduleToStartFuture =
@@ -106,6 +109,26 @@ final class LocalActivityWorker implements Startable, Shutdownable {
     final LocalActivityAttemptTask task =
         new LocalActivityAttemptTask(executionContext, activityTask, scheduleToStartFuture);
     slotQueue.submitAttempt(reservationDat, isRetry, task);
+  }
+
+  /**
+   * Activity scheduleToStart, then the worker default, then the SDK default — but only when no
+   * scheduleToClose is configured, since scheduleToClose already bounds the slot wait.
+   */
+  private @Nullable Duration resolveScheduleToStartTimeout(
+      LocalActivityExecutionContext executionContext) {
+    Duration scheduleToStartTimeout = executionContext.getScheduleToStartTimeout();
+    if (scheduleToStartTimeout != null) {
+      return scheduleToStartTimeout;
+    }
+    Duration workerDefault = options.getDefaultLocalActivityScheduleToStartTimeout();
+    if (workerDefault != null) {
+      return workerDefault;
+    }
+    if (executionContext.getScheduleToCloseTimeout() == null) {
+      return DEFAULT_LOCAL_ACTIVITY_SLOT_WAIT_TIMEOUT;
+    }
+    return null;
   }
 
   /**
@@ -433,7 +456,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
                     activityTask, namespace, taskQueue, true),
                 options.getIdentity(),
                 options.getBuildId()),
-            executionContext.getPermit());
+            attemptTask.getPermit());
 
         ScheduledFuture<?> startToCloseTimeoutFuture = null;
 
@@ -456,7 +479,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
               handler.handle(
                   new ActivityTask(
                       activityTask,
-                      executionContext.getPermit(),
+                      attemptTask.getPermit(),
                       () -> {},
                       executionContext.getArguments()),
                   metricsScope,
@@ -502,7 +525,7 @@ final class LocalActivityWorker implements Startable, Shutdownable {
             taskCounter.recordFailed();
           }
         }
-        slotSupplier.releaseSlot(reason, executionContext.getPermit());
+        slotSupplier.releaseSlot(reason, attemptTask.getPermit());
         mdc.remove(LoggerTag.ACTIVITY_ID);
         mdc.remove(LoggerTag.ACTIVITY_TYPE);
         mdc.remove(LoggerTag.WORKFLOW_ID);
