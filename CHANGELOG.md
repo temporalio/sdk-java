@@ -57,6 +57,8 @@ to docs, or any other relevant information.
   these models.
 
 ### Changed
+- Heartbeats sent through `ActivityCompletionClient` and `ManualActivityCompletionClient` now retry
+  transient RPC failures using the same retry policy as activity completion.
 - **Experimental**: External storage now stores the result and failure of a workflow or standalone
   activity that a Nexus handler started, and the outcome of an update it sent, with the Nexus
   operation as the target instead of the backing execution. Completing such an activity from a

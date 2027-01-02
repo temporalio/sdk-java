@@ -233,8 +233,11 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
         payloads.ifPresent(builder::setDetails);
         RecordActivityTaskHeartbeatRequest request = storeOutbound(builder.build(), storageTarget);
         RecordActivityTaskHeartbeatResponse status =
-            ActivityClientHelper.sendHeartbeatRequest(
-                service, request, metricsScope, PayloadErrorLimits.NONE);
+            grpcRetryer.retryWithResult(
+                () ->
+                    ActivityClientHelper.sendHeartbeatRequest(
+                        service, request, metricsScope, PayloadErrorLimits.NONE),
+                replyGrpcRetryerOptions);
         if (status.getCancelRequested()) {
           throw new ActivityCanceledException();
         } else if (status.getActivityReset()) {
@@ -254,7 +257,11 @@ class ManualActivityCompletionClientImpl implements ManualActivityCompletionClie
         RecordActivityTaskHeartbeatByIdRequest request =
             storeOutbound(builder.build(), storageTarget);
         RecordActivityTaskHeartbeatByIdResponse status =
-            ActivityClientHelper.recordActivityTaskHeartbeatById(service, request, metricsScope);
+            grpcRetryer.retryWithResult(
+                () ->
+                    ActivityClientHelper.recordActivityTaskHeartbeatById(
+                        service, request, metricsScope),
+                replyGrpcRetryerOptions);
         if (status.getCancelRequested()) {
           throw new ActivityCanceledException();
         } else if (status.getActivityReset()) {

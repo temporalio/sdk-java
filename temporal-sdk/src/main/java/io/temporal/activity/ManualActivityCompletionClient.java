@@ -27,7 +27,8 @@ public interface ManualActivityCompletionClient {
   void fail(@Nonnull Throwable failure);
 
   /**
-   * Records heartbeat for an activity
+   * Records a heartbeat for an activity. Transient failures are retried according to {@link
+   * io.temporal.serviceclient.WorkflowServiceStubsOptions#getRpcRetryOptions()}.
    *
    * @param details to record with the heartbeat
    */

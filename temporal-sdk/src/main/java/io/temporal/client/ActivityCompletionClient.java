@@ -17,6 +17,9 @@ import javax.annotation.Nonnull;
  * ActivityExecutionContext#doNotCompleteOnReturn()}.
  *
  * <p>Use {@link WorkflowClient#newActivityCompletionClient()} to create an instance.
+ *
+ * <p>Heartbeat calls retry transient failures according to {@link
+ * io.temporal.serviceclient.WorkflowServiceStubsOptions#getRpcRetryOptions()}.
  */
 public interface ActivityCompletionClient {
 
