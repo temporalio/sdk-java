@@ -191,7 +191,11 @@ final class MultiThreadedPoller<T> extends BasePoller<T> {
       } finally {
         if (!shouldTerminate()) {
           // Resubmit itself back to pollExecutor
-          pollExecutor.execute(this);
+          try {
+            pollExecutor.execute(this);
+          } catch (RejectedExecutionException e) {
+            uncaughtExceptionHandler.uncaughtException(Thread.currentThread(), e);
+          }
         } else {
           log.debug(
               "poll loop is terminated: {}",
