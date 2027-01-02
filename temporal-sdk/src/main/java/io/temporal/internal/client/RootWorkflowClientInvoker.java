@@ -330,18 +330,31 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
     PropagatedSerializationContext propagatedNexusSerializationContext =
         PropagatedNexusSerializationContext.current();
 
+    StartWorkflowExecutionRequest.Builder startRequest =
+        toStartRequest(
+            dataConverterWithWorkflowContext, startInput, propagatedNexusSerializationContext);
+    // If issued by a Nexus update-with-start operation, link the start to the caller. Callbacks go
+    // only on the update, since the operation completes when the update does.
+    InternalNexusOperationContext nexusContext = CurrentNexusOperationContext.getOrNull();
+    NexusOperationMetadata nexusOperationMetadata =
+        nexusContext == null ? null : nexusContext.getNexusOperationMetadata();
+    if (nexusOperationMetadata != null) {
+      if (!startRequest.hasTaskQueue()) {
+        startRequest.setTaskQueue(InternalUtils.createNormalTaskQueue(nexusContext.getTaskQueue()));
+      }
+      // A stable ID dedupes the start on a retried Nexus task. It must differ from the update's
+      // because the server records one event per request ID.
+      startRequest
+          .addAllLinks(nexusContext.getRequestLinks())
+          .setRequestId(InternalUtils.nameUuidV5(nexusOperationMetadata.requestId + ":start"));
+    }
+
     ExecuteMultiOperationRequest request =
         ExecuteMultiOperationRequest.newBuilder()
             .setNamespace(namespace)
             .addOperations(
                 0,
-                ExecuteMultiOperationRequest.Operation.newBuilder()
-                    .setStartWorkflow(
-                        toStartRequest(
-                            dataConverterWithWorkflowContext,
-                            startInput,
-                            propagatedNexusSerializationContext))
-                    .build())
+                ExecuteMultiOperationRequest.Operation.newBuilder().setStartWorkflow(startRequest))
             .addOperations(
                 1,
                 ExecuteMultiOperationRequest.Operation.newBuilder()
@@ -427,6 +440,8 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
         throw e; // no detailed failure was found
       }
     } while (updateNotYetDurable(input.getStartUpdateInput(), updateResponse));
+
+    recordNexusUpdateResponse(updateResponse);
 
     WorkflowUpdateHandle updateHandle =
         toUpdateHandle(
@@ -613,7 +628,12 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
       }
     } while (updateNotYetDurable(input, result));
 
-    // If triggered by a Nexus Operation, set necessary fields- link, result
+    recordNexusUpdateResponse(result);
+    return toUpdateHandle(input, result, dataConverterWithWorkflowContext);
+  }
+
+  /** If triggered by a Nexus Operation, set necessary fields- link, result. */
+  private static void recordNexusUpdateResponse(UpdateWorkflowExecutionResponse result) {
     if (CurrentNexusOperationContext.isNexusContext()) {
       NexusOperationMetadata nexusOperationMetadata =
           CurrentNexusOperationContext.get().getNexusOperationMetadata();
@@ -625,8 +645,6 @@ public class RootWorkflowClientInvoker implements WorkflowClientCallsInterceptor
         nexusOperationMetadata.operationCompleted = result.hasOutcome();
       }
     }
-
-    return toUpdateHandle(input, result, dataConverterWithWorkflowContext);
   }
 
   private <R> boolean updateNotYetDurable(

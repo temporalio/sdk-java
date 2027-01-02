@@ -1724,4 +1724,66 @@ public interface TemporalNexusClient {
    */
   <R> TemporalOperationResult<R> startActivity(
       String activityType, Class<R> resultClass, StartActivityOptions options, Object... args);
+
+  /**
+   * Starts a workflow if needed and runs an update on it as a Nexus operation (update-with-start).
+   * The result is delivered asynchronously via the Nexus completion callback, unless the update RPC
+   * comes back already completed (e.g. a retried request, or a request that failed validation), in
+   * which case the result (or failure) is returned synchronously.
+   *
+   * <p>{@code workflowMethod} and {@code updateMethod} each call one method of {@code
+   * workflowClass}, e.g. {@code wf -> wf.run(arg)}; the call only records which method to invoke
+   * and with what arguments. Since {@code updateMethod} does not carry a return type, the update's
+   * result is decoded as the result class of {@code updateOptions}; use {@code Void.class} for
+   * updates that return nothing.
+   *
+   * <p>{@code workflowOptions} must set a workflow ID, so that a retried Nexus task targets the
+   * same workflow, and a workflow ID conflict policy. If the task queue is not set, it defaults to
+   * the task queue of the current worker.
+   *
+   * <p>{@code updateOptions}' {@code waitForStage} has to be set to {@code ACCEPTED}: a Nexus
+   * handler has a short request deadline, so it can't wait for the update to complete. If {@code
+   * updateOptions} does not set an update ID, it defaults to the Nexus request ID.
+   *
+   * <p>A Nexus callback URL is required for this operation; if the caller did not provide one, this
+   * method throws a {@code BAD_REQUEST} {@code HandlerException}.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * client.startWorkflowUpdateWithStart(
+   *     MyWorkflow.class,
+   *     MyWorkflow::run,
+   *     WorkflowOptions.newBuilder()
+   *         .setWorkflowId(input.getWorkflowId())
+   *         .setWorkflowIdConflictPolicy(
+   *             WorkflowIdConflictPolicy.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING)
+   *         .build(),
+   *     wf -> wf.myUpdate(input.getArg()),
+   *     UpdateOptions.newBuilder(String.class)
+   *         .setUpdateName("myUpdate")
+   *         .setWaitForStage(WorkflowUpdateStage.ACCEPTED)
+   *         .build())
+   * }</pre>
+   *
+   * @param workflowClass the workflow interface class
+   * @param workflowMethod calls the workflow method, e.g. {@code MyWorkflow::run} or {@code wf ->
+   *     wf.run(arg)}
+   * @param workflowOptions workflow start options (must include a workflow ID and a workflow ID
+   *     conflict policy)
+   * @param updateMethod calls the update method, e.g. {@code MyWorkflow::myUpdate} or {@code wf ->
+   *     wf.myUpdate(arg)}
+   * @param updateOptions update options (must include the update name and result class)
+   * @param <T> the workflow interface type
+   * @param <R> the update result type
+   * @return a {@link TemporalOperationResult}; sync if the update already completed, async
+   *     (carrying the update-workflow operation token) otherwise
+   */
+  <T, R> TemporalOperationResult<R> startWorkflowUpdateWithStart(
+      Class<T> workflowClass,
+      Functions.Proc1<T> workflowMethod,
+      WorkflowOptions workflowOptions,
+      Functions.Proc1<T> updateMethod,
+      UpdateOptions<R> updateOptions)
+      throws OperationException;
 }

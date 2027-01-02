@@ -20,6 +20,10 @@ import io.temporal.internal.client.NexusStartWorkflowRequest;
 import io.temporal.internal.nexus.CurrentNexusOperationContext;
 import io.temporal.internal.nexus.InternalNexusOperationContext;
 import io.temporal.internal.nexus.OperationTokenUtil;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -45,6 +49,25 @@ public final class InternalUtils {
         .setName(taskQueueName)
         .setKind(TaskQueueKind.TASK_QUEUE_KIND_NORMAL)
         .build();
+  }
+
+  /**
+   * Returns the RFC 4122 version 5 (SHA-1) UUID of {@code name} in the nil namespace, so other SDKs
+   * that derive IDs the same way produce identical values.
+   */
+  public static String nameUuidV5(String name) {
+    MessageDigest sha1;
+    try {
+      sha1 = MessageDigest.getInstance("SHA-1");
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+    sha1.update(new byte[16]);
+    byte[] hash = sha1.digest(name.getBytes(StandardCharsets.UTF_8));
+    hash[6] = (byte) ((hash[6] & 0x0f) | 0x50); // Set version 5.
+    hash[8] = (byte) ((hash[8] & 0x3f) | 0x80); // Set variant bits to 10.
+    ByteBuffer buf = ByteBuffer.wrap(hash, 0, 16);
+    return new UUID(buf.getLong(), buf.getLong()).toString();
   }
 
   public static Object getValueOrDefault(Object value, Class<?> valueClass) {

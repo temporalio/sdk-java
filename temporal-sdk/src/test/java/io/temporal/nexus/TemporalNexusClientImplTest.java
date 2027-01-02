@@ -6,18 +6,22 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
 import com.uber.m3.tally.NoopScope;
+import io.nexusrpc.OperationException;
 import io.nexusrpc.handler.HandlerException;
 import io.nexusrpc.handler.OperationContext;
 import io.nexusrpc.handler.OperationStartDetails;
 import io.temporal.api.common.v1.Link;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.api.common.v1.WorkflowExecution;
+import io.temporal.api.enums.v1.WorkflowIdConflictPolicy;
 import io.temporal.client.ActivityClient;
 import io.temporal.client.ActivityClientOptions;
 import io.temporal.client.StartActivityOptions;
+import io.temporal.client.UpdateOptions;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
 import io.temporal.client.WorkflowOptions;
+import io.temporal.client.WorkflowUpdateStage;
 import io.temporal.common.context.ContextPropagator;
 import io.temporal.common.interceptors.ActivityClientCallsInterceptor;
 import io.temporal.internal.client.ActivityClientInternal;
@@ -27,6 +31,7 @@ import io.temporal.internal.client.WorkflowClientInternal;
 import io.temporal.internal.nexus.CurrentNexusOperationContext;
 import io.temporal.internal.nexus.InternalNexusOperationContext;
 import io.temporal.serviceclient.WorkflowServiceStubs;
+import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.workflow.Functions;
 import java.time.Duration;
 import java.util.Collections;
@@ -290,6 +295,115 @@ public class TemporalNexusClientImplTest {
     Assert.assertEquals(HandlerException.ErrorType.INTERNAL, ex.getErrorType());
   }
 
+  // ---------- Update-With-Start guards ----------
+
+  @Test
+  public void updateWithStart_missingWorkflowIdThrowsInternal() {
+    HandlerException ex =
+        Assert.assertThrows(
+            HandlerException.class,
+            () ->
+                updateWithStart(
+                    newRealClient("http://localhost/callback"),
+                    WorkflowOptions.newBuilder()
+                        .setWorkflowIdConflictPolicy(
+                            WorkflowIdConflictPolicy.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING)
+                        .build()));
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, ex.getErrorType());
+    Assert.assertTrue(ex.isRetryable());
+    Assert.assertEquals("WorkflowOptions.workflowId must be set", ex.getCause().getMessage());
+  }
+
+  @Test
+  public void updateWithStart_missingConflictPolicyThrowsIllegalState() {
+    // Not a HandlerException: the check is shared with plain client calls. The Nexus task handler
+    // reports it as a retryable INTERNAL error, like any other handler exception.
+    IllegalStateException ex =
+        Assert.assertThrows(
+            IllegalStateException.class,
+            () ->
+                updateWithStart(
+                    newRealClient("http://localhost/callback"),
+                    WorkflowOptions.newBuilder().setWorkflowId("wf-uws").build()));
+    Assert.assertEquals(
+        "WorkflowIdConflictPolicy is required in WorkflowOptions for Update-With-Start",
+        ex.getMessage());
+  }
+
+  @Test
+  public void updateWithStart_missingCallbackUrlThrowsBadRequest() {
+    HandlerException ex =
+        Assert.assertThrows(
+            HandlerException.class,
+            () -> updateWithStart(newRealClient(""), validUpdateWithStartOptions()));
+    Assert.assertEquals(HandlerException.ErrorType.BAD_REQUEST, ex.getErrorType());
+    Assert.assertEquals(
+        "callback URL is required for a Nexus operation", ex.getCause().getMessage());
+  }
+
+  @Test
+  public void startWorkflowThenUpdateWithStart_throwsInternal() {
+    client.startWorkflow(
+        BlockingWorkflow.class,
+        BlockingWorkflow::execute,
+        "in",
+        WorkflowOptions.newBuilder().setWorkflowId("wf-uws-1").setTaskQueue(TASK_QUEUE).build());
+
+    HandlerException ex =
+        Assert.assertThrows(
+            HandlerException.class, () -> updateWithStart(client, validUpdateWithStartOptions()));
+    Assert.assertEquals(HandlerException.ErrorType.INTERNAL, ex.getErrorType());
+    Assert.assertTrue(
+        ex.getCause()
+            .getMessage()
+            .startsWith("Only one async operation can be started per operation handler"));
+  }
+
+  private static WorkflowOptions validUpdateWithStartOptions() {
+    return WorkflowOptions.newBuilder()
+        .setWorkflowId("wf-uws")
+        .setWorkflowIdConflictPolicy(
+            WorkflowIdConflictPolicy.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING)
+        .build();
+  }
+
+  private static void updateWithStart(
+      TemporalNexusClientImpl nexusClient, WorkflowOptions workflowOptions)
+      throws OperationException {
+    nexusClient.startWorkflowUpdateWithStart(
+        UpdateWithStartWorkflow.class,
+        UpdateWithStartWorkflow::execute,
+        workflowOptions,
+        UpdateWithStartWorkflow::add,
+        UpdateOptions.newBuilder(Integer.class)
+            .setUpdateName("add")
+            .setWaitForStage(WorkflowUpdateStage.ACCEPTED)
+            .build());
+  }
+
+  /**
+   * Returns a Nexus client over a real {@link WorkflowClient}, so the checks in {@code
+   * WorkflowStubImpl} run. Every guard fails before an RPC, so the service is never called.
+   */
+  private static TemporalNexusClientImpl newRealClient(String callbackUrl) {
+    WorkflowServiceStubs stubs = mock(WorkflowServiceStubs.class);
+    when(stubs.getOptions())
+        .thenReturn(WorkflowServiceStubsOptions.newBuilder().validateAndBuildWithDefaults());
+    WorkflowClient workflowClient =
+        WorkflowClient.newInstance(
+            stubs, WorkflowClientOptions.newBuilder().setNamespace(NAMESPACE).build());
+    OperationContext operationContext = mock(OperationContext.class);
+    when(operationContext.getService()).thenReturn("TestService");
+    when(operationContext.getOperation()).thenReturn("testOperation");
+    return new TemporalNexusClientImpl(
+        workflowClient,
+        operationContext,
+        OperationStartDetails.newBuilder()
+            .setCallbackUrl(callbackUrl)
+            .setRequestId("test-request-id")
+            .build());
+  }
+
   // ---------- Minimal stubs ----------
 
   @io.temporal.activity.ActivityInterface
@@ -309,5 +423,14 @@ public class TemporalNexusClientImplTest {
     public String execute(String input) {
       return input;
     }
+  }
+
+  @io.temporal.workflow.WorkflowInterface
+  public interface UpdateWithStartWorkflow {
+    @io.temporal.workflow.WorkflowMethod
+    void execute();
+
+    @io.temporal.workflow.UpdateMethod
+    int add();
   }
 }

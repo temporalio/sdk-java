@@ -12,6 +12,7 @@ import io.temporal.client.ActivityClient;
 import io.temporal.client.ActivityClientOptions;
 import io.temporal.client.StartActivityOptions;
 import io.temporal.client.UpdateOptions;
+import io.temporal.client.WithStartWorkflowOperation;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
@@ -1163,5 +1164,33 @@ final class TemporalNexusClientImpl implements TemporalNexusClient {
     } finally {
       nexusContext.setNexusOperationMetadata(null);
     }
+  }
+
+  // ---------- Update-With-Start ----------
+
+  @Override
+  public <T, R> TemporalOperationResult<R> startWorkflowUpdateWithStart(
+      Class<T> workflowClass,
+      Functions.Proc1<T> workflowMethod,
+      WorkflowOptions workflowOptions,
+      Functions.Proc1<T> updateMethod,
+      UpdateOptions<R> updateOptions)
+      throws OperationException {
+    // A generated ID would differ on each retried Nexus task, so the start could not be deduped.
+    if (Strings.isNullOrEmpty(workflowOptions.getWorkflowId())) {
+      throw new HandlerException(
+          HandlerException.ErrorType.INTERNAL,
+          "invalid update-with-start request",
+          new IllegalArgumentException("WorkflowOptions.workflowId must be set"),
+          RetryBehavior.RETRYABLE);
+    }
+    T stub = client.newWorkflowStub(workflowClass, workflowOptions);
+    return executeUpdate(
+        updateOptions,
+        effective ->
+            WorkflowClient.startUpdateWithStart(
+                () -> updateMethod.apply(stub),
+                effective,
+                new WithStartWorkflowOperation<Void>(() -> workflowMethod.apply(stub))));
   }
 }
