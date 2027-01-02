@@ -17,7 +17,8 @@ import org.junit.runners.Suite;
 @Suite.SuiteClasses({
   OperationFailMetricTest.class,
   OperationInputDeserializationFailTest.class,
-  OperationInputDeserializationErrorPropagationTest.class
+  OperationInputDeserializationErrorPropagationTest.class,
+  ActivityOperationFailureMessageTest.class
 })
 public class NexusFailureOldFormatTest {
   private static String originalValue;

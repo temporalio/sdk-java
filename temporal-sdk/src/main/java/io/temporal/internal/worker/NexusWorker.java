@@ -641,12 +641,15 @@ final class NexusWorker implements SuspendableWorker {
         throw new IllegalArgumentException(
             "[BUG] Failure must have either ApplicationFailureInfo or CanceledFailureInfo");
       }
+      // Without a cause, the failure itself carries the message, so send it rather than an empty
+      // failure.
+      Failure operationFailure = failure.hasCause() ? failure.getCause() : failure;
       return b.setStartOperation(
               response.getStartOperation().toBuilder()
                   .setOperationError(
                       UnsuccessfulOperationError.newBuilder()
                           .setOperationState(operationState)
-                          .setFailure(NexusUtil.temporalFailureToNexusFailure(failure.getCause()))))
+                          .setFailure(NexusUtil.temporalFailureToNexusFailure(operationFailure))))
           .build();
     }
 
