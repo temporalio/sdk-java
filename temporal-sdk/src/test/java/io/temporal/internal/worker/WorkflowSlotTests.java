@@ -14,6 +14,7 @@ import io.temporal.client.WorkflowOptions;
 import io.temporal.common.RetryOptions;
 import io.temporal.common.reporter.TestStatsReporter;
 import io.temporal.testUtils.CountingSlotSupplier;
+import io.temporal.testUtils.Eventually;
 import io.temporal.testing.CloudTestExclusion.RequiresCloudProvisioning;
 import io.temporal.testing.CloudTestExclusionNote;
 import io.temporal.testing.internal.SDKTestWorkflowRule;
@@ -98,31 +99,30 @@ public class WorkflowSlotTests {
 
   // Arguments are the number of used slots by type
   private void assertWorkerSlotCount(int worker, int activity, int localActivity, int nexus) {
-    try {
-      // There can be a delay in metrics emission, another option if this
-      // is too flaky is to poll the metrics.
-      Thread.sleep(100);
-    } catch (InterruptedException e) {
-      throw new RuntimeException(e);
-    }
-    reporter.assertGauge(
-        MetricsType.WORKER_TASK_SLOTS_AVAILABLE,
-        getWorkerTags("WorkflowWorker"),
-        MAX_CONCURRENT_WORKFLOW_TASK_EXECUTION_SIZE - worker);
-    reporter.assertGauge(
-        MetricsType.WORKER_TASK_SLOTS_AVAILABLE,
-        getWorkerTags("ActivityWorker"),
-        MAX_CONCURRENT_ACTIVITY_EXECUTION_SIZE - activity);
-    reporter.assertGauge(
-        MetricsType.WORKER_TASK_SLOTS_AVAILABLE,
-        getWorkerTags("LocalActivityWorker"),
-        MAX_CONCURRENT_LOCAL_ACTIVITY_EXECUTION_SIZE - localActivity);
-    reporter.assertGauge(
-        MetricsType.WORKER_TASK_SLOTS_USED, getWorkerTags("WorkflowWorker"), worker);
-    reporter.assertGauge(
-        MetricsType.WORKER_TASK_SLOTS_USED, getWorkerTags("ActivityWorker"), activity);
-    reporter.assertGauge(
-        MetricsType.WORKER_TASK_SLOTS_USED, getWorkerTags("LocalActivityWorker"), localActivity);
+    Eventually.assertEventually(
+        Duration.ofSeconds(5),
+        () -> {
+          reporter.assertGauge(
+              MetricsType.WORKER_TASK_SLOTS_AVAILABLE,
+              getWorkerTags("WorkflowWorker"),
+              MAX_CONCURRENT_WORKFLOW_TASK_EXECUTION_SIZE - worker);
+          reporter.assertGauge(
+              MetricsType.WORKER_TASK_SLOTS_AVAILABLE,
+              getWorkerTags("ActivityWorker"),
+              MAX_CONCURRENT_ACTIVITY_EXECUTION_SIZE - activity);
+          reporter.assertGauge(
+              MetricsType.WORKER_TASK_SLOTS_AVAILABLE,
+              getWorkerTags("LocalActivityWorker"),
+              MAX_CONCURRENT_LOCAL_ACTIVITY_EXECUTION_SIZE - localActivity);
+          reporter.assertGauge(
+              MetricsType.WORKER_TASK_SLOTS_USED, getWorkerTags("WorkflowWorker"), worker);
+          reporter.assertGauge(
+              MetricsType.WORKER_TASK_SLOTS_USED, getWorkerTags("ActivityWorker"), activity);
+          reporter.assertGauge(
+              MetricsType.WORKER_TASK_SLOTS_USED,
+              getWorkerTags("LocalActivityWorker"),
+              localActivity);
+        });
   }
 
   @WorkflowInterface
