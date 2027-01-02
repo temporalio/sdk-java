@@ -9,6 +9,7 @@ import com.google.protobuf.ByteString;
 import com.uber.m3.tally.NoopScope;
 import io.temporal.api.common.v1.Payload;
 import io.temporal.common.CancellationToken;
+import io.temporal.internal.common.AsyncSemaphore;
 import io.temporal.payload.storage.ExternalStorage;
 import io.temporal.payload.storage.InMemoryPayloadCache;
 import io.temporal.payload.storage.PayloadCache;
@@ -100,7 +101,8 @@ public class ExternalStoragePayloadCacheTest {
     PendingWriteCache cache = new PendingWriteCache();
 
     CompletableFuture<List<Payload>> store =
-        transformer(driver, cache).store(singletonPayload("a"), null, CancellationToken.none());
+        transformer(driver, cache)
+            .store(singletonPayload("a"), null, CancellationToken.none(), limits());
 
     assertEquals(1, cache.writes.get());
     assertFalse(store.isDone());
@@ -116,7 +118,7 @@ public class ExternalStoragePayloadCacheTest {
     PendingWriteCache cache = new PendingWriteCache();
 
     CompletableFuture<List<Payload>> retrieve =
-        transformer(driver, cache).retrieve(stored, CancellationToken.none());
+        transformer(driver, cache).retrieve(stored, CancellationToken.none(), limits());
 
     assertEquals(1, cache.writes.get());
     assertFalse(retrieve.isDone());
@@ -132,7 +134,7 @@ public class ExternalStoragePayloadCacheTest {
 
     CompletableFuture<List<Payload>> retrieve =
         transformer(TestStorageDriver.named("other"), cache)
-            .retrieve(stored, CancellationToken.none());
+            .retrieve(stored, CancellationToken.none(), limits());
 
     ExecutionException error = assertThrows(ExecutionException.class, retrieve::get);
     assertTrue(error.getCause() instanceof ExternalStorageException);
@@ -176,12 +178,12 @@ public class ExternalStoragePayloadCacheTest {
 
   private static List<Payload> store(
       ExternalStoragePayloadTransformer transformer, List<Payload> payloads) throws Exception {
-    return transformer.store(payloads, null, CancellationToken.none()).get();
+    return transformer.store(payloads, null, CancellationToken.none(), limits()).get();
   }
 
   private static List<Payload> retrieve(
       ExternalStoragePayloadTransformer transformer, List<Payload> payloads) throws Exception {
-    return transformer.retrieve(payloads, CancellationToken.none()).get();
+    return transformer.retrieve(payloads, CancellationToken.none(), limits()).get();
   }
 
   private static List<Payload> singletonPayload(String data) {
@@ -257,5 +259,9 @@ public class ExternalStoragePayloadCacheTest {
       writes.incrementAndGet();
       return pendingWrite;
     }
+  }
+
+  private static MessageStorageLimits limits() {
+    return new MessageStorageLimits(64, new AsyncSemaphore(64));
   }
 }
