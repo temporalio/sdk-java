@@ -879,7 +879,7 @@ final class WorkflowWorker implements SuspendableWorker {
                                         workflowExecution.getWorkflowId(), request))
                                 .setCause(requestTooLargeCause);
                         sendTaskFailed(
-                            currentTask.getTaskToken(),
+                            currentTask,
                             taskFailedBuilder,
                             result.getRequestRetryOptions(),
                             workflowTypeScope,
@@ -907,7 +907,7 @@ final class WorkflowWorker implements SuspendableWorker {
                   } else if (taskFailed != null) {
                     taskFailedCause = taskFailed.getCause();
                     sendTaskFailed(
-                        currentTask.getTaskToken(),
+                        currentTask,
                         taskFailed.toBuilder(),
                         result.getRequestRetryOptions(),
                         workflowTypeScope,
@@ -947,7 +947,7 @@ final class WorkflowWorker implements SuspendableWorker {
                               WorkflowTaskFailedCause
                                   .WORKFLOW_TASK_FAILED_CAUSE_GRPC_MESSAGE_TOO_LARGE);
                   sendTaskFailed(
-                      currentTask.getTaskToken(),
+                      currentTask,
                       taskFailedBuilder,
                       result.getRequestRetryOptions(),
                       workflowTypeScope,
@@ -970,31 +970,23 @@ final class WorkflowWorker implements SuspendableWorker {
                       e);
                   taskFailedCause =
                       WorkflowTaskFailedCause.WORKFLOW_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE;
-                  if (currentTask.getAttempt() > 1) {
-                    log.debug(
-                        "Not failing workflow task on non-first attempt. WorkflowId={}, RunId={}, attempt={}",
-                        workflowExecution.getWorkflowId(),
-                        workflowExecution.getRunId(),
-                        currentTask.getAttempt());
-                  } else {
-                    RespondWorkflowTaskFailedRequest.Builder taskFailedBuilder =
-                        RespondWorkflowTaskFailedRequest.newBuilder()
-                            .setFailure(
-                                payloadsTooLargeFailure(
-                                    workflowExecution.getWorkflowId(),
-                                    violationException.get().getViolation()))
-                            .setCause(
-                                WorkflowTaskFailedCause
-                                    .WORKFLOW_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE);
-                    sendTaskFailed(
-                        currentTask.getTaskToken(),
-                        taskFailedBuilder,
-                        result.getRequestRetryOptions(),
-                        workflowTypeScope,
-                        workflowExecution,
-                        workflowType,
-                        uploadMetrics);
-                  }
+                  RespondWorkflowTaskFailedRequest.Builder taskFailedBuilder =
+                      RespondWorkflowTaskFailedRequest.newBuilder()
+                          .setFailure(
+                              payloadsTooLargeFailure(
+                                  workflowExecution.getWorkflowId(),
+                                  violationException.get().getViolation()))
+                          .setCause(
+                              WorkflowTaskFailedCause
+                                  .WORKFLOW_TASK_FAILED_CAUSE_PAYLOADS_TOO_LARGE);
+                  sendTaskFailed(
+                      currentTask,
+                      taskFailedBuilder,
+                      result.getRequestRetryOptions(),
+                      workflowTypeScope,
+                      workflowExecution,
+                      workflowType,
+                      uploadMetrics);
                 } catch (ReferenceCodecException e) {
                   // Fails the task as a codec that fails on any other payload does.
                   if (currentTask.getAttempt() > 1) {
@@ -1011,7 +1003,7 @@ final class WorkflowWorker implements SuspendableWorker {
                           .setFailure(referenceCodecFailure(workflowExecution.getWorkflowId(), e))
                           .setCause(taskFailedCause);
                   sendTaskFailed(
-                      currentTask.getTaskToken(),
+                      currentTask,
                       codecFailedBuilder,
                       result.getRequestRetryOptions(),
                       workflowTypeScope,
@@ -1037,7 +1029,7 @@ final class WorkflowWorker implements SuspendableWorker {
                               WorkflowTaskFailedCause
                                   .WORKFLOW_TASK_FAILED_CAUSE_EXTERNAL_STORAGE_FAILURE);
                   sendTaskFailed(
-                      currentTask.getTaskToken(),
+                      currentTask,
                       storageFailedBuilder,
                       result.getRequestRetryOptions(),
                       workflowTypeScope,
@@ -1311,18 +1303,32 @@ final class WorkflowWorker implements SuspendableWorker {
 
     @SuppressWarnings("deprecation")
     private void sendTaskFailed(
-        ByteString taskToken,
+        PollWorkflowTaskQueueResponse currentTask,
         RespondWorkflowTaskFailedRequest.Builder taskFailed,
         RpcRetryOptions retryOptions,
         Scope workflowTypeMetricsScope,
         WorkflowExecution workflowExecution,
         String workflowType,
         @Nullable StorageOperationMetrics uploadMetrics) {
+      // The server retries a reported failure right away and only backs off when attempts time out.
+      // Later attempts usually fail the same way, so they are left to time out.
+      if (currentTask.getAttempt() > 1) {
+        log.debug(
+            "Not failing workflow task on non-first attempt. WorkflowId={}, RunId={}, attempt={}",
+            workflowExecution.getWorkflowId(),
+            workflowExecution.getRunId(),
+            currentTask.getAttempt());
+        return;
+      }
+
       GrpcRetryer.GrpcRetryerOptions grpcRetryOptions =
           new GrpcRetryer.GrpcRetryerOptions(
               RpcRetryOptions.newBuilder().buildWithDefaultsFrom(retryOptions), null);
 
-      taskFailed.setIdentity(options.getIdentity()).setNamespace(namespace).setTaskToken(taskToken);
+      taskFailed
+          .setIdentity(options.getIdentity())
+          .setNamespace(namespace)
+          .setTaskToken(currentTask.getTaskToken());
 
       if (options.getDeploymentOptions() != null) {
         taskFailed.setDeploymentOptions(
