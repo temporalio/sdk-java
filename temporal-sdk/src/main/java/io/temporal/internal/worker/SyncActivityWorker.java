@@ -1,15 +1,13 @@
 package io.temporal.internal.worker;
 
 import io.temporal.client.WorkflowClient;
-import io.temporal.internal.activity.ActivityExecutionContextFactory;
 import io.temporal.internal.activity.ActivityExecutionContextFactoryImpl;
 import io.temporal.internal.activity.ActivityTaskHandlerImpl;
 import io.temporal.worker.tuning.ActivitySlotInfo;
 import io.temporal.worker.tuning.SlotSupplier;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import javax.annotation.Nonnull;
 import org.slf4j.Logger;
@@ -18,12 +16,14 @@ import org.slf4j.LoggerFactory;
 /** Activity worker that supports POJO activity implementations. */
 public class SyncActivityWorker implements SuspendableWorker {
   private static final Logger log = LoggerFactory.getLogger(SyncActivityWorker.class);
+  private static final Duration HEARTBEAT_EXECUTOR_SHUTDOWN_TIMEOUT = Duration.ofSeconds(5);
 
   private final String identity;
   private final String namespace;
   private final String taskQueue;
 
-  private final ScheduledExecutorService heartbeatExecutor;
+  private final ScheduledThreadPoolExecutor heartbeatExecutor;
+  private final ActivityExecutionContextFactoryImpl activityExecutionContextFactory;
   private final ActivityTaskHandlerImpl taskHandler;
   private final ActivityWorker worker;
   private final boolean allowActivityHeartbeatDuringShutdown;
@@ -42,7 +42,7 @@ public class SyncActivityWorker implements SuspendableWorker {
     this.allowActivityHeartbeatDuringShutdown = options.getAllowActivityHeartbeatDuringShutdown();
 
     this.heartbeatExecutor =
-        Executors.newScheduledThreadPool(
+        new ScheduledThreadPoolExecutor(
             4,
             new ExecutorThreadFactory(
                 WorkerThreadsNameHelper.getActivityHeartbeatThreadPrefix(namespace, taskQueue),
@@ -51,7 +51,10 @@ public class SyncActivityWorker implements SuspendableWorker {
                 // the closest thing is options.getPollerOptions().getUncaughtExceptionHandler(),
                 // but it's pollerOptions, not heartbeat.
                 null));
-    ActivityExecutionContextFactory activityExecutionContextFactory =
+    // A scheduled heartbeat must not hold up the termination of the executor. A graceful shutdown
+    // sends the heartbeats held back by throttling before it shuts the executor down.
+    heartbeatExecutor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+    this.activityExecutionContextFactory =
         new ActivityExecutionContextFactoryImpl(
             client,
             identity,
@@ -100,12 +103,12 @@ public class SyncActivityWorker implements SuspendableWorker {
       shutdownFuture =
           worker
               .shutdown(shutdownManager, interruptTasks)
-              .thenCompose(r -> shutdownHeartbeatExecutor(shutdownManager));
+              .thenCompose(r -> shutdownHeartbeatExecutor(shutdownManager, interruptTasks));
     } else {
       // we want to shut down heartbeatExecutor before activity worker, so in-flight activities
       // could get an ActivityWorkerShutdownException from their heartbeat
       shutdownFuture =
-          shutdownHeartbeatExecutor(shutdownManager)
+          shutdownHeartbeatExecutor(shutdownManager, interruptTasks)
               .thenCompose(r -> worker.shutdown(shutdownManager, interruptTasks));
     }
     return shutdownFuture.exceptionally(
@@ -115,9 +118,19 @@ public class SyncActivityWorker implements SuspendableWorker {
         });
   }
 
-  private CompletableFuture<Void> shutdownHeartbeatExecutor(ShutdownManager shutdownManager) {
-    return shutdownManager.shutdownExecutor(
-        heartbeatExecutor, this + "#heartbeatExecutor", Duration.ofSeconds(5));
+  private CompletableFuture<Void> shutdownHeartbeatExecutor(
+      ShutdownManager shutdownManager, boolean interruptTasks) {
+    String executorName = this + "#heartbeatExecutor";
+    if (interruptTasks) {
+      return shutdownManager.shutdownExecutor(
+          heartbeatExecutor, executorName, HEARTBEAT_EXECUTOR_SHUTDOWN_TIMEOUT);
+    }
+    // The heartbeats held back by throttling are sent before the shutdown, which would cancel them.
+    return shutdownManager.shutdownExecutorAfter(
+        activityExecutionContextFactory.flushHeartbeatsForShutdown(),
+        heartbeatExecutor,
+        executorName,
+        HEARTBEAT_EXECUTOR_SHUTDOWN_TIMEOUT);
   }
 
   @Override

@@ -54,6 +54,7 @@ public class ActivityExecutionContextImplTest {
             info,
             GlobalDataConverter.get(),
             mock(ScheduledExecutorService.class),
+            new ScheduledHeartbeats(),
             completionClientFactory,
             () -> {},
             metricsScope,

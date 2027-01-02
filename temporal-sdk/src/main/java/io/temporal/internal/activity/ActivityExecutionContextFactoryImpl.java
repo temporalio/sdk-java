@@ -9,9 +9,12 @@ import io.temporal.internal.payload.storage.ExternalStorageRunner;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
@@ -29,6 +32,9 @@ public class ActivityExecutionContextFactoryImpl implements ActivityExecutionCon
   private final Supplier<PayloadErrorLimits> payloadErrorLimits;
   private final ConcurrentMap<ByteBuffer, ActivityExecutionContextImpl> activeContexts =
       new ConcurrentHashMap<>();
+  // Unlike activeContexts, also holds the contexts of activities that returned for async completion
+  // with a heartbeat still queued.
+  private final ScheduledHeartbeats scheduledHeartbeats = new ScheduledHeartbeats();
 
   /**
    * @param payloadErrorLimits read when each activity starts, because the namespace's limits are
@@ -71,6 +77,7 @@ public class ActivityExecutionContextFactoryImpl implements ActivityExecutionCon
             info,
             dataConverter,
             heartbeatExecutor,
+            scheduledHeartbeats,
             manualCompletionClientFactory,
             info.getCompletionHandle(),
             metricsScope,
@@ -94,6 +101,30 @@ public class ActivityExecutionContextFactoryImpl implements ActivityExecutionCon
       context.cancelFromWorkerCommand();
     }
     return true;
+  }
+
+  /**
+   * Sends the heartbeats held back by throttling on the heartbeat executor, without waiting for
+   * their throttle intervals to end. From this call on, {@link
+   * io.temporal.activity.ActivityExecutionContext#heartbeat} throws {@link
+   * io.temporal.client.ActivityWorkerShutdownException}, and heartbeat calls already in progress
+   * are sent without throttling. The heartbeat executor must be shut down only after the returned
+   * future completes, because the shutdown cancels the scheduled heartbeats and, on Java 8, also
+   * the tasks still queued.
+   */
+  public CompletableFuture<Void> flushHeartbeatsForShutdown() {
+    List<HeartbeatContextImpl> contexts = scheduledHeartbeats.startShutdown();
+    CompletableFuture<?>[] flushes = new CompletableFuture<?>[contexts.size()];
+    for (int i = 0; i < flushes.length; i++) {
+      try {
+        flushes[i] =
+            CompletableFuture.runAsync(contexts.get(i)::flushForShutdown, heartbeatExecutor);
+      } catch (RejectedExecutionException e) {
+        // The heartbeat executor was already shut down.
+        flushes[i] = CompletableFuture.completedFuture(null);
+      }
+    }
+    return CompletableFuture.allOf(flushes);
   }
 
   private static ByteBuffer taskTokenKey(byte[] taskToken) {
