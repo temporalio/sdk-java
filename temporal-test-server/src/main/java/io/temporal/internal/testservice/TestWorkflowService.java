@@ -1534,10 +1534,14 @@ public final class TestWorkflowService extends WorkflowServiceGrpc.WorkflowServi
             abortedOperation); // ie update aborted
       }
 
-      // if the workflow wasn't started, only send the Update request
-      if (!startResult.getStarted()) {
-        ExecutionId executionId =
-            new ExecutionId(request.getNamespace(), updateRequest.getWorkflowExecution());
+      // if the workflow wasn't started, or the start was deduped, only send the Update request
+      if (updateHandle.get() == null) {
+        WorkflowExecution.Builder execution = updateRequest.getWorkflowExecution().toBuilder();
+        if (startResult.getStarted()) {
+          execution.setRunId(startResult.getRunId());
+          startResult = startResult.toBuilder().setStarted(false).build();
+        }
+        ExecutionId executionId = new ExecutionId(request.getNamespace(), execution.build());
         TestWorkflowMutableState mutableState = getMutableState(executionId);
         applyUpdate.accept(mutableState);
       }
