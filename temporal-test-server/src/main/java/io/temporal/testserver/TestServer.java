@@ -2,9 +2,11 @@ package io.temporal.testserver;
 
 import com.google.common.annotations.VisibleForTesting;
 import io.grpc.*;
+import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.temporal.internal.testservice.*;
 import java.io.Closeable;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,33 +14,58 @@ import org.slf4j.LoggerFactory;
 public class TestServer {
   private static final Logger log = LoggerFactory.getLogger(TestServer.class);
 
+  /** The default is to listen only loopback, so other hosts can't connect. */
+  public static final String DEFAULT_IP = "127.0.0.1";
+
   public static void main(String[] args) throws IOException {
-    if (args.length < 1 || args.length > 2) {
-      System.err.println("Usage: <command> <port> <flags>");
-      System.err.println("Flags:");
-      System.err.println("--enable-time-skipping - to enable time skipping on start");
-      return;
-    }
-    int port = Integer.parseInt(args[0]);
+    Integer port = null;
     boolean enableTimeSkipping = false;
+    String ip = DEFAULT_IP;
 
     // we can't continue doing this. If there is at least one more flag or parameter we should
     // incorporate a framework like picocli
-    if (args.length > 1) {
-      if ("--enable-time-skipping".equalsIgnoreCase(args[1])) {
+    for (int i = 0; i < args.length; i++) {
+      String arg = args[i];
+      if ("--enable-time-skipping".equalsIgnoreCase(arg)) {
         enableTimeSkipping = true;
-      } else {
-        System.err.println("Unknown flag " + args[1]);
+      } else if ("--ip".equalsIgnoreCase(arg)) {
+        if (i + 1 >= args.length) {
+          printUsage("Missing value for --ip");
+          return;
+        }
+        ip = args[++i];
+      } else if (arg.startsWith("-") || port != null) {
+        printUsage("Unknown flag " + arg);
         return;
+      } else {
+        port = Integer.parseInt(arg);
       }
     }
-    PortBoundTestServer server = createPortBoundServer(port, !enableTimeSkipping);
+    if (port == null) {
+      printUsage(null);
+      return;
+    }
+    PortBoundTestServer server = createPortBoundServer(ip, port, !enableTimeSkipping);
     Runtime.getRuntime().addShutdownHook(new Thread(server::close));
+  }
+
+  private static void printUsage(String error) {
+    if (error != null) {
+      System.err.println(error);
+    }
+    System.err.println("Usage: <command> <port> <flags>");
+    System.err.println("Flags:");
+    System.err.println("--enable-time-skipping - to enable time skipping on start");
+    System.err.println(
+        "--ip <address> - address to listen on, default "
+            + DEFAULT_IP
+            + "; use 0.0.0.0 to accept connections from other hosts (e.g. in Docker)");
   }
 
   /**
    * Creates an out-of-process rather than in-process server, and does not set up a client. Useful,
-   * for example, if you want to use the test service from other SDKs.
+   * for example, if you want to use the test service from other SDKs. Listens on {@link
+   * #DEFAULT_IP} only.
    *
    * @param port the port to listen on
    */
@@ -48,7 +75,8 @@ public class TestServer {
 
   /**
    * Creates an out-of-process rather than in-process server, and does not set up a client. Useful,
-   * for example, if you want to use the test service from other SDKs.
+   * for example, if you want to use the test service from other SDKs. Listens on {@link
+   * #DEFAULT_IP} only.
    *
    * @param lockTimeSkipping true if the time skipping should be locked (disabled) by default after
    *     creation of the server. To make test server behave like a real one in respect to time, this
@@ -56,10 +84,27 @@ public class TestServer {
    * @param port the port to listen on
    */
   public static PortBoundTestServer createPortBoundServer(int port, boolean lockTimeSkipping) {
+    return createPortBoundServer(DEFAULT_IP, port, lockTimeSkipping);
+  }
+
+  /**
+   * Creates an out-of-process rather than in-process server, and does not set up a client. Useful,
+   * for example, if you want to use the test service from other SDKs.
+   *
+   * @param ip the address to listen on, e.g. {@link #DEFAULT_IP} or {@code 0.0.0.0} for all
+   *     interfaces
+   * @param port the port to listen on
+   * @param lockTimeSkipping true if the time skipping should be locked (disabled) by default after
+   *     creation of the server. To make test server behave like a real one in respect to time, this
+   *     flag should be {@code true}.
+   */
+  public static PortBoundTestServer createPortBoundServer(
+      String ip, int port, boolean lockTimeSkipping) {
     TestServicesStarter testServicesStarter = new TestServicesStarter(lockTimeSkipping, 0);
     try {
       ServerBuilder<?> serverBuilder =
-          Grpc.newServerBuilderForPort(port, InsecureServerCredentials.create());
+          NettyServerBuilder.forAddress(
+              new InetSocketAddress(ip, port), InsecureServerCredentials.create());
       GRPCServerHelper.registerServicesAndHealthChecks(
           testServicesStarter.getServices(), serverBuilder);
       Server outOfProcessServer = serverBuilder.build().start();

@@ -30,6 +30,9 @@ to docs, or any other relevant information.
   whose commands depend on `getSize()` or on that raw value can fail with a non-determinism error
   when a run started before the upgrade is replayed. Guard that code with `Workflow.getVersion`,
   or let those runs finish before upgrading.
+- The test server now accepts connections on `127.0.0.1` by default; use `--ip`
+  to specify another address, and `--ip 0.0.0.0` to allow connections via any
+  IP. A new `createPortBoundServer` overload takes the binding address as well.
 
 ### Added
 - The Spring Boot starter now accepts inline `spring.temporal.connection.mtls.key` and
@@ -109,6 +112,9 @@ to docs, or any other relevant information.
 - **Experimental**: Clients and workers with external storage configured no longer hang on a
   message with thousands of payloads queued behind slower store or retrieve calls. Until now these
   could overflow the stack, and the operation never completed.
+
+### Security
+- The test server now only accepts connections on `127.0.0.1` by default.
 
 ## [1.42.0] - 2026-12-08
 
