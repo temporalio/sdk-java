@@ -3,11 +3,15 @@ package io.temporal.internal.sync;
 import static io.temporal.internal.sync.WorkflowInternal.unwrap;
 import static io.temporal.serviceclient.CheckedExceptionWrapper.wrap;
 
+import com.google.common.base.Strings;
 import io.temporal.api.common.v1.Payloads;
+import io.temporal.api.failure.v1.CanceledFailureInfo;
+import io.temporal.api.failure.v1.Failure;
 import io.temporal.api.history.v1.WorkflowExecutionStartedEventAttributes;
 import io.temporal.common.converter.DataConverter;
 import io.temporal.failure.CanceledFailure;
 import io.temporal.failure.TemporalFailure;
+import io.temporal.internal.common.FailureUtils;
 import io.temporal.internal.replay.ReplayWorkflowContext;
 import io.temporal.internal.statemachines.UnsupportedContinueAsNewRequest;
 import io.temporal.internal.worker.WorkflowExecutionException;
@@ -194,6 +198,18 @@ class WorkflowExecutionHandler {
       }
     }
 
+    if (updateOutcomeDataConverter == null
+        && exception instanceof CanceledFailure
+        && replayWorkflowContext.isCancelRequested()
+        && !FailureUtils.hasCancellationDetails((CanceledFailure) exception)) {
+      // The workflow completes as canceled, and its cancel command has no details to carry, so the
+      // exception isn't converted.
+      throw new WorkflowExecutionException(
+          Failure.newBuilder()
+              .setMessage(Strings.nullToEmpty(((CanceledFailure) exception).getOriginalMessage()))
+              .setCanceledFailureInfo(CanceledFailureInfo.getDefaultInstance())
+              .build());
+    }
     // An update failure belongs to the update, so it uses the update's own converter rather than
     // the one for the failure that closes the workflow.
     throw new WorkflowExecutionException(

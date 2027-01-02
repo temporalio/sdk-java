@@ -1,8 +1,10 @@
 package io.temporal.internal.common;
 
 import io.temporal.api.failure.v1.Failure;
+import io.temporal.common.converter.Values;
 import io.temporal.failure.ApplicationErrorCategory;
 import io.temporal.failure.ApplicationFailure;
+import io.temporal.failure.CanceledFailure;
 import io.temporal.internal.payload.limits.PayloadLimitViolation;
 import io.temporal.internal.payload.limits.PayloadLimitViolationException;
 import io.temporal.internal.payload.storage.ExternalStorageException;
@@ -45,6 +47,25 @@ public class FailureUtils {
     // The worker's stack trace says nothing about the storage failure, so it is not sent.
     failure.setStackTrace(new StackTraceElement[0]);
     return failure;
+  }
+
+  /**
+   * @return whether the cancellation has any details that aren't null. The SDK's own {@link
+   *     CanceledFailure}, such as the one a canceled scope throws, has a single null detail.
+   */
+  public static boolean hasCancellationDetails(CanceledFailure failure) {
+    try {
+      Values details = failure.getDetails();
+      for (int i = 0; i < details.getSize(); i++) {
+        if (details.get(i, Object.class) != null) {
+          return true;
+        }
+      }
+      return false;
+    } catch (RuntimeException unreadable) {
+      // Details that can't be read without a data converter are left to the full conversion.
+      return true;
+    }
   }
 
   public static boolean isBenignApplicationFailure(@Nullable Throwable t) {

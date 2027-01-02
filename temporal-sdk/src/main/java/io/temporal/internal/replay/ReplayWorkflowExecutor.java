@@ -4,6 +4,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.util.Timestamps;
 import io.temporal.api.common.v1.Payloads;
+import io.temporal.api.failure.v1.CanceledFailureInfo;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.history.v1.WorkflowExecutionCancelRequestedEventAttributes;
 import io.temporal.api.history.v1.WorkflowExecutionSignaledEventAttributes;
@@ -12,6 +13,7 @@ import io.temporal.api.query.v1.WorkflowQuery;
 import io.temporal.api.update.v1.Input;
 import io.temporal.api.update.v1.Request;
 import io.temporal.failure.CanceledFailure;
+import io.temporal.internal.common.FailureUtils;
 import io.temporal.internal.common.ProtobufTimeUtils;
 import io.temporal.internal.common.UpdateMessage;
 import io.temporal.internal.logging.LoggerTag;
@@ -84,7 +86,9 @@ final class ReplayWorkflowExecutor {
       failure = e;
       completed = true;
     } catch (CanceledFailure e) {
-      if (!context.isCancelRequested()) {
+      // A requested cancellation without details completes with an empty cancel command, so it
+      // isn't converted. Otherwise it is converted, so that its details reach the cancel command.
+      if (!context.isCancelRequested() || FailureUtils.hasCancellationDetails(e)) {
         failure =
             new WorkflowExecutionException(
                 workflow.getWorkflowContext().mapWorkflowExceptionToFailure(e));
@@ -95,6 +99,19 @@ final class ReplayWorkflowExecutor {
       context.setWorkflowMethodCompleted();
       completeWorkflow(failure);
     }
+  }
+
+  /**
+   * @return the details of the {@link CanceledFailure} that the workflow completed with, or empty
+   *     if it completed without one
+   */
+  private static Optional<Payloads> cancellationDetails(
+      @Nullable WorkflowExecutionException failure) {
+    if (failure == null || !failure.getFailure().hasCanceledFailureInfo()) {
+      return Optional.empty();
+    }
+    CanceledFailureInfo info = failure.getFailure().getCanceledFailureInfo();
+    return info.hasDetails() ? Optional.of(info.getDetails()) : Optional.empty();
   }
 
   private void completeWorkflow(@Nullable WorkflowExecutionException failure) {
@@ -128,7 +145,7 @@ final class ReplayWorkflowExecutor {
     }
 
     if (context.isCancelRequested()) {
-      workflowStateMachines.cancelWorkflow();
+      workflowStateMachines.cancelWorkflow(cancellationDetails(failure));
     } else if (failure != null) {
       workflowStateMachines.failWorkflow(failure.getFailure());
     } else {
