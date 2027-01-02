@@ -155,15 +155,21 @@ public class NexusTaskHandlerImpl implements NexusTaskHandler {
           new HandlerException(HandlerException.ErrorType.INTERNAL, "internal handler error", e),
           currentSerializationContext());
     } finally {
-      // If the task timed out, we should not send a response back to the server
-      if (timedOut.get()) {
-        throw new TimeoutException("Nexus task completed after timeout.");
-      }
-      canceller.cancel("");
       if (timeoutTask != null) {
         timeoutTask.cancel(false);
       }
-      CurrentNexusOperationContext.unset();
+      boolean timeout = timedOut.get();
+      try {
+        if (!timeout) {
+          canceller.cancel("");
+        }
+      } finally {
+        CurrentNexusOperationContext.unset();
+      }
+      // If the task timed out, we should not send a response back to the server
+      if (timeout) {
+        throw new TimeoutException("Nexus task completed after timeout.");
+      }
     }
   }
 
